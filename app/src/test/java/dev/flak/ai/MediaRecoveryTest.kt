@@ -47,6 +47,7 @@ class MediaRecoveryTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var visualDao: dev.flak.ai.data.VisualDao
     @Inject lateinit var referenceStore: dev.flak.ai.domain.character.CharacterReferenceStore
 
     private lateinit var provider: ProviderEntity
@@ -157,7 +158,7 @@ class MediaRecoveryTest {
         assertFalse(imageBodies().last().getString("prompt").contains("sheer lingerie"))
         assertTrue("another scene carries nothing of the previous one", brief.contains("Another scene: when the latest message asks for her photo in another place"))
         assertTrue("the decision is told what scene_continuation means",
-            bodies.any { it.second.contains("CHARACTER_TURN_DECISION") && it.second.contains("scene_continuation is true only when") })
+            bodies.any { it.second.contains("CHARACTER_TURN_DECISION") && it.second.contains("it is false only when the turn names another place or moment") })
     }
 
     /**
@@ -196,6 +197,47 @@ class MediaRecoveryTest {
         val answer = send(c, "Ксюш, скинь фото попи")
         assertEquals("a photo is made", before + 1, imageBodies().size)
         assertEquals("Completed", answer.status)
+    }
+
+    /**
+     * The user, 2026-10-17: «запит без іншого місця — продовження сцени; старий світ не перекриває новіше доставлене фото; …
+     * нагадування писати значення англійською» (IMG-39). rc.42 12:49: «Ксюш, скинь фото попи» right after her photo on the sofa
+     * came as a new scene, the brief started from the world state of 11:03 (her bed) and answered in Ukrainian.
+     */
+    @Test fun herPhotoWithoutAnotherPlaceContinuesTheDeliveredSceneNotAnOlderWorld() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)).put("scene_continuation", false) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"on the couch ZXQ-SOFA","clothing":"a plaid blanket","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Покажи фото на дивані.").status)
+        // An older scene the conversation set before that photo: her bed.
+        runBlocking {
+            val state = visualDao.state(c.id)!!
+            visualDao.save(state.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "у Ксюхи вдома, на ліжку ZXQ-BED", characterActivity = "лежить", updated = 1L).toJson()))
+        }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"on the couch ZXQ-SOFA","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
+        val second = send(c, "Ксюш, скинь фото попи")
+        assertEquals("Completed", second.status)
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("her photo continues the delivered scene: ${JSONObject(second.meta).optJSONObject("route")} ${brief.substringAfter("Rules:").take(300)}", brief.contains("Stored scene") && brief.substringAfter("Stored scene").contains("couch"))
+        assertFalse("an older world does not outrank the newer photo", brief.contains("ZXQ-BED"))
+        assertTrue("values in English", brief.contains("Every JSON value is in English"))
+        // A world the conversation set after that photo is the current scene.
+        runBlocking {
+            val state = visualDao.state(c.id)!!
+            visualDao.save(state.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "на кухні ZXQ-KITCHEN", updated = System.currentTimeMillis() + 60_000).toJson()))
+        }
+        assertEquals("Completed", send(c, "Ксюш, скинь фото попи").status)
+        assertTrue("a newer world stands", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("ZXQ-KITCHEN"))
+    }
+
+    @Test fun onlyAPlaceOrMomentInTheUsersWordsMakesANewScene() {
+        listOf("Покажи фото на дивані.", "Фото на кухні", "Скинь фото зараз на роботі", "Фото під душем", "Фото ввечері").forEach {
+            assertTrue(it, dev.flak.ai.domain.visual.namesAnotherPlaceOrMoment(it))
+        }
+        listOf("Ксюш, скинь фото попи", "Інше фото", "Ближче", "Фото в білизні").forEach {
+            assertFalse(it, dev.flak.ai.domain.visual.namesAnotherPlaceOrMoment(it))
+        }
     }
 
     /**
@@ -621,4 +663,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "6f2f212d1731d669c2180b2266a3e4b8464a458851c411f5a5caee7d81f52078"
+private const val FROZEN_PHOTO_FINGERPRINT = "e3850491879e5096c05a127ef992419bb455d8cd29400c0aa438a72f2ca472ce"
