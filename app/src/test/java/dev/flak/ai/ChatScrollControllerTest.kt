@@ -26,9 +26,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The chat list's one position owner (ChatScrollController, rc.13), on a reverse LazyColumn wired the
- * way MessageList wires it. Positions, not presence: what is at the end, whether following, and that
- * a reading position is never stolen.
+ * The chat list's one position owner (ChatScrollController), on a top-down LazyColumn wired the way MessageList wires it
+ * (rc.33). Positions, not presence: what is at the end, whether following, that a reading position is never stolen, and —
+ * frame by frame — that what must stand still stands still in the very frame the reply grows (UI-15).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -43,24 +43,22 @@ class ChatScrollControllerTest {
     private lateinit var scope: kotlinx.coroutines.CoroutineScope
     private val items = mutableStateListOf<ChatItem>()
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
-    private var hold = false
 
-    private fun show(initial: Int = 30, follow: Boolean = true) {
+    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true) {
         repeat(initial) { items += if (it % 2 == 0) user() else assistant() }
         compose.setContent {
-            val list = rememberLazyListState()
+            val list = remember { androidx.compose.foundation.lazy.LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4) }
             scope = rememberCoroutineScope()
-            scroll = remember { ChatScrollController(list, follow, 150) }
+            scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns) }
             LaunchedEffect(scroll) { scroll.trackUser() }
-            LaunchedEffect(scroll) { scroll.runGlides() }
-            if (hold) LaunchedEffect(scroll) { scroll.holdWhileReading() }
+            LaunchedEffect(scroll) { scroll.followEnd() }
             LaunchedEffect(scroll) { scroll.keepAnchor(animated = false) }
-            scroll.onNewestComposed(items.lastOrNull())?.let { apply -> SideEffect(apply) }
-            val reversed = items.asReversed()
-            val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.turnSpace.toDp() }
-            LazyColumn(state = list, reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = space),
+            scroll.onNewestComposed(items.lastOrNull(), items.size)?.let { apply -> SideEffect(apply) }
+            val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.spacePx().toDp() }
+            LazyColumn(state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = 20.dp + space),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, androidx.compose.ui.Alignment.Bottom),
                 modifier = Modifier.fillMaxSize().testTag("list")) {
-                items(reversed.toList(), key = { it.key }) { item ->
+                items(items.toList(), key = { it.key }) { item ->
                     Box(Modifier.fillMaxWidth().height(grown[item.key] ?: if (item is ChatItem.User) 80.dp else 240.dp).testTag("row-" + item.key)) { Text(item.key.toString()) }
                 }
             }
@@ -68,69 +66,84 @@ class ChatScrollControllerTest {
         compose.waitForIdle()
     }
 
-    private fun firstVisibleKey() = items.asReversed()[scroll.list.firstVisibleItemIndex].key
+    private fun firstVisibleKey() = items[scroll.list.firstVisibleItemIndex].key
+    private fun top(key: Any) = compose.onNodeWithTag("row-$key").fetchSemanticsNode().boundsInRoot.top
+    private fun bottom(key: Any) = compose.onNodeWithTag("row-$key").fetchSemanticsNode().boundsInRoot.bottom
+    private val listTop get() = compose.onNodeWithTag("list").fetchSemanticsNode().boundsInRoot.top
+    private val listBottom get() = compose.onNodeWithTag("list").fetchSemanticsNode().boundsInRoot.bottom
+    private val density get() = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
 
     private fun readOlder() {
         compose.onNodeWithTag("list").performTouchInput { swipeDown(startY = top + 100f, endY = bottom - 100f, durationMillis = 300) }
         compose.waitForIdle()
     }
 
-    @Test fun aDragLeavesTheEndAndANewReplyNeverStealsTheReadingPosition() {
+    /** Positions read straight from the last layout, frame by frame (no extra layout pass in between). */
+    private fun laidOutTop(key: Any): Int? = scroll.list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.offset
+
+    @Test fun aChatOpensAtItsEnd() {
         show()
         assertTrue(scroll.follow && scroll.atEnd)
+        assertEquals("the newest item ends above the bottom padding", listBottom - 20 * density, bottom(items.last().key), 2f)
+    }
+
+    @Test fun aDragLeavesTheEndAndANewReplyNeverStealsTheReadingPosition() {
+        show()
         readOlder()
         assertFalse("the user's drag turned following off", scroll.follow)
         assertTrue("the jump button shows once the user left the end", scroll.showJump)
         val reading = firstVisibleKey()
+        val at = top(reading)
         items += assistant()
         compose.waitForIdle()
         assertEquals("a reply keeps the reading position", reading, firstVisibleKey())
+        assertEquals(at, top(reading), 1f)
         assertFalse(scroll.follow)
     }
 
-    /** Reading the newest reply's beginning (it is partly in view, following off) while it grows by [by]: where item 1 goes. */
-    private fun item1MoveWhileReading(by: androidx.compose.ui.unit.Dp): Float {
+    /**
+     * Pixel 10 rc.32 («анімація пригає»): laid out bottom-up, a reply growing under the text being read pushed it up and a
+     * correction brought it back a frame later. Top-down, the text above a growing reply stays put in every frame by itself.
+     */
+    @Test fun theTextAboveAGrowingReplyStaysInEveryFrameWhileTheUserReads() {
         show()
         val newest = items.last().key
         val previous = items[items.lastIndex - 1].key
-        // A slow, short drag: the newest reply stays the first visible item, beyond the near-end slack.
         compose.onNodeWithTag("list").performTouchInput { swipeDown(startY = centerY - 200f, endY = centerY + 200f, durationMillis = 1200) }
         compose.waitForIdle()
-        assertFalse("the user's drag turned following off", scroll.follow)
-        assertEquals("the newest reply is still partly in view", 0, scroll.list.firstVisibleItemIndex)
-        assertTrue(scroll.list.firstVisibleItemScrollOffset > 150)
-        val before = compose.onNodeWithTag("row-$previous").fetchSemanticsNode().boundsInRoot.top
-        grown[newest] = 240.dp + by
-        compose.waitForIdle()
+        assertFalse(scroll.follow)
+        val before = laidOutTop(previous)!!
+        compose.mainClock.autoAdvance = false
+        for (h in 250..1200 step 10) {
+            grown[newest] = h.dp
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals("the text being read at ${h}dp", before, laidOutTop(previous))
+        }
+        compose.mainClock.autoAdvance = true
         assertFalse("growth never turns following on", scroll.follow)
-        return compose.onNodeWithTag("row-$previous").fetchSemanticsNode().boundsInRoot.top - before
     }
 
-    /** Main chat (4.2.0-rc.12): the list is laid out bottom-up, so a growing reply pushed the text being read up. */
-    @Test fun aGrowingReplyKeepsTheTextAboveInPlaceWhileTheUserReads() {
-        hold = true
-        val moved = item1MoveWhileReading(100.dp)
-        assertEquals("the text above the growing reply stays where the user reads it", 0f, moved, 2f)
-    }
-
-    /** Control: without the hold the same growth moves the text being read by the reply's growth. */
-    @Test fun withoutTheHoldTheGrowthPushesTheTextBeingRead() {
-        hold = false
-        val moved = item1MoveWhileReading(100.dp)
-        assertTrue("moved $moved px", moved < -250f)
-    }
-
-    /** Following the end, a growing reply keeps its end in view (the hold only acts while the user reads above). */
-    @Test fun followingTheEndAGrowingReplyStaysAtTheEnd() {
-        hold = true
+    /** Following the end, a growing reply keeps its end in view and never moves anything down. */
+    @Test fun followingTheEndAGrowingReplyStaysAtTheEndAndOnlyMovesUp() {
         show()
-        grown[items.last().key] = 600.dp
+        val newest = items.last().key
+        compose.mainClock.autoAdvance = false
+        var last = top(newest)
+        for (h in 250..900 step 12) {
+            grown[newest] = h.dp
+            compose.mainClock.advanceTimeByFrame()
+            val now = top(newest)
+            assertTrue("the thread moved down at ${h}dp ($last → $now)", now <= last + 1f)
+            last = now
+        }
+        compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         assertTrue(scroll.follow && scroll.atEnd)
     }
 
-    @Test fun theUsersOwnMessageIsAtTheEndInTheFrameItAppears() {
-        show()
+    /** A messenger chat: the user's message sent while reading above is at the end in the frame it appears. */
+    @Test fun aMessengerChatShowsTheUsersMessageAtTheEndInTheFrameItAppears() {
+        show(anchorTurns = false)
         readOlder()
         compose.mainClock.autoAdvance = false
         val mine = user()
@@ -139,51 +152,129 @@ class ChatScrollControllerTest {
         var seen = false
         repeat(6) { frame ->
             compose.mainClock.advanceTimeByFrame()
-            val row = scroll.list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == mine.key }
-            if (row != null) {
+            if (laidOutTop(mine.key) != null) {
                 seen = true
-                // Composed in the insertion's own measure pass at the end, never first under the edge.
-                assertEquals("frame $frame", 0, row.index)
-                assertEquals("frame $frame", 0, scroll.list.firstVisibleItemIndex)
-                assertEquals("frame $frame", 0, scroll.list.firstVisibleItemScrollOffset)
+                assertEquals("frame $frame: at the end", listBottom - 20 * density, bottom(mine.key), 2f)
             }
         }
         assertTrue("the message was laid out", seen)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        assertEquals("the message is the turn's anchor", mine.key, scroll.anchor)
-        assertFalse("the reply under it is not followed", scroll.follow)
+        assertTrue(scroll.follow)
+        assertNull(scroll.anchor)
     }
-
-    private fun top(key: Any) = compose.onNodeWithTag("row-$key").fetchSemanticsNode().boundsInRoot.top
-    private val listTop get() = compose.onNodeWithTag("list").fetchSemanticsNode().boundsInRoot.top
 
     /**
      * The user, 2026-10-16, after ChatGPT's chat (screen recording 06:12): the sent message goes to the top of the screen and
-     * the reply is written under it while nothing on screen moves — short, then taller than the screen, then done. A drag ends it.
+     * the reply is written under it while nothing on screen moves — short, then taller than the screen, then done — in every
+     * frame, not only once it settles (UI-15). A drag ends it.
      */
-    @Test fun theSentMessageStandsAtTheTopAndItsReplyIsWrittenUnderItWithoutFollowing() {
+    @Test fun theSentMessageStandsAtTheTopInEveryFrameWhileItsReplyIsWrittenUnderIt() {
         show()
-        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
         val mine = user()
         items += mine
         compose.waitForIdle()
         val wanted = listTop + 40 * density
         assertEquals("the message stands at the top", wanted, top(mine.key), 2f)
         val reply = assistant()
-        grown[reply.key] = 60.dp
+        grown[reply.key] = 40.dp
         items += reply
         compose.waitForIdle()
         assertEquals("a reply row under it moves nothing", wanted, top(mine.key), 2f)
-        for (height in listOf(200, 500, 900, 1400, 2000)) {
+        val at = laidOutTop(mine.key)
+        compose.mainClock.autoAdvance = false
+        for (height in 40..2000 step 15) {
             grown[reply.key] = height.dp
-            compose.waitForIdle()
-            assertEquals("the reply grew to ${height}dp under it and nothing moved", wanted, top(mine.key), 2f)
-            assertFalse(scroll.follow)
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals("the reply grew to ${height}dp and the message moved", at, laidOutTop(mine.key))
         }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(wanted, top(mine.key), 2f)
+        assertFalse(scroll.follow)
+        assertEquals("the blank space is gone once the reply fills the screen", 0, scroll.turnSpace)
         assertTrue("the rest of the reply is below the screen, so the jump button shows", scroll.showJump)
         readOlder()
         assertNull("the user's drag ends the turn's anchor", scroll.anchor)
+    }
+
+    /** A short reply: the blank space under it stays exactly what keeps the message at the top. */
+    @Test fun aShortReplyLeavesTheMessageAtTheTopAndNoJumpButton() {
+        show()
+        val mine = user()
+        items += mine
+        compose.waitForIdle()
+        val reply = assistant()
+        grown[reply.key] = 120.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals(listTop + 40 * density, top(mine.key), 2f)
+        assertFalse("nothing under the reply to jump to", scroll.showJump)
+        assertTrue(scroll.turnSpace > 0)
+    }
+
+    /**
+     * Pixel 10 rc.32, 03:23: a new chat gets its id with its first message and the screen a new controller. The newest item,
+     * a user message of a moment ago, is a sent one: it stands at the top and the reply is written under it.
+     */
+    @Test fun aNewChatsFirstMessageIsAnchoredToo() {
+        items += ChatItem.User(Message(id = "first", conversationId = "c", role = "user", text = "перше", created = System.currentTimeMillis()))
+        show(initial = 0)
+        assertEquals("the just-sent first message is the anchor", "first", scroll.anchor)
+        assertFalse(scroll.follow)
+        val reply = assistant()
+        grown[reply.key] = 1500.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals("it stands at the top while its reply grows", listTop + 40 * density, top("first"), 2f)
+    }
+
+    /**
+     * Pixel 10 rc.32, Ksyusha (03:32): in a character chat the anchored turn left the history above the screen and a blank page
+     * under a one-line message. A character chat is a messenger: the sent message and its reply stay at the end, which follows.
+     */
+    @Test fun aCharacterChatFollowsTheEndInsteadOfAnchoringTheTurn() {
+        items += ChatItem.User(Message(id = "fresh", conversationId = "c", role = "user", text = "привіт", created = System.currentTimeMillis()))
+        show(initial = 0, anchorTurns = false)
+        assertNull("a just-sent first message is not anchored", scroll.anchor)
+        repeat(20) { items += if (it % 2 == 0) assistant() else user() }
+        compose.waitForIdle()
+        val mine = user()
+        items += mine
+        compose.waitForIdle()
+        assertNull(scroll.anchor)
+        assertEquals("no blank page under the message", 0, scroll.turnSpace)
+        val reply = assistant()
+        grown[reply.key] = 120.dp
+        items += reply
+        compose.waitForIdle()
+        assertTrue("the reply is at the end and followed", scroll.follow && scroll.atEnd)
+        // It streams line by line: followed to its end, never moving anything down.
+        compose.mainClock.autoAdvance = false
+        var last = top(reply.key)
+        for (h in 120..1500 step 8) {
+            grown[reply.key] = h.dp
+            compose.mainClock.advanceTimeByFrame()
+            val now = top(reply.key)
+            assertTrue("moved down at ${h}dp", now <= last + 1f)
+            last = now
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("the end of the reply is in view and followed", scroll.follow && scroll.atEnd)
+        assertEquals(0, scroll.turnSpace)
+    }
+
+    /** A reply that arrives whole and taller than the screen (a held character reply) is shown from its beginning. */
+    @Test fun aWholeReplyTallerThanTheScreenIsShownFromItsBeginning() {
+        show(anchorTurns = false)
+        val reply = assistant()
+        grown[reply.key] = 1500.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals("its beginning at the top", listTop + 40 * density, top(reply.key), 2f)
+        assertFalse("the user reads it from there", scroll.follow)
+        assertTrue(scroll.showJump)
     }
 
     /** «До останнього» during an anchored turn goes to the reply's end and follows it. */
@@ -191,6 +282,7 @@ class ChatScrollControllerTest {
         show()
         val mine = user()
         items += mine
+        compose.waitForIdle()
         val reply = assistant()
         grown[reply.key] = 2000.dp
         items += reply
@@ -199,26 +291,30 @@ class ChatScrollControllerTest {
         compose.waitForIdle()
         assertNull(scroll.anchor)
         assertTrue(scroll.follow && scroll.atEnd)
+        grown[reply.key] = 2400.dp
+        compose.waitForIdle()
+        assertTrue("it keeps following", scroll.follow && scroll.atEnd)
     }
 
     @Test fun aReplyRowUnderTheUsersMessageGlidesIntoViewWhileFollowing() {
-        show()
+        show(anchorTurns = false)
         items += assistant()
         compose.waitForIdle()
-        assertTrue("the new row is at the end", scroll.atEnd && scroll.list.firstVisibleItemIndex == 0)
-        assertNull("the glide finished and cleared its target", scroll.glideTarget)
+        assertTrue("the new row is at the end", scroll.atEnd)
     }
 
-    @Test fun aDragDuringAGlideClearsItsTarget() {
-        show()
+    @Test fun aDragDuringAGlideStopsFollowing() {
+        show(anchorTurns = false)
         compose.mainClock.autoAdvance = false
         items += assistant()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.autoAdvance = true
         readOlder()
-        assertNull("no target left behind after an interrupted glide", scroll.glideTarget)
         assertFalse(scroll.follow)
+        val reading = firstVisibleKey()
+        compose.waitForIdle()
+        assertEquals("nothing carried on after the drag", reading, firstVisibleKey())
     }
 
     @Test fun jumpToLatestReturnsToTheEndAndFollows() {
@@ -233,13 +329,15 @@ class ChatScrollControllerTest {
     @Test fun aSavedViewportComesBackOnTheSameItem() {
         show()
         readOlder()
-        val saved = scroll.viewport(items.asReversed())
+        val saved = scroll.viewport(items)
         assertFalse("a viewport away from the end is not following", saved.follow)
-        compose.runOnIdle { scroll.list.requestScrollToItem(0, 0) }
+        val at = top(saved.itemKey!!)
+        compose.runOnIdle { scroll.list.requestScrollToItem(items.lastIndex, Int.MAX_VALUE / 4) }
         compose.waitForIdle()
-        compose.runOnIdle { scope.launch { scroll.restore(saved, items.asReversed()) } }
+        compose.runOnIdle { scope.launch { scroll.restore(saved, items) } }
         compose.waitForIdle()
         assertEquals(saved.itemKey, firstVisibleKey())
+        assertEquals(at, top(saved.itemKey!!), 2f)
     }
 
     @Test fun focusOnAnOlderItemShowsItWithoutFollowing() {
@@ -250,5 +348,4 @@ class ChatScrollControllerTest {
         assertFalse(scroll.follow)
         compose.onNodeWithTag("row-" + target.key).assertIsDisplayed()
     }
-
 }

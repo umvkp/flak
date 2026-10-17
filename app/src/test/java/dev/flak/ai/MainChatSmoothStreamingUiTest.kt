@@ -357,7 +357,15 @@ class MainChatSmoothStreamingUiTest {
      */
     @Test fun aReadingPositionAboveTheEndStaysWhileALongReplyStreamsAndAfterIt() {
         val long = (1..14).joinToString("\n\n") { "**$it. Розділ номер $it.** " + "Довгий абзац історії міста з датами, іменами й подіями, щоб відповідь була вищою за екран. ".repeat(4) }
-        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { dao.save(it); session.open(it.id) } }
+        // Earlier turns to scroll back to: the sent message stands at the top of its turn (rc.32), with nothing above it in an empty chat.
+        val c = runBlocking { Conversation(title = "Основний", chatConfig = ChatConfig(tools = false).toJson()).also { conv ->
+            dao.save(conv)
+            for (i in 1..4) {
+                dao.save(Message(conversationId = conv.id, role = "user", text = "Питання $i", created = 1000L + i * 2))
+                dao.save(Message(conversationId = conv.id, role = "assistant", text = "Відповідь $i. " + "Абзац попередньої відповіді. ".repeat(20), status = "Completed", created = 1001L + i * 2))
+            }
+            session.open(conv.id)
+        } }
         streamReply(long, bytesPerTick = 200, tickMs = 100)
         launch()
         send("Розкажи історію")

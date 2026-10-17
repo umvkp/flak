@@ -693,16 +693,11 @@ class AppUiTest {
         launch()
         waitFor { compose.onAllNodesWithText("Повідомлення ${total - 2}").fetchSemanticsNodes().isNotEmpty() }
         assertTrue("the first message is genuinely outside the initial window, not merely off-screen", compose.onAllNodesWithText("НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ").fetchSemanticsNodes().isEmpty())
-        // Index counts from the bottom (reverseLayout): near PAGE - 20 is this fix's own trigger
-        // threshold for "close to the oldest loaded message".
-        compose.onNodeWithTag("chat-list").performScrollToIndex(ChatViewModel.PAGE - 25)
+        // Index counts from the oldest loaded message (top-down, rc.33): within 20 of it is this fix's own trigger.
+        compose.onNodeWithTag("chat-list").performScrollToIndex(5)
         waitFor {
-            try {
-                compose.onNodeWithTag("chat-list").performScrollToIndex(total - 1)
-                true
-            } catch (e: Throwable) {
-                false
-            }
+            compose.onNodeWithTag("chat-list").performScrollToIndex(0)
+            compose.onAllNodesWithText("НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ").fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue("scrolling near the loaded edge reached further into history on its own", compose.onAllNodesWithText("НАЙПЕРШЕ ПОВІДОМЛЕННЯ РОЗМОВИ").fetchSemanticsNodes().isNotEmpty())
     }
@@ -2117,7 +2112,7 @@ class AppUiTest {
         }
         launch()
         waitFor { compose.onAllNodesWithTag("chat-list", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("chat-list", useUnmergedTree = true).performScrollToNode(hasText("Якір перегляду"))
+        compose.onNodeWithTag("chat-list", useUnmergedTree = true).performScrollToIndex(8)
         val before = compose.onNodeWithText("Якір перегляду").fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithContentDescription("Вкладене зображення").performClick()
         seen("1 / 1")
@@ -2304,10 +2299,17 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Розкажи докладно")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor(20_000) { lastAssistant()?.status == "Streaming" && lastAssistant()?.text.orEmpty().length > 200 }
-        // 5: the growing answer stays fully above the composer.
-        waitFor { lastAssistantBottom() <= composerTop() }
+        // 5: the turn is anchored at its question (rc.32, after ChatGPT): the message stays at the top while the answer grows
+        // under it, past the composer when it is taller than the screen; «До останнього повідомлення» (shown then) takes the
+        // reader to its end, above the composer.
+        val asked = sentTop("Розкажи докладно")
         waitFor(20_000) { lastAssistant()?.status == "Completed" }
         repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        assertEquals("the question stayed at the top while the answer streamed", asked, sentTop("Розкажи докладно"), 3f)
+        if (lastAssistantBottom() > composerTop()) {
+            waitFor { compose.onAllNodesWithContentDescription("До останнього повідомлення").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("До останнього повідомлення").performClick()
+        }
         waitFor { lastAssistantBottom() <= composerTop() }
         // 6: no service block anywhere.
         assertTrue(markdownTexts().none { it.contains("internal_state") || it.contains("настрій: уважна") })

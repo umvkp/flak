@@ -160,13 +160,12 @@ private val BuiltinGraphite = ThemeSpec(
 )
 
 /**
- * How a theme lays out the chat and the settings. Every theme writes the reply on the page at the chat's side margin
- * (the user, 2026-10-16, after ChatGPT's chat); FlaK Graphite also divides settings rows by hairlines.
+ * How a theme lays out the chat and the settings. FlaK's palettes keep the assistant's bubble and labelled cards; FlaK
+ * Graphite writes the reply on the page at the chat's side margin and divides settings rows by hairlines.
  */
 @Immutable
 data class ThemeLayout(
-    /** The reply on the page, like ChatGPT's (the user, 2026-10-16); an imported theme may ask for a bubble with metric assistantBubble=1. */
-    val assistantBubble: Boolean = false,
+    val assistantBubble: Boolean = true,
     /** The chat column's side margin; with no assistant bubble this is where the reply's text starts. */
     val chatSideInset: androidx.compose.ui.unit.Dp = 16.dp,
     val dividedRows: Boolean = false,
@@ -337,7 +336,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         active?.metrics?.get("elevationDp")?.dp ?: 3.dp,
     )
     val layout = ThemeLayout(
-        assistantBubble = (active?.metrics?.get("assistantBubble") ?: 0f) >= 0.5f,
+        assistantBubble = (active?.metrics?.get("assistantBubble") ?: 1f) >= 0.5f,
         chatSideInset = active?.metrics?.get("chatSideInsetDp")?.dp ?: 16.dp,
         dividedRows = (active?.metrics?.get("dividedRows") ?: 0f) >= 0.5f,
         mutedGroupTitles = (active?.metrics?.get("mutedGroupTitles") ?: 0f) >= 0.5f,
