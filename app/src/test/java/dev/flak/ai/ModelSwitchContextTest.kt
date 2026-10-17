@@ -223,7 +223,7 @@ class ModelSwitchContextTest {
         val model = runBlocking { ModelEntity("an", "claude-sonnet-4-5", "Claude Sonnet 4.5", JSONObject().put("id", "claude-sonnet-4-5").toString()).also { dao.saveModels(listOf(it)) } }
         val body = turnAfterSwitch(provider, model, previousModel = "gemini-2.5-flash")
         assertEquals("claude-sonnet-4-5", body.getString("model"))
-        checkSystem(body.getString("system"))
+        checkSystem(systemText(body))
         val messages = JSONArray(body.getJSONArray("messages").toString()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
         assertTrue("no system role inside messages", messages.none { it.getString("role") == "system" })
         checkConversation(messages)

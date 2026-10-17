@@ -133,6 +133,28 @@ object TemperatureRule {
 /** OpenRouter's web search server tool: the model decides whether and how often to search. */
 const val WEB_SERVER_TOOL = "openrouter:web_search"
 
+/** Anthropic's prompt-cache mark (5 minutes; the provider bills the write once and reads at a fraction after). */
+private val CACHE_POINT get() = JSONObject().put("type", "ephemeral")
+
+/**
+ * Claude through OpenRouter caches only up to a block marked `cache_control` (OpenRouter Prompt Caching): the first system
+ * message — the fixed instructions, the same byte for byte every turn — becomes a text block with the mark. Every other
+ * message is sent as it was; the request's own copy is not changed.
+ */
+internal fun cachedPrefix(messages: JSONArray): JSONArray {
+    val out = JSONArray()
+    var marked = false
+    for (i in 0 until messages.length()) {
+        val m = messages.getJSONObject(i)
+        val content = m.opt("content")
+        if (!marked && m.optString("role") == "system" && content is String && content.isNotEmpty()) {
+            marked = true
+            out.put(JSONObject(m.toString()).put("content", JSONArray().put(JSONObject().put("type", "text").put("text", content).put("cache_control", CACHE_POINT))))
+        } else out.put(m)
+    }
+    return out
+}
+
 fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
     val info = request.info
     if (!request.imageOutput && info != null && !info.capabilities.text && !info.capabilities.images &&
@@ -161,7 +183,11 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
             else conversation.put(m)
         }
         body.put("messages", conversation)
-        if (systems.isNotEmpty()) body.put("system", systems.joinToString("\n\n"))
+        // The fixed system message leads and is the cached prefix (rc.11); Anthropic caches only up to a marked block, so it
+        // is marked, and the turn's own system text follows in a block of its own (character_lifelike.md § 9, the user).
+        if (systems.isNotEmpty()) body.put("system", JSONArray().apply {
+            systems.forEachIndexed { i, text -> put(JSONObject().put("type", "text").put("text", text).apply { if (i == 0) put("cache_control", CACHE_POINT) }) }
+        })
         var maxTokens = o.maxTokens ?: info?.maxOutput?.takeIf { it > 0 }?.coerceAtMost(32000) ?: 8192
         val thinking = anthropicThinking
         temperature?.let { body.put("temperature", it) }
@@ -192,7 +218,7 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
             )
         if (tools.length() > 0) body.put("tools", tools)
     } else {
-        body.put("messages", request.messages)
+        body.put("messages", if (dialect == Dialect.OPENROUTER && request.model.startsWith("anthropic/")) cachedPrefix(request.messages) else request.messages)
         if (request.stream) body.put("stream_options", JSONObject().put("include_usage", true))
         temperature?.let { body.put("temperature", it) }
         o.topP?.takeIf { ok("top_p") }?.let { body.put("top_p", it) }

@@ -117,7 +117,14 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         actions.onDraft(value.text)
     }
     val mentionSuggestions = remember(field.text, state.mentionables) { dev.flak.ai.domain.Mentions.suggestions(field.text, state.mentionables) }
-    fun sendKeepingFocus() = actions.onSend()
+    // The main chat sends like ChatGPT (the user, 2026-10-17: «як у ChatGPT: після надсилання ховай клавіатуру в головному
+    // чаті»): the keyboard goes down and the screen is the reply's. Character, project and agent chats keep the field and the
+    // keyboard for the next line (RC6).
+    val mainChat = state.conversation?.kind?.let { it == dev.flak.ai.data.ConversationType.MAIN } ?: true
+    fun sendKeepingFocus() {
+        actions.onSend()
+        if (mainChat) { focusManager.clearFocus(); keyboard?.hide() }
+    }
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(

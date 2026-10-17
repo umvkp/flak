@@ -41,6 +41,29 @@ class ChatProtocolTest {
         assertTrue(body.getJSONObject("stream_options").getBoolean("include_usage"))
     }
 
+    /**
+     * character_lifelike.md § 9 (the user, 2026-10-17): Claude caches a prompt only up to a block marked `cache_control`. The
+     * fixed system text — the leading, unchanging part (rc.11) — is marked; the turn's own system text and the dialogue are
+     * not, and other models get the body as before.
+     */
+    @Test
+    fun claudeMarksTheFixedPrefixForThePromptCache() {
+        val turns = turnsJson(listOf(Turn("system", "FIXED"), Turn("user", "q1"), Turn("assistant", "a1"), Turn("system", "STATE"), Turn("user", "q2")), false)
+        val direct = buildChatBody(Dialect.ANTHROPIC, ChatRequest("claude", turnsJson(listOf(Turn("system", "FIXED"), Turn("system", "STATE"), Turn("user", "q")), true)))
+        val blocks = direct.getJSONArray("system")
+        assertEquals("ephemeral", blocks.getJSONObject(0).getJSONObject("cache_control").getString("type"))
+        assertFalse("the turn's own text is not in the cached prefix", blocks.getJSONObject(1).has("cache_control"))
+        val routed = buildChatBody(Dialect.OPENROUTER, ChatRequest("anthropic/claude-opus-5.5", turns)).getJSONArray("messages")
+        val first = routed.getJSONObject(0).getJSONArray("content").getJSONObject(0)
+        assertEquals("FIXED", first.getString("text"))
+        assertEquals("ephemeral", first.getJSONObject("cache_control").getString("type"))
+        assertEquals("only the first system message is marked", "STATE", routed.getJSONObject(3).getString("content"))
+        assertEquals("q2", routed.getJSONObject(4).getString("content"))
+        assertEquals("the request's own copy is unchanged", "FIXED", turns.getJSONObject(0).getString("content"))
+        val other = buildChatBody(Dialect.OPENROUTER, ChatRequest("deepseek/deepseek-v4.1-flash", turns)).getJSONArray("messages")
+        assertEquals("a model that caches by itself gets the body as before", "FIXED", other.getJSONObject(0).getString("content"))
+    }
+
     @Test
     fun anthropicBodyMovesSystemAndSetsThinkingBudget() {
         val body =
@@ -48,7 +71,7 @@ class ChatProtocolTest {
                 Dialect.ANTHROPIC,
                 ChatRequest("claude", turnsJson(listOf(Turn("system", "rules"), Turn("user", "q")), true), options = GenerationOptions(temperature = 0.5, maxTokens = 1000, reasoningEffort = "medium", webSearch = true)),
             )
-        assertEquals("rules", body.getString("system"))
+        assertEquals("rules", systemText(body))
         assertEquals(1, body.getJSONArray("messages").length())
         assertEquals(8192, body.getJSONObject("thinking").getInt("budget_tokens"))
         assertTrue("max_tokens must exceed thinking budget", body.getInt("max_tokens") > 8192)
@@ -313,7 +336,7 @@ class ChatProtocolTest {
         assertEquals("FIXED\n\nSTATE", generic.first().text)
         // Anthropic joins every system text into its `system` field: fixed first, then this turn's.
         val anthropic = buildChatBody(Dialect.ANTHROPIC, ChatRequest("claude", turnsJson(turns, true)))
-        assertEquals("FIXED\n\nSTATE", anthropic.getString("system"))
+        assertEquals("FIXED\n\nSTATE", systemText(anthropic))
         assertEquals(3, anthropic.getJSONArray("messages").length())
     }
 

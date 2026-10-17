@@ -35,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
  * Pixel 10 recording (2026-10-09 19:34): after Send the new message appeared under the visible end
  * and a frame or two later the whole thread jumped up. In every frame after Send — with the keyboard
  * open, for short and long messages and three quick sends in a row — the user's new message is
- * either not composed yet or already above the composer; the field keeps focus (keyboard stays).
+ * either not composed yet or already above the composer. In the main chat the field lets the keyboard go after Send (rc.38).
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -168,6 +168,7 @@ class SendScrollUiTest {
         // Three quick sends in a row.
         listOf("Раз", "Два", "Три").forEach { sendAndWatch(it) }
         compose.waitUntil(15_000) { idle(); !engine.active.value.any() }
-        compose.onNodeWithContentDescription("Повідомлення").assertIsFocused()
+        // The main chat lets the keyboard go after Send, like ChatGPT (the user, 2026-10-17).
+        compose.onNodeWithContentDescription("Повідомлення").assertIsNotFocused()
     }
 }

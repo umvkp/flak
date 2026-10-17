@@ -27,12 +27,14 @@ import com.github.takahirom.roborazzi.captureRoboImage
 @Config(sdk = [36], qualifiers = "w411dp-h923dp")
 class ChatSurfaceRc6Test {
     @get:Rule val compose = createComposeRule()
+    /** A character chat keeps the field and the keyboard for the next line (RC6). */
     @Test fun repeatedSendsKeepTheSameFocusedField() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         var draft by mutableStateOf("hello")
         var generation by mutableIntStateOf(0)
         val actions = ComposerActions({ draft = it }, { draft = ""; generation++ }, {}, {}, {}, {}, {}, {}, {}, {}, null, {})
-        compose.setContent { FlakTheme { Composer(ChatUiState(), draft, generation, actions) } }
+        val character = dev.flak.ai.data.Conversation(type = dev.flak.ai.data.ConversationType.CHARACTER.name)
+        compose.setContent { FlakTheme { Composer(ChatUiState(conversation = character), draft, generation, actions) } }
         val field = compose.onNodeWithContentDescription(app.getString(R.string.chat_message_field))
         field.performClick().assertIsFocused()
         val fieldId = field.fetchSemanticsNode().id
