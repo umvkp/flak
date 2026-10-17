@@ -794,13 +794,13 @@ fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state 
  * most [limit] records; never "the last N memories".
  */
 object MemoryRanker {
-    fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8): List<MemoryRecord> {
-        val terms = relevanceTokens(query)
+    fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8, names: Collection<String> = emptyList()): List<MemoryRecord> {
+        val terms = topicTokens(query, names)
         return candidates
             .filter { it.status == "ACTIVE" }
             .map { m ->
                 val words = relevanceTokens(m.content)
-                val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> w.startsWith(t.take(5)) || sameWord(t, w) } }.toDouble() / terms.size
+                val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> related(t, w) } }.toDouble() / terms.size
                 // Recency of the fact itself. lastUsed is set whenever a memory is injected, so ranking by
                 // it kept last turn's memories in and the rest never surfaced.
                 val ageDays = (now - m.updated).coerceAtLeast(0) / 86_400_000.0
@@ -827,6 +827,33 @@ object MemoryRanker {
         val prefix = x.commonPrefixWith(y).length
         return prefix >= 3 && prefix >= maxOf(x.length, y.length) - 2
     }
+
+    /**
+     * The one rule for «is this word that word» when a turn looks for a character's memories and topics (MEM-09): the same
+     * word, the same word in another case ([sameWord]), or two words of at least [STEM] letters that begin alike. Before, the
+     * first five letters of the query word were taken whatever its length, and six places did it each its own way: «зай» (a
+     * term of endearment) began «зайшов» and «зайти», and «Зай я на роботі. Сумую за тобою» brought three memories of an
+     * intimate scene into the turn (rc.43 backup, the audit of 2026-10-17).
+     */
+    fun related(a: String, b: String): Boolean = a == b || sameWord(a, b) || a.length >= STEM && b.length >= STEM && a.take(STEM) == b.take(STEM)
+
+    /** Letters two different words must share at their start to be one topic. */
+    const val STEM = 5
+
+    /**
+     * What a turn is about, for finding memories and topics: [relevanceTokens] without addresses — the character's name or
+     * another name of its world ([names]) in any form, and a term of endearment. They are in nearly every message and every
+     * memory («Ксюш» and «Ксюхи» are one word to [sameWord]), so they matched everything and importance and recency chose
+     * what came in: the latest scene.
+     */
+    fun topicTokens(text: String, names: Collection<String> = emptyList()): List<String> {
+        val nameWords = names.flatMap { tokens(it) }
+        return relevanceTokens(text).filterNot { t -> t in dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy.endearments || nameWords.any { n -> nameForm(t, n) } }
+    }
+
+    /** [word] is [name] in another form («Ксюш», «Ксюні», «Ксюшин» for «Ксюха»), never a longer word that only starts like it. */
+    private fun nameForm(word: String, name: String): Boolean =
+        name.length >= 3 && word.length <= name.length + 3 && word.commonPrefixWith(name).length >= maxOf(3, name.length - 2)
 
     private val cyrillic = Regex("\\p{IsCyrillic}+")
     private val alternating = setOf('і', 'о', 'е', 'є', 'ї')
