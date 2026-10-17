@@ -1,3 +1,9 @@
+## 5.0.0-rc.45 (2026-10-17): character audit, installed on Pixel 10
+
+- `fb9dd87`, APK `releases/FlaK-5.0.0-rc.45/` (SHA-256 `3208f703c974789706d72311c0700ba687c5fd21f566ee856b2ce316afe9e1bc`, GriM v2), installed over rc.44 with data; launch clean. 1891/1891, lint 0/102.
+- Contains: the character audit (`docs/CHARACTER_AUDIT_2026-10-17.md`: MEM-09/10, CTX-08/09), photo hands and face crop (IMG-41/42, tag `photo-frozen-5.0.0-rc.45`).
+- Device (3 paid requests, user's permission): MEM-09, IMG-41, IMG-42 behave as intended in a temporary Ksyusha chat (audit § 7). Open: light and outfit changed between two frames of one scene (cause unknown, temporary chats are not in backups); M7/M8/M1/M2/H3/H4 await the user's decision.
+
 # 2026-10-17 — 5.0.0-rc.43/167: фото без нового місця продовжує сцену; світ не старший за фото; бриф англійською (IMG-39)
 
 - Злито `refs/heads/claude/photo-scene-world` (`f69990c`, дозвіл користувача на зміну замороженого брифу, зліпок `e3850491…` у `docs/PHOTO_FREEZE.md`). Причина — rc.42 на Pixel, 12:49 (бекап 13:01, `photo-bed-ukrainian-rc42.md`).
