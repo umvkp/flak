@@ -1,7 +1,7 @@
 ## 5.0.0-rc.46 (2026-10-17): character memory model, installed on Pixel 10
 
 - `56acf73`, APK `releases/FlaK-5.0.0-rc.46/` (SHA-256 `629b73af52128aa29b8d95cf739c70ca44e568c5265b9d124cd430558c929fad`, GriM v2), installed over rc.45 with data at the user's word («встановлюй»); launch without FATAL. 1896/1896, lint 0/102.
-- Contains the memory model (MEM-11/12, CTX-10/11, `docs/CHARACTER_AUDIT_2026-10-17.md` § 8). Not yet checked on the device: the State tab's «застаріло», a reply after a pause of 3+ hours, no new EVENT memories after a scene.
+- Contains the memory model (MEM-11/12, CTX-10/11, `docs/CHARACTER_AUDIT_2026-10-17.md` § 8). Device (free, 23:25): the State tab shows 7 expired TASKs, the focus is not told. Open: an old scene line stored as PREFERENCE (rc.43) and a scene moment stored as TOPIC still reach a new chat (audit § 9); a reply after a 3+ hour pause not checked live.
 
 ## 5.0.0-rc.45 (2026-10-17): character audit, installed on Pixel 10
 
