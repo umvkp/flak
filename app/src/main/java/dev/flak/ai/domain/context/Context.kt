@@ -323,29 +323,6 @@ class CharacterContextProvider @Inject constructor(
          * photo-action truth rules below are operational safeguards, not image prompts.
          */
         private val mediaSectionKeys = setOf("PHOTO_BEHAVIOR", "VISUAL_IDENTITY", "IMAGE_STYLE", "IMAGE_RULES")
-
-        /** The immutable persona core: identity, voice, behavior and limits — never dropped. */
-        private val coreSectionKeys = setOf("CORE_IDENTITY", "PERSONALITY", "BEHAVIOR", "COMMUNICATION_STYLE", "VALUES", "PREFERENCES", "DISLIKES", "BOUNDARIES")
-        private val coreProfileTitles = setOf("Identity", "Personality", "Communication style", "Values", "Likes", "Dislikes", "Behavior rules", "Boundaries")
-
-        /**
-         * A situational section at or below this size always rides along: it costs almost nothing
-         * and lexical relevance can miss a short paraphrase. Only LONG situational sections are
-         * retrieved by relevance — this is a retrieval-eligibility threshold, not a context cap.
-         */
-        private const val SITUATIONAL_ALWAYS_CHARS = 240
-
-        // Kept as an isolated conversation-time policy. The photo prompt compiler and its
-        // photographer-language instructions live in the image pipeline and are not rewritten here.
-
-        /** Topic relevance of [sectionText] to the current turn, same lexical match memories use.
-         * A 4-character prefix (not 5) so inflected forms ("готуєш" ↔ "готувати") still meet. */
-        fun relevant(sectionText: String, query: String): Boolean {
-            val terms = MemoryRanker.tokens(query)
-            if (terms.isEmpty()) return false
-            val sectionTokens = MemoryRanker.tokens(sectionText)
-            return terms.any { term -> sectionTokens.any { token -> token.startsWith(term.take(4)) || term.startsWith(token.take(4)) } }
-        }
     }
 
     override suspend fun provide(scope: ConversationScope, request: ContextRequest): List<ContextPart> {
@@ -376,10 +353,7 @@ class CharacterContextProvider @Inject constructor(
                     sectionTexts[key]?.takeIf { it.isNotBlank() && key !in mediaSectionKeys && key != "COMMUNICATION_STYLE" }?.let { title to it }
                 } + (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
             else CharacterInstructions.compile(c)
-        val retrievedCustom = emptyList<Pair<String, String>>()
-        val profileSections = profile.copy(communicationStyle = "").sections()
-        val coreProfile = profileSections
-        val retrievedProfile = emptyList<Pair<String, String>>()
+        val coreProfile = profile.copy(communicationStyle = "").sections()
         return buildList {
             val custom = coreCustom
             // Always present so the character never collapses to a default assistant persona.
@@ -506,33 +480,6 @@ class CharacterContextProvider @Inject constructor(
             // are the person the user has actually been building something with — compressing a long
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true, subjectName = "character «${c.name}»"))
-            // Long situational sections (custom instructions and profile) retrieved for THIS turn.
-            // Never required: they are supporting detail, re-retrievable next turn, and the budget
-            // may drop them under pressure like memories.
-            if (retrievedCustom.isNotEmpty()) add(
-                ContextPart(
-                    PartKind.CHARACTER_RELEVANT_RULES,
-                    "User-authored situational instructions retrieved for this turn by topic relevance; newer user turns take precedence.\n" +
-                        retrievedCustom.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
-                    3,
-                    count = retrievedCustom.size,
-                    subject = ContextSubject.OWNER,
-                    origin = ContextOrigin.USER_RULE,
-                    subjectName = "character «${c.name}»",
-                )
-            )
-            if (retrievedProfile.isNotEmpty()) add(
-                ContextPart(
-                    PartKind.CHARACTER_RELEVANT_PROFILE,
-                    "User-authored situational profile details retrieved for this turn by topic relevance; newer user turns take precedence.\n" +
-                        retrievedProfile.joinToString("\n\n") { (t, v) -> "### $t\n$v" },
-                    3,
-                    count = retrievedProfile.size,
-                    subject = ContextSubject.OWNER,
-                    origin = ContextOrigin.USER_PROFILE,
-                    subjectName = "character «${c.name}»",
-                )
-            )
             // The action decision's reading of where the user and the character are, from one user line. While that line is
             // in the history the model reads the user's own words («Ти в мене вдома»); the reading ("whose home") was a second
             // interpreter's, sent as superseding the dialogue. After the line has left the history it keeps the place known,
@@ -556,12 +503,14 @@ class CharacterContextProvider @Inject constructor(
             // half of a short loop ("Discuss a call" ← "What about the call?").
             // A topic opened or mentioned within the history this request sends is there in the user's and the character's
             // own words; as a topic it came back on the very turn that corrected it.
-            val queryTerms = MemoryRanker.tokens(request.query)
+            // Her name and the names of her world are in every topic and nearly every turn: never a shared word (MEM-09).
+            val names = listOf(c.name) + dev.flak.ai.domain.character.MemoryGrounding.knownNames(c.instructions + "\n" + c.canon)
+            val queryTerms = MemoryRanker.topicTokens(request.query, names)
             val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, dev.flak.ai.domain.character.OPEN_LOOP_WINDOW)
                 .filter { loop -> olderThanHistory(maxOf(loop.created, loop.lastMentioned), request) }
                 .filter { loop ->
-                    val topicTerms = MemoryRanker.tokens(loop.summary)
-                    val shared = topicTerms.count { topic -> queryTerms.any { query -> topic.startsWith(query.take(5)) || query.startsWith(topic.take(5)) } }
+                    val topicTerms = MemoryRanker.topicTokens(loop.summary, names)
+                    val shared = topicTerms.count { topic -> queryTerms.any { query -> MemoryRanker.related(topic, query) } }
                     shared >= OPEN_LOOP_MIN_SHARED_TERMS || (shared > 0 && shared * 2 >= topicTerms.size)
                 }.take(5)
             if (loops.isNotEmpty())
@@ -577,19 +526,6 @@ class CharacterContextProvider @Inject constructor(
                         subjectName = "character «${c.name}»",
                     )
                 )
-            // Offers and undelivered photos are told where they happened, by FlaK's notes on those rows (imageEventNote); the
-            // rows are their one record (docs/CHARACTER_ENGINE.md § 4.1).
-            // This is operation state, not an instruction to call the tool; VisualEngine.route decides
-            // whether the user's next turn accepts, changes, or declines the offer.
-            val pending = runCatching { JSONObject(visual.state(scope.conversation.id)?.pendingProposal.orEmpty().ifBlank { "{}" }) }.getOrDefault(JSONObject())
-            if (pending.length() > 0) {
-                val description = when (pending.optString("kind")) {
-                    "PHOTO_OFFER" -> "The character offered a ${pending.optString("photoType")} photo of this scene: ${pending.optString("scene").take(300)}. No photo has been generated or sent. This is an offer, not a completed action."
-                    "IMAGE_OR_TEXT" -> "An image-or-text clarification is pending. No image was generated by the clarification itself."
-                    else -> "A previous image operation failed and a one-turn retry proposal is pending. No photo was delivered by that operation."
-                }
-                add(ContextPart(PartKind.PENDING_PROPOSAL, description, 3, subject = ContextSubject.OWNER, origin = ContextOrigin.APP_STATE, subjectName = "the current visual operation"))
-            }
             earlierChats(c, scope.conversation)?.let { add(it) }
         }
     }
@@ -684,7 +620,8 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList()).filterNot(::otherScene)
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
         // standing instruction on every turn. Explicitly pinned memories remain global.
-        val terms = MemoryRanker.relevanceTokens(request.retrieval)
+        // What the turn is about, without addresses: her name and «зай» are in nearly every turn and memory (MEM-09).
+        val terms = MemoryRanker.topicTokens(request.retrieval, names)
         val active = memory.active(type, owner).filterNot(::otherScene)
         // A fact is also found by the user's own words it came from. Extraction often writes facts in
         // English while the conversation is Ukrainian, and «хобі» never met "hobby", so such a memory
@@ -699,13 +636,13 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
             // The user's own words only bridge languages (a fact written in English from a Ukrainian talk);
             // in the same language they matched nearly every turn through the words around the fact.
             val words = if (sharesScript(own, terms)) own else own + MemoryRanker.relevanceTokens(sources[record.sourceMessageId].orEmpty())
-            return terms.any { term -> words.any { word -> word.startsWith(term.take(5)) || term.startsWith(word.take(5)) || MemoryRanker.sameWord(term, word) } }
+            return terms.any { term -> words.any { word -> MemoryRanker.related(term, word) } }
         }
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
         // already-loaded active set as a fallback so a relevant durable fact survives restart.
         val related = (lexical + active).distinctBy { it.id }.filter(::relevant)
         val pinned = active.filter { it.pinned }
-        val ranked = MemoryRanker.rank((related + pinned).distinctBy { it.id }, request.retrieval, request.now)
+        val ranked = MemoryRanker.rank((related + pinned).distinctBy { it.id }, request.retrieval, request.now, names = names)
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
         val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"

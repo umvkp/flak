@@ -250,6 +250,23 @@ internal fun extractionWindow(history: List<Message>, since: Long): List<Message
     return history.subList(maxOf(0, first - PROCESSED_CONTEXT), minOf(history.size, first + EXTRACTION_BATCH))
 }
 
+/**
+ * The user's lines a media operation answered — a photo or a video made, refused or failed (MEM-10). The rows are that request's
+ * one record (MediaLedger, imageEventNote), so such a line is never also a memory or an open topic. rc.43 backup (2026-10-17):
+ * «Тепер розтав ноги фото», «Гола попа ксюш», «Стань як кішка фото», «Ксюш лицем повернись до камери» stood as four EVENT
+ * memories and four OPEN «TASK» topics hours after the photos came, and a later photo turn found them again.
+ */
+internal fun mediaRequests(history: List<Message>): Set<String> =
+    history.withIndex().filter { (i, m) -> m.role == "user" && history.drop(i + 1).firstOrNull { it.role == "assistant" }?.let(::answeredWithMedia) == true }
+        .map { it.value.id }.toSet()
+
+private fun answeredWithMedia(m: Message): Boolean {
+    if (runCatching { JSONArray(m.images.ifBlank { "[]" }).length() > 0 }.getOrDefault(false)) return true
+    val meta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+    if (listOf("imageFailure", "autonomousImageFailure", "video", "videoRequest", "videoJobId").any(meta::has)) return true
+    return meta.optJSONObject("route")?.optString("intent")?.takeIf { it.isNotBlank() }?.let { dev.flak.ai.domain.visual.ImageIntent.of(it).isImage } == true
+}
+
 /** Already extracted lines sent before the new ones as context, and their length. */
 internal const val PROCESSED_CONTEXT = 2
 internal const val PROCESSED_CHARS = 400
@@ -905,6 +922,7 @@ constructor(
         // earlier judgement, the user's mark) is not in [recent]: it reaches the extractor only as FlaK's note below.
         // The window has FlaK's own lines on a photo that failed or was refused (mediaOutcome).
         val flakFacts = history.any { mediaOutcome(it) != null }
+        val mediaLines = if (ownerType == "CHARACTER") mediaRequests(history) else emptySet()
         val labels = recent.filter { it.role == "assistant" && !processed(it) && withState && ownerType == "CHARACTER" }
             .mapIndexed { i, m -> m.id to "R${i + 1}" }.toMap()
         val prompt =
@@ -994,6 +1012,7 @@ constructor(
                 // FlaK's line on a photo tells what the app did, for judging the replies around it. MiniMax M3 (15.10, 14:44) kept
                 // «спроби заблоковані модерацією» as a memory, and DeepSeek later said it as her: «Голе фото я тобі не скину» (CHR-10).
                 if (flakFacts) append("Lines from FlaK tell what the app or an image service did; they are never a memory, a focus, a mood or an open topic.\n")
+                if (recent.any { it.id in mediaLines }) append("User lines marked [media request] asked for a photo or a video, and FlaK carried that request out: the chat records it, so it is never a memory or an open topic.\n")
                 if (context.isNotEmpty()) append("Lines marked [already processed] were extracted before: read them as context and take no state, relationship, position or open-topic change from them.\n")
                 if (recent.any(::beforeClear)) append("Lines marked [before positions were cleared] were written before the user cleared ").append(ownerName).append("'s positions: read them as context only and take no stance from them.\n")
                 // A failed or refused media action is a fact of the exchange, not the character's words.
@@ -1004,6 +1023,7 @@ constructor(
                         // A character's own photo that failed leaves the reply written around it.
                         mediaOutcome(it)?.let { fact -> append("FlaK (not ").append(ownerName).append("): ").append(fact).append('\n') }
                         append(if (it.role == "user") "User: " else "$ownerName${labels[it.id]?.let { l -> " [$l]" }.orEmpty()}: ")
+                        if (it.id in mediaLines) append("[media request] ")
                         if (processed(it)) append("[already processed] ")
                         if (beforeClear(it)) append("[before positions were cleared] ")
                         append(HiddenBlocks.visible(it.text).take(if (processed(it)) PROCESSED_CHARS else 1500)).append('\n')
@@ -1092,6 +1112,8 @@ constructor(
             if (ExtractionContract.guessedAboutTheUser(candidate)) return@filter false
             if (untrustedRun && ownerType == "CHARACTER" && MemoryGrounding.mentions(candidate.content, listOf(ownerName))) return@filter false
             val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
+            // A request FlaK carried out as a photo or a video is recorded by the chat itself (MEM-10).
+            if (ownerType == "CHARACTER" && source.id in mediaLines) return@filter false
             // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.
             // Next to FlaK's line on a failed or refused photo, a retelling beyond the user's words is that line retold (CHR-10).
             !((MemoryGrounding.thinQuote(candidate.sourceQuote) || flakFacts) && MemoryGrounding.isReading(candidate.content, source.text, names))

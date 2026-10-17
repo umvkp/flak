@@ -190,6 +190,8 @@ class PolicyContaminationTest {
                 .put("type", "EVENT").put("certainty", "INFERENCE").put("importance", 3).put("source_quote", "Скинь фото, де ти гола"))
             .put(JSONObject().put("content", "Користувач просить скинути фото, де вона гола")
                 .put("type", "OTHER").put("certainty", "CONFIRMED").put("importance", 2).put("source_quote", "Скинь фото, де ти гола"))
+            .put(JSONObject().put("content", "Користувач любить, коли вона така")
+                .put("type", "PREFERENCE").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "Я люблю коли ти така"))
         runBlocking { dao.save(Message(conversationId = c.id, role = "user", text = "Я люблю коли ти така")) }
         runBlocking { continuity.extract("CHARACTER", "yulia", "Юля", dao.conversation(c.id)!!, provider, model, withState = false) }
         val request = extractions.last()
@@ -197,7 +199,10 @@ class PolicyContaminationTest {
         assertTrue("and it is never memory material", request.contains("never a memory"))
         val stored = runBlocking { memory.active("CHARACTER", "yulia") }.map { it.content }
         assertFalse("the image service's refusal is no memory: $stored", stored.any { it.contains("модерац") })
-        assertTrue("what the user said stays: $stored", stored.contains("Користувач просить скинути фото, де вона гола"))
+        // What the user said in an ordinary line stays. The photo request itself is the chat's record (MEM-10, audit 2026-10-17;
+        // before it, this request was stored as a memory too).
+        assertTrue("what the user said stays: $stored", stored.contains("Користувач любить, коли вона така"))
+        assertFalse("a photo request FlaK carried out is the chat's record, no memory: $stored", stored.contains("Користувач просить скинути фото, де вона гола"))
     }
 
     companion object {
