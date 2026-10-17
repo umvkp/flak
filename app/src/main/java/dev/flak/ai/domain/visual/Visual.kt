@@ -531,7 +531,10 @@ constructor(
             val what = "the latest photo attempt (asked as «" + item.failure.optString("originalIntent").take(200) + "») "
             when (item.outcome) {
                 MediaItem.Outcome.REFUSED -> "Open media item: " + what + "was refused by the image service for its content; no photo was made. " +
-                    "RETRY_FAILED when the user asks, in any wording, to try that photo again or to rework it so it can be made (FlaK writes a changed description itself; the refused request is never sent again). "
+                    "RETRY_FAILED when the user asks, in any wording, to try that photo again or to rework it so it can be made (FlaK writes a changed description itself; the refused request is never sent again). " +
+                    // The user, 2026-10-17: «новий запит фото з іншою сценою чи змістом після відхиленого фото — нове фото, а не повтор».
+                    // rc.40 12:03: «скинь фото, як ти зараз лежиш на дивані» became RETRY of the refused 11:11 photo.
+                    "A request for a photo with its own content — another place, view, pose, part of her or moment — is GENERATE_NEW, a new photo, even right after the refusal and even when it resembles the refused one. "
                 MediaItem.Outcome.FAILED -> "Open media item: " + what + "failed for a technical reason; no photo was made. RETRY_FAILED when the user asks, in any wording, to try it again. "
                 MediaItem.Outcome.UNKNOWN -> "Open media item: " + what + "went out, and whether the image service made it is unknown. RETRY_FAILED when the user asks, in any wording, to try it again. "
             } + "CONTINUE_FAILED when the user asks for that photo with content of their own that differs from it. An address, a remark, a feeling or another topic is TEXT_RESPONSE: the photo is not taken up again unless the user asks."
@@ -679,7 +682,10 @@ constructor(
                 ?.let { RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user requested or accepted a video", videoRequest = it) }
                 ?: clarify("video request has no scene or subject")
             "GENERATE_NEW" -> RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "semantic Character image action", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
-            "RETRY_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "explicit retry of undelivered image", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no failed image operation to retry")
+            // A retry is the user's words about that photo; a turn that asks for a photo of its own is a new photo, whatever the
+            // decision read (the user, 2026-10-17; rc.40 11:58 and 12:03, IMG-38).
+            "RETRY_FAILED" -> if (asksForANewPhotoNotARetry(user.text)) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "a new photo after an undelivered one", count, style, false, relation.takeUnless { it == ShotRelation.UNSPECIFIED } ?: ShotRelation.ANOTHER_FRAME, continued, liveCharacterQuote = liveQuote)
+                else if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "explicit retry of undelivered image", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.RETRY_IMAGE) else clarify("no failed image operation to retry")
             "CONTINUE_FAILED" -> if (failedImage?.failure?.optJSONObject("request") != null) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 0.95, "user changes undelivered image intent", count, style, false, ShotRelation.ANOTHER_FRAME, true, resolvedAction = MediaAction.CONTINUE_IMAGE) else clarify("no failed image operation to continue")
             "EDIT_EXISTING" -> RoutedIntent(ImageIntent.CHARACTER_IMAGE_EDIT, 0.95, "semantic Character image edit", count, style, false, ShotRelation.EDIT, true)
             "GENERATE_GENERIC" -> RoutedIntent(ImageIntent.GENERATE_IMAGE, 0.95, "semantic generic image action", count, style, false)
@@ -698,7 +704,10 @@ constructor(
         }
         // An unmistakable request for her photo is not vetoed by a decision that read it as talk; the decision's reading of who
         // the picture shows still stands («Сфоткай мене» is the user's photo).
-        val subjectRead = depicts != null && depicts != "CHARACTER" && !MultimodalIntentRouter.namesCharacterAsPicture(user.text)
+        // «NONE» is the decision's «no image» (the depicts it gives every TEXT_RESPONSE), not who the picture would show: it never
+        // stands against the user's own unmistakable request (rc.40 12:04, «Ксюш, скинь фото попи» → TEXT_ONLY; IMG-38). Only a
+        // reading that the picture is someone or something else (USER, OTHER) does.
+        val subjectRead = depicts in setOf("USER", "OTHER") && !MultimodalIntentRouter.namesCharacterAsPicture(user.text)
         val executable = if (explicit && !subjectRead && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) && semantic.videoRequest.isBlank())
             base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = ShotRelation.ANOTHER_FRAME)
         else semantic
@@ -1826,6 +1835,17 @@ private fun barePhotoRequest(raw: String): Boolean {
  * a hand already holding something or supporting her is not taken for it, and never her face.
  */
 private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. "
+
+/** Words that ask for the undelivered photo itself: again, rework it, the same one, it did not come. */
+private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
+
+/**
+ * The turn asks for a photo of its own rather than for the undelivered one again: it names a photo and says none of the words
+ * that point back at that photo (the user, 2026-10-17: «новий запит фото з іншою сценою чи змістом після відхиленого фото — нове
+ * фото, а не повтор»). «Покажи фото на дивані», «скинь фото попи» → a new photo; «Повтори», «спробуй ще раз», «Фото не пішло» → retry.
+ */
+internal fun asksForANewPhotoNotARetry(text: String): Boolean =
+    CharacterIntentDecisionPolicy.namesPhoto(text) && !RETRY_WORDS.containsMatchIn(text)
 
 /** Reference photo descriptions kept per app run (VisualEngine.describeReference). */
 private const val MAX_REFERENCE_BRIEFS = 32
