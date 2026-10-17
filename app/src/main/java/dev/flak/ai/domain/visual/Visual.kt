@@ -1323,7 +1323,11 @@ constructor(
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
         val constraints = TurnConstraints.aboutCharacter(userText)
-        val frameBase = if (shotRelation == ShotRelation.ANOTHER_FRAME) stored.copy(posture = "", emotional = "") else stored
+        // What is in her hands belongs to the moment, as her pose does: another frame never inherits it (the user, 2026-10-17: «не
+        // переносити предмети в руках із минулого кадру»). 16.10 22:51 and 17.10 03:25 carried «a phone held up in one hand» from
+        // her mirror selfie into shots where her hands were on the tiles or the user took the photo: a third hand held the phone.
+        // What the brief says she holds in this frame stays: it reads the frame, FlaK only stops inheriting it.
+        val frameBase = if (shotRelation == ShotRelation.ANOTHER_FRAME) stored.copy(posture = "", emotional = "", heldObjects = "") else stored
         val frameUpdate = update?.let { u ->
             if (shotRelation == ShotRelation.ANOTHER_FRAME) u.copy(
                 posture = u.posture.takeUnless { it == stored.posture }.orEmpty(),
@@ -1767,12 +1771,12 @@ constructor(
                 // three times (change, composition, clothing).
                 append("Each fact is said once, in its own field: lighting — the light's source, direction and quality («soft daylight from the window on her left», «the warm bathroom lamp through the steam»); location — the place by what is visible around her; ")
                 append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; ")
-                append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; ")
+                append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; together they never use more than her two hands — a hand that holds something is not also resting, leaning or covering, and another person's hand appears only with that person in others_in_frame; ")
                 append("change — in a few words, only what differs from the previous photo, never the whole scene again. ")
                 append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: hair, face and body come from the references. ")
                 append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene; the phone or camera taking this photo is never one of them (taken_by says who takes it), and the camera's place, angle, framing and focus are the composition. ")
                     .append("others_in_frame: everyone else visible in the photo with what each of them does, as the latest message or the recent exchange places them there (the user too, when they are in the frame); empty when ")
-                    .append(character.name).append(" is alone in it. taken_by: whose eyes the photo is taken from — SELF (").append(character.name)
+                    .append(character.name).append(" is alone in it. taken_by: whose eyes the photo is taken from (the one who takes it is behind the camera and never also in others_in_frame) — SELF (").append(character.name)
                     .append(" takes it: a selfie or a mirror shot), USER (the user takes it: behind the camera, not in the frame), OTHER (someone else present; name them in taken_by_who), UNSEEN (an unseen photographer). Read it from the request and the scene: who is where, who holds the phone.\n")
                 if (continueScene) {
                     append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')

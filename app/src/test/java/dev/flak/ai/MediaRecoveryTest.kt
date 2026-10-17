@@ -274,6 +274,41 @@ class MediaRecoveryTest {
         assertTrue("an edit always continues", dev.flak.ai.domain.visual.continuesScene("Зміни колір", dev.flak.ai.domain.visual.ImageIntent.CHARACTER_IMAGE_EDIT, false, false))
     }
 
+    /**
+     * The user, 2026-10-17: «не переносити предмети в руках із минулого кадру, не більше двох рук, той хто знімає, не в кадрі»
+     * (IMG-41). 16.10 22:51 and 17.10 03:25: «a phone held up in one hand» of her mirror selfie went on into frames where her
+     * hands were on the tiles or the user took the photo, and a third hand held the phone.
+     */
+    @Test fun anotherFrameNeverCarriesWhatWasInHerHands() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"MIRROR","location":"in the shower","clothing":"a towel","held_objects":"a phone held up in one hand ZXQ-PHONE","composition":"mirror selfie","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Ксюш зроби селфі в дзеркалі").status)
+        assertTrue("the selfie holds the phone", imageBodies().last().getString("prompt").contains("ZXQ-PHONE"))
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","location":"in the shower","activity":"her hands resting on the tiles","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Тепер фото ззаду").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertFalse("another frame does not carry the phone in her hand: $prompt", prompt.contains("ZXQ-PHONE"))
+        // What the brief says she holds in this frame stays.
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","location":"in the shower","held_objects":"a bath sponge ZXQ-SPONGE","composition":"from the side","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Ще одне фото").status)
+        assertTrue("the brief's own held object stays", imageBodies().last().getString("prompt").contains("ZXQ-SPONGE"))
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("the brief counts her hands", brief.contains("together they never use more than her two hands"))
+        assertTrue("the brief keeps the photographer out of the frame", brief.contains("the one who takes it is behind the camera and never also in others_in_frame"))
+    }
+
+    @Test fun theOneWhoTakesThePhotoIsNeverAlsoInIt() {
+        val cast = dev.flak.ai.domain.character.PhotoCast.from(JSONObject("""{"others_in_frame":"Макс behind her, out of focus, washing her back with a sponge","taken_by":"OTHER","taken_by_who":"Макс"}"""))!!
+        assertEquals("the taker is behind the camera", "", cast.others)
+        assertEquals("Макс", cast.takenByWho)
+        val two = dev.flak.ai.domain.character.PhotoCast.from(JSONObject("""{"others_in_frame":"Оля laughing next to her; Макс washing her back","taken_by":"OTHER","taken_by_who":"Макс"}"""))!!
+        assertEquals("anyone else stays", "Оля laughing next to her", two.others)
+        val user = dev.flak.ai.domain.character.PhotoCast.from(JSONObject("""{"others_in_frame":"Макс lying next to her","taken_by":"UNSEEN"}"""))!!
+        assertEquals("an unseen photographer leaves the frame as it is", "Макс lying next to her", user.others)
+    }
+
     @Test fun onlyAPlaceOrMomentInTheUsersWordsMakesANewScene() {
         listOf("Покажи фото на дивані.", "Фото на кухні", "Скинь фото зараз на роботі", "Фото під душем", "Фото ввечері").forEach {
             assertTrue(it, dev.flak.ai.domain.visual.namesAnotherPlaceOrMoment(it))
@@ -706,4 +741,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "e3850491879e5096c05a127ef992419bb455d8cd29400c0aa438a72f2ca472ce"
+private const val FROZEN_PHOTO_FINGERPRINT = "71e9596dbd26f9624f9f45cc955db7cb81092ae172c1a7231b54c83e21d9bf8d"

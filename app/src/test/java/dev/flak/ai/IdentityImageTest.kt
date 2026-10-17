@@ -37,6 +37,22 @@ class IdentityImageTest {
         assertTrue("the hand under the chin is out: ${banana.bottom}", banana.bottom < 1380)
     }
 
+    /**
+     * The user, 2026-10-17: «не стискати дрібне обличчя до клаптика». «2812.png»: 1086×1448, a full-length photo, eyes about 64 px
+     * apart near the top. Forehead to chin was ~170 px, and her photos came with another face (17.10 07:10–07:20). The crop grows
+     * around the face to at least [IdentityImage.MIN_SIDE]: her head, hair and shoulders, not her hands at her hips.
+     */
+    @Test fun aSmallFaceIsNeverCutToAPatch() {
+        val r = IdentityImage.region(1086, 1448, IdentityImage.Face(540f, 260f, 64f))!!
+        assertTrue("wide enough: ${r.width()}", r.width() >= IdentityImage.MIN_SIDE)
+        assertTrue("tall enough: ${r.height()}", r.height() >= IdentityImage.MIN_SIDE)
+        assertTrue("the eyes are inside", r.contains(540, 260))
+        assertTrue("inside the picture: $r", r.left >= 0 && r.top >= 0 && r.right <= 1086 && r.bottom <= 1448)
+        assertTrue("not her hands at her hips: ${r.bottom}", r.bottom < 724)
+        // A picture smaller than that side: as much of it as there is — here it is most of the picture, so it goes whole.
+        assertNull(IdentityImage.region(400, 600, IdentityImage.Face(200f, 150f, 40f)))
+    }
+
     @Test fun aPictureThatIsMostlyThePersonGoesAsItIs() {
         assertNull(IdentityImage.region(800, 1000, IdentityImage.Face(400f, 420f, 340f)))
         assertNull("too small to cut", IdentityImage.region(9, 9, IdentityImage.Face(4f, 4f, 2f)))
