@@ -134,15 +134,18 @@ class SemanticContextRegressionTest {
         }
     }
 
-    /** A scene older than the verbatim window still reaches the model through its focus: continuity is kept. */
+    /** A scene older than the verbatim window still reaches the model through the scene state: continuity is kept. */
     @Test fun aSceneFocusOlderThanTheVerbatimHistoryStillTravels() {
         val model = models.first()
         val c = character("focus-old", model)
         val t = System.currentTimeMillis() - 600_000
         seed(c, t, *(0 until 12).map { i -> (if (i % 2 == 0) "user" else "assistant") to "рядок $i" }.toTypedArray())
-        focus("focus-old", c.id, "вечеря при свічках на кухні", t + 15)
+        // The scene's one owner since CTX-10 is CharacterWorld; the old focus is no longer told.
+        focus("focus-old", c.id, "OLD-FOCUS", t + 15)
+        runBlocking { visualDao.save(VisualState(conversationId = c.id, characterId = "focus-old", world = CharacterWorld(characterActivity = "вечеря при свічках на кухні", updated = t + 15).toJson())) }
         val text = system(turn(c, model, "А далі?", ChatSettings(strategy = ContextStrategy.LAST_N_MESSAGES, limit = 4)))
-        assertTrue(text, text.contains("current focus: вечеря при свічках на кухні"))
+        assertTrue(text, text.contains("is doing=вечеря при свічках на кухні"))
+        assertFalse(text, text.contains("OLD-FOCUS"))
     }
 
     /** The same reading as an open topic: «Давай» and «Зроби» were bound to it instead of the latest line. */

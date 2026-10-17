@@ -30,6 +30,8 @@ data class CharacterWorld(
     /** Whose line set the scene last: USER or CHARACTER; and which message. */
     val sceneSource: String = "",
     val sceneMessageId: String = "",
+    /** Only on a reading ([afterPause]), never stored: the hours of the pause this world is from before. */
+    val pausedHours: Int = 0,
 ) {
     val isEmpty: Boolean get() = userLocation.isBlank() && characterLocation.isBlank() && sharedLocation.isBlank() &&
         characterClothing.isBlank() && characterActivity.isBlank() && present.isBlank()
@@ -63,6 +65,19 @@ data class CharacterWorld(
     fun since(photoAt: Long): CharacterWorld =
         if (updated in 1 until photoAt) copy(characterLocation = "", characterClothing = "", characterActivity = "", present = "", sceneSource = "", sceneMessageId = "") else this
 
+    /**
+     * The world after a pause in this chat (CTX-10, the memory model of the character audit, 2026-10-17): when [HISTORY_GAP_MS] or
+     * more passed since [lastMessageAt] and the scene was set before it, what she wore and did and who was there are not now —
+     * the places stay, said as before the pause. One rule for every reader of «now»: the chat, the turn decision and the photo
+     * brief. Before, a scene focus («догляд за попою і плани на посуд») travelled for 24 hours whatever the pause.
+     */
+    fun afterPause(lastMessageAt: Long, now: Long): CharacterWorld =
+        if (lastMessageAt <= 0 || now - lastMessageAt < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated !in 1..lastMessageAt) this
+        else copy(characterClothing = "", characterActivity = "", present = "", pausedHours = ((now - lastMessageAt) / 3_600_000L).toInt())
+
+    /** «Now» next to her photo delivered at [photoAt] and after a pause since [lastMessageAt] ([since], [afterPause]). */
+    fun now(photoAt: Long, lastMessageAt: Long, now: Long): CharacterWorld = since(photoAt).afterPause(lastMessageAt, now)
+
     fun describe(characterName: String): String {
         fun place(location: String, owner: String) =
             if (location.isBlank()) "unknown" else location + ownerWords(owner, characterName).let { if (it.isBlank()) "" else " — $it" }
@@ -71,7 +86,8 @@ data class CharacterWorld(
             (if (characterClothing.isNotBlank()) "; ${characterName.ifBlank { "the Character" }} wears=$characterClothing" else "") +
             (if (characterActivity.isNotBlank()) "; ${characterName.ifBlank { "the Character" }} is doing=$characterActivity" else "") +
             (if (present.isNotBlank()) "; also there=$present" else "") +
-            (if (sceneSource.isNotBlank()) "; last set by ${if (sceneSource == "USER") "the user" else characterName.ifBlank { "the Character" }}" else "")
+            (if (sceneSource.isNotBlank()) "; last set by ${if (sceneSource == "USER") "the user" else characterName.ifBlank { "the Character" }}" else "") +
+            (if (pausedHours > 0) "; set before a pause of about $pausedHours hours: where they were then, not what is happening now" else "")
     }
 
     /** An interpretation is accepted only when its evidence is literally present in THIS user turn. */

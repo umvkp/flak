@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.context
 
+import dev.flak.ai.domain.character.liveOpenLoops
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.flak.ai.data.*
@@ -426,23 +427,14 @@ class CharacterContextProvider @Inject constructor(
                     // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
                     append("Reminder: answer the next message as ").append(c.name).append(", in your own voice.\n")
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
-                    // The scene's focus only in its own chat; one stored before focusChat existed belongs to the
-                    // chat of the character's latest reply, as an unplaced stance does.
-                    // A `/clear` after it ended that scene here too (focusAt 0: written before it was kept).
-                    // The verbatim history is the one source of the current scene: a focus read from turns this request
-                    // sends anyway said the scene twice, in the extractor's words. Read with the roles reversed («увімкни в
-                    // мене камеру» → «Юля вмикає свою камеру») or before the user's correction, it stood as current state
-                    // above the user's own words until the next extraction (semantic audit, 2026-10-12). It travels once its
-                    // turns have left the history, as positions do (StanceBook.carried).
-                    val focusHere = snapshot.focus.isBlank() || ((snapshot.focusChat?.let { it == scope.conversation.id }
-                        ?: (characters.latestFinishedReplyChat(c.id) == scope.conversation.id)) && (request.clearedAt <= 0 || snapshot.focusAt > request.clearedAt) &&
-                        olderThanHistory(snapshot.focusAt, request))
+                    // The scene now has one owner, CharacterWorld (CTX-05, CTX-10): the extraction's focus, a second store of the same
+                    // thing kept for 24 hours whatever the pause, is no longer told (the memory model of the character audit, 2026-10-17).
                     // The same rule for the mood and its dimensions: read from turns this request sends anyway, they said the
                     // scene's heat a second time, in the extractor's words about the model's own replies, and the next reply
                     // turned it up (Pixel 10, 2026-10-12: «aroused; energy, enthusiasm, social openness: very high» next to
                     // the scene, MiniMax M3 at 85 words a reply). In another chat, or once those turns left, it travels.
                     val feelings = !snapshot.feelingsReadFrom(scope.conversation.id) { olderThanHistory(it, request) }
-                    snapshot.copy(focus = if (focusHere) snapshot.focus else "").describe(profile.baselineEnergy, profile.baselineMood, feelings).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    snapshot.copy(focus = "").describe(profile.baselineEnergy, profile.baselineMood, feelings).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     // The pause of THIS chat, never the character's last exchange in any chat: a chat reopened after days,
                     // while the two talked elsewhere minutes ago, read «nothing passed» and went on with its old scene. A pause
@@ -484,7 +476,9 @@ class CharacterContextProvider @Inject constructor(
             // in the history the model reads the user's own words («Ти в мене вдома»); the reading ("whose home") was a second
             // interpreter's, sent as superseding the dialogue. After the line has left the history it keeps the place known,
             // below every newer turn.
-            val world = CharacterWorld.parse(visual.state(scope.conversation.id)?.world)
+            val visualState = visual.state(scope.conversation.id)
+            val photoAt = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
+            val world = CharacterWorld.parse(visualState?.world).now(photoAt, request.previousAt, request.now)
             if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
                 PartKind.SHARED_WORLD,
                 "The scene as the conversation last set it, before the turns below (where each of you is, what ${scope.character.name} wears and does, who is there; " +
@@ -506,7 +500,7 @@ class CharacterContextProvider @Inject constructor(
             // Her name and the names of her world are in every topic and nearly every turn: never a shared word (MEM-09).
             val names = listOf(c.name) + dev.flak.ai.domain.character.MemoryGrounding.knownNames(c.instructions + "\n" + c.canon)
             val queryTerms = MemoryRanker.topicTokens(request.query, names)
-            val loops = if (queryTerms.isEmpty()) emptyList() else characters.openLoops(c.id, dev.flak.ai.domain.character.OPEN_LOOP_WINDOW)
+            val loops = if (queryTerms.isEmpty()) emptyList() else characters.liveOpenLoops(c.id, request.now)
                 .filter { loop -> olderThanHistory(maxOf(loop.created, loop.lastMentioned), request) }
                 .filter { loop ->
                     val topicTerms = MemoryRanker.topicTokens(loop.summary, names)
@@ -614,8 +608,11 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // was found. Pixel 10, 2026-10-11: a scene the model had stopped came back in a new chat as «what he wants»; and
         // 2026-10-12 (4.2.0-rc.1): the word search brought the last chat's scene in («У рольовій сцені Макс попросив…»,
         // «another chat»), because only the full list was filtered, and MiniMax M3 built its refusal on it.
-        fun otherScene(m: dev.flak.ai.data.MemoryRecord) = m.certainty == "FICTIONAL" && !m.pinned && m.type != "USER_DEFINED" &&
-            m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id
+        // A character's moment of a scene (EVENT, OTHER) stored before MEM-11 is that chat's too, whatever certainty the model gave
+        // it (MEM-12): one scene came out both FICTIONAL («Макс засунув…») and CONFIRMED («Макс маже крем», «Макс обійняв»), and half of
+        // it went to other chats (the character audit, 2026-10-17).
+        fun otherScene(m: dev.flak.ai.data.MemoryRecord) = (m.certainty == "FICTIONAL" || type == "CHARACTER" && m.type in dev.flak.ai.domain.character.SCENE_TYPES) &&
+            !m.pinned && m.type != "USER_DEFINED" && m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id
         val fts = ftsTerms(request.retrieval)
         val lexical = if (fts.isBlank()) emptyList() else runCatching { memory.search(type, owner, fts, 30) }.getOrDefault(emptyList()).filterNot(::otherScene)
         // Importance ranks retrieved facts; it does not make an unrelated past topic a
