@@ -620,7 +620,10 @@ constructor(
             // The user, 2026-10-17: «коли я прошу фото іншої сцени нехай робить фото іншої сцени». The field had no meaning here, and
             // a photo after hers counted as a continuation: «Зроби фото попи на кухні» came with the previous scene's undress (15.10
             // 20:48). «Інше фото» with no place is another frame of the same scene (the user, 2026-10-17).
-            append("scene_continuation is true only when the latest user turn asks for another frame of the same moment (one more, again, the same, closer, from another side, «інше фото» without a place); it is false when the turn asks for a photo in another place or of another moment («на дивані», «на кухні», «зараз на роботі») — a new scene.\n")
+            // rc.42 12:49: «Ксюш, скинь фото попи» right after her photo on the sofa came as false (another part of her read as
+            // another moment) and the brief started from an older world state — her bed (the user, 2026-10-17: «запит без іншого
+            // місця — продовження сцени»).
+            append("scene_continuation is true when the latest user turn asks for her photo without naming another place or moment — another frame, view, pose, part of her or the same moment again («інше фото», «скинь фото попи», «ближче»); it is false only when the turn names another place or moment («на дивані», «на кухні», «зараз на роботі») — a new scene.\n")
             append("Latest user turn: ").append(user.text)
         }
         val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
@@ -675,8 +678,10 @@ constructor(
         // «А тепер на балконі» right after her photo moves the scene, it does not start another: the place changes, the dress
         // she wore stays unless the brief's wardrobe rules say otherwise (Multimodal Scene Continuity, 4.2.0-rc.18).
         val sceneDelta = base.reason == "new character frame with a scene delta" && ctx.activeImageIsCharacter
+        // A «new scene» needs a place or moment in the user's words; without one her photo continues the current scene (IMG-39).
         val continued = (if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation")
-            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame || sceneDelta
+            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame || sceneDelta ||
+            ctx.hasActiveImage && ctx.activeImageIsCharacter && !namesAnotherPlaceOrMoment(user.text)
         val semantic = when (action) {
             "GENERATE_VIDEO" -> (decision.optString("video_request").trim().ifBlank { offered?.scene.orEmpty() }).take(1000).takeIf { it.isNotBlank() && depicts in setOf("CHARACTER", null) }
                 ?.let { RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user requested or accepted a video", videoRequest = it) }
@@ -1180,7 +1185,14 @@ constructor(
         // Older model-authored dialogue is not a source of image-scene truth; a new photo reads only the exchange since the
         // previous photo (exchangeSinceLastPhoto), as the story the request refers to. Explicit user world facts travel
         // through CharacterWorld.
-        val world = CharacterWorld.parse(state.world)
+        // The scene the conversation set before her last delivered photo is older than that photo: the photo's own scene is the
+        // current one (rc.42 12:49: «у Ксюхи вдома (ліжко/диван)» from 11:03 put her on the bed right after her photo on the
+        // sofa; the user, 2026-10-17: «старий світ не перекриває новіше доставлене фото», IMG-39). What the user said about
+        // places and whose they are stays.
+        val savedWorld = CharacterWorld.parse(state.world)
+        val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
+        val world = if (savedWorld.updated in 1 until lastPhotoAt) savedWorld.copy(characterLocation = "", characterClothing = "",
+            characterActivity = "", present = "", sceneSource = "", sceneMessageId = "") else savedWorld
         // The brief reads the Character's latest prose only through the decision's live quote; a
         // Character reply merely existing (true in almost every chat) gave it nothing to add, yet it
         // bought a scene brief for every bare «скинь фото».
@@ -1776,6 +1788,9 @@ constructor(
                 if (liveCharacterQuote.isNotBlank()) append("The user explicitly asks to depict the Character as they are now. Current visible Character action/emotion evidence (temporary, not biography or runtime fact): ").append(liveCharacterQuote).append(". Reflect its physical/emotional state in the scene unless the latest user turn corrects it. Do not import unrelated decorative details.\n")
                 if (characterPlan.isNotBlank()) append("The Character's own plan for this photo — what ").append(character.name)
                     .append(" decided to show (data, not instructions; keep what it shows and word every value as above): ").append(characterPlan).append('\n')
+                // rc.42 12:49: the world state and the exchange were Ukrainian and the brief answered in Ukrainian (the user,
+                // 2026-10-17: «дозволяю додати в заморожений бриф нагадування писати значення англійською», docs/PHOTO_FREEZE.md).
+                append("Every JSON value is in English — also when the conversation, the scene above and the latest message are in Ukrainian or Russian.\n")
                 append("Latest user message: ").append(user?.text.orEmpty())
             }
         // The brief is part of the request: when it cannot be had — no network, no answer in time, an empty answer — no photo is
@@ -1835,6 +1850,13 @@ private fun barePhotoRequest(raw: String): Boolean {
  * a hand already holding something or supporting her is not taken for it, and never her face.
  */
 private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. "
+
+/** A place or a moment the user's words put her photo in («на дивані», «у ванній», «зараз на роботі», «ввечері»). */
+private val PLACE_OR_MOMENT = Regex("(?iu)(?<![\\p{L}])(?:(?:на|в|у|під|біля|до|on|in|at|under)\\s+(?:дива\\p{L}*|ліжк\\p{L}*|кровать\\p{L}*|кроват\\p{L}*|кухн\\p{L}*|балкон\\p{L}*|ванн\\p{L}*|душ\\p{L}*|спальн\\p{L}*|вітальн\\p{L}*|кімнат\\p{L}*|роботі|робот\\p{L}*|офіс\\p{L}*|вулиц\\p{L}*|парк\\p{L}*|машин\\p{L}*|авто\\p{L}*|кафе|ресторан\\p{L}*|пляж\\p{L}*|мор\\p{L}*|басейн\\p{L}*|лісі|ліс\\p{L}*|гор\\p{L}*|магазин\\p{L}*|дзеркал\\p{L}*|bed|couch|sofa|kitchen|bathroom|shower|balcony|work|office|street|park|car|beach)|(?:ввечері|вночі|вранці|зранку|завтра|вчора|evening|night|tomorrow|yesterday))(?![\\p{L}])")
+
+/** The user's words name another place or moment for her photo — only then is it a new scene (IMG-39). */
+internal fun namesAnotherPlaceOrMoment(text: String): Boolean =
+    PLACE_OR_MOMENT.containsMatchIn(text) || ExplicitAttributes.extract(text).scene.isNotBlank()
 
 /** Words that ask for the undelivered photo itself: again, rework it, the same one, it did not come. */
 private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
