@@ -22,8 +22,23 @@ class IdentityImageTest {
         assertTrue("the eyes are inside", r.contains(467, 734))
     }
 
+    /**
+     * The user, 2026-10-17: «тісніший кадр обличчя без інтерфейсу й рук». «3988.png»: the viewer's «←» and «HD» at ~190–330 px above
+     * her hair came into her photos (15.10 15:09, 16.10 08:10). «5363.png» (eyes at 635, 346 apart): a hand with a banana from
+     * ~1380 px down. The face stays, forehead to chin; the interface above and the hand below are out.
+     */
+    @Test fun theFaceIsTakenWithoutTheInterfaceAboveOrAHandBelow() {
+        val viewer = IdentityImage.region(1080, 2424, IdentityImage.Face(467f, 734f, 398f))!!
+        assertTrue("the «←» / «HD» row is out: ${viewer.top}", viewer.top > 332)
+        assertTrue("the forehead stays: ${viewer.top}", viewer.top < 734 - 0.8f * 398)
+        assertTrue("the chin stays: ${viewer.bottom}", viewer.bottom > 734 + 1.5f * 398)
+        val banana = IdentityImage.region(1080, 2424, IdentityImage.Face(540f, 635f, 346f))!!
+        assertTrue("the status bar is out: ${banana.top}", banana.top > 90)
+        assertTrue("the hand under the chin is out: ${banana.bottom}", banana.bottom < 1380)
+    }
+
     @Test fun aPictureThatIsMostlyThePersonGoesAsItIs() {
-        assertNull(IdentityImage.region(800, 1000, IdentityImage.Face(400f, 420f, 260f)))
+        assertNull(IdentityImage.region(800, 1000, IdentityImage.Face(400f, 420f, 340f)))
         assertNull("too small to cut", IdentityImage.region(9, 9, IdentityImage.Face(4f, 4f, 2f)))
     }
 

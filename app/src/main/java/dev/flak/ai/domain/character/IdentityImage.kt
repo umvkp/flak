@@ -10,8 +10,8 @@ import java.io.File
  *
  * Pixel 10, 2026-10-15: Ksyusha's only enabled face reference was a full screen capture of a video app — status bar, player
  * controls, two thumbnails of other videos and the user's old prompt «Відео 4k 60fps зняте на сучасний». Sent whole, Seedream drew
- * that interface into her photo, with the prompt text and the thumbnails. The reference is the face: the image model gets the head
- * and shoulders around the face found in it. The user's file is never changed; a picture with no face found, or one that is
+ * that interface into her photo, with the prompt text and the thumbnails. The reference is the face: the image model gets the face
+ * found in it, forehead to chin. The user's file is never changed; a picture with no face found, or one that is
  * already mostly the person, goes as it is.
  */
 object IdentityImage {
@@ -27,20 +27,26 @@ object IdentityImage {
     /** Finds the face; replaceable in tests (Robolectric has no face detector). */
     @Volatile var detector: (Bitmap) -> Face? = ::detect
 
-    /** Head and shoulders around [face] in a [width]×[height] picture; null when that is most of the picture anyway. */
+    /**
+     * The face around [face] in a [width]×[height] picture — forehead to chin, cheek to cheek; null when that is most of the
+     * picture anyway. The user, 2026-10-17 («тісніший кадр обличчя без інтерфейсу й рук», docs/PHOTO_FREEZE.md): head and
+     * shoulders (1.5 eye distances above the eyes, 2.2 below) kept the viewer's «←» and «HD» above her hair in «3988.png», and
+     * Seedream drew them into her photos (15.10 15:09, 16.10 08:10); a hand holding a banana under the chin («5363.png») and a
+     * selfie arm («5373.jpg») came along as hands that are not the scene's.
+     */
     fun region(width: Int, height: Int, face: Face): Rect? {
         val e = face.eyesDistance.coerceAtLeast(1f)
-        val left = (face.midX - 1.7f * e).toInt().coerceAtLeast(0)
-        val right = (face.midX + 1.7f * e).toInt().coerceAtMost(width)
-        val top = (face.midY - 1.5f * e).toInt().coerceAtLeast(0)
-        val bottom = (face.midY + 2.2f * e).toInt().coerceAtMost(height)
+        val left = (face.midX - 1.3f * e).toInt().coerceAtLeast(0)
+        val right = (face.midX + 1.3f * e).toInt().coerceAtMost(width)
+        val top = (face.midY - 1.0f * e).toInt().coerceAtLeast(0)
+        val bottom = (face.midY + 1.7f * e).toInt().coerceAtMost(height)
         if (right - left < 64 || bottom - top < 64) return null
         val share = (right - left).toFloat() * (bottom - top) / (width.toFloat() * height)
         return if (share >= 0.7f) null else Rect(left, top, right, bottom)
     }
 
     /**
-     * The "mime|path" an image model gets for the face reference at [path]: a head-and-shoulders crop kept in [cacheDir] (made
+     * The "mime|path" an image model gets for the face reference at [path]: a face crop kept in [cacheDir] (made
      * once per file version), or [value] itself.
      */
     fun forFace(value: String, cacheDir: File): String {

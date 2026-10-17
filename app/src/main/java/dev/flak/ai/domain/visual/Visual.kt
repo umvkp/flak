@@ -1543,6 +1543,10 @@ constructor(
                 // 15.10 14:38 and 15:09: the rewrite appended «Censorship handling: … partially covered» and kept «her bare buttocks
                 // exposed», «nothing on», «the focal point» in the lines above — one prompt said both. (The user, 2026-10-16.)
                 append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same covered view in a photographer's words; add no note, heading or explanation about the refusal. ")
+                // The user, 2026-10-17 («прикривати лише вільною рукою», docs/PHOTO_FREEZE.md): 15.10 15:09 a hand on her hip next to
+                // the phone in one hand and her elbows propping her up came as a third hand; 15.10 16:33 «partly covered by her hand»
+                // put the hand over her face; rc.29 20:40 one arm across her back and the towel in the same hand.
+                append(FREE_HAND_COVER)
                 append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
@@ -1550,7 +1554,7 @@ constructor(
             } else {
                 append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
                 append("mood and style — as the nearest version of the same picture: what the reason points to partly covered (by a hand or arm, hair, ")
-                append("a towel or fabric) or in soft shadow, never a different, tamer picture and never dropping what the user wanted. Never involve minors. ")
+                append("a towel or fabric) or in soft shadow, never a different, tamer picture and never dropping what the user wanted. ").append(FREE_HAND_COVER).append("Never involve minors. ")
                 append("Reply with the request text only, in the language of the original request.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(2000))
@@ -1807,6 +1811,12 @@ private fun barePhotoRequest(raw: String): Boolean {
     return "скинь" in words && words.all { it in allowed } &&
         words.any { it in setOf("фото", "фотку", "світлину", "знімок", "photo", "picture") }
 }
+
+/**
+ * How an alternative covers with a hand (the user, 2026-10-17): only a hand that is free in the pose, the one body with its two arms;
+ * a hand already holding something or supporting her is not taken for it, and never her face.
+ */
+private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. "
 
 /** Reference photo descriptions kept per app run (VisualEngine.describeReference). */
 private const val MAX_REFERENCE_BRIEFS = 32
