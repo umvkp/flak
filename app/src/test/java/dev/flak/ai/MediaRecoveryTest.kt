@@ -141,6 +141,26 @@ class MediaRecoveryTest {
     }
 
     /**
+     * The user, 2026-10-17: «коли я прошу фото іншої сцени нехай робить фото іншої сцени». A photo asked for in another place right
+     * after a refused one is a new scene: the refused scene (its lingerie, its bed) is not where it starts, and the decision is
+     * told what scene_continuation means (IMG-37).
+     */
+    @Test fun aPhotoOfAnotherSceneAfterARefusalDoesNotStartFromTheRefusedScene() {
+        val c = chat()
+        refusedPhoto(c)
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)).put("scene_continuation", true) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"living room, on the sofa","clothing":"a hoodie and jeans","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь фото на дивані").status)
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertFalse("the refused scene is not the base of a new photo", brief.contains("sheer lingerie"))
+        assertFalse(imageBodies().last().getString("prompt").contains("sheer lingerie"))
+        assertTrue("another scene carries nothing of the previous one", brief.contains("Another scene: when the latest message asks for her photo in another place"))
+        assertTrue("the decision is told what scene_continuation means",
+            bodies.any { it.second.contains("CHARACTER_TURN_DECISION") && it.second.contains("scene_continuation is true only when") })
+    }
+
+    /**
      * «перероби фото, щоб генератор пропустив» is a request to change the refused photo: one new request to the same generator
      * with a new description that keeps the scene, never the refused prompt again, with lineage back to it.
      */
@@ -563,4 +583,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "da58444c733300c7fd54504648a5cdaa5edaf4d76ccd6cec6598d0c866f256ea"
+private const val FROZEN_PHOTO_FINGERPRINT = "641d1850beb349cade091e76f6cdd842ca6eca76f798df8b58b9aa1eb115126c"
