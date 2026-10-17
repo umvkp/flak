@@ -2323,12 +2323,16 @@ class AppUiTest {
         shot("52_acceptance_multiline_composer")
         // 8: keyboard closes — nothing on screen jumps: the reply's text stays where the reader has it (rc.32: the turn is
         // anchored at its question; a long reply holds its place instead of following its end).
-        val anchorOpen = sentTop("Розкажи докладно")
+        // Taken to the end of a long answer, the question is off the screen: then the end of the answer keeps its place above
+        // the composer.
+        val questionShown = compose.onAllNodesWithText("Розкажи докладно", useUnmergedTree = true).fetchSemanticsNodes()
+            .any { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null } == null }
+        val anchorOpen = if (questionShown) sentTop("Розкажи докладно") else composerTop() - lastAssistantBottom()
         keyboard(0)
         waitFor { composerTop() > before }
         repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
         assertTrue(composerTop() - lastAssistantBottom() >= 0)
-        assertEquals("no jump when the keyboard closes", anchorOpen, sentTop("Розкажи докладно"), 3f)
+        assertEquals("no jump when the keyboard closes", anchorOpen, if (questionShown) sentTop("Розкажи докладно") else composerTop() - lastAssistantBottom(), 3f)
     }
 
     @Test

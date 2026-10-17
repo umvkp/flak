@@ -91,47 +91,47 @@ class ChatScrollController(
     val atEnd get() = below() <= nearEndPx
 
     /**
-     * Called during composition with the newest item ([count] items in all). The user's own new message starts a turn:
-     * anchored, or, in a messenger chat, followed to the end — pinned at once when the user was reading above (an effect
-     * landed a frame late and the thread jumped, Pixel 10 2026-10-09 19:34). Any other new item never steals a reading
-     * position: following carries it into view. Returns the state change to apply after composition.
+     * Called during composition with the thread. The user's own message just sent starts a turn: anchored, or, in a messenger
+     * chat, followed to the end — pinned at once when the user was reading above (an effect landed a frame late and the thread
+     * jumped, Pixel 10 2026-10-09 19:34). It is looked for among everything added since the newest item seen, never only as
+     * the newest: on the phone the «Пише…» row came in the same frame, and the sent message was never seen (Pixel 10 rc.35:
+     * it stayed under the earlier reply). Any other new item never steals a reading position: following carries it into
+     * view. Returns the state change to apply after composition.
      */
     fun onNewestComposed(items: List<ChatItem>): (() -> Unit)? {
         val newest = items.lastOrNull()
-        val count = items.size
         val key = newest?.key
-        lastIndex = count - 1
+        lastIndex = items.size - 1
         if (key == observedNewest) return null
         // The thread itself was (re)loaded — the first items, another chat's items replaced by this one's, a reply taken away
-        // by Regenerate — rather than an item added under the newest one seen. Treated as an addition, a chat whose messages
+        // by Regenerate — rather than items added under the newest one seen. Treated as an addition, a chat whose messages
         // came a frame after its screen opened at the start of its last reply, with following off (Pixel 10 rc.34, main chat).
-        val loaded = observedNewest === NOT_OBSERVED || observedNewest == null || items.none { it.key == observedNewest }
-        if (loaded) {
-            observedNewest = key
-            if (newest == null) return null
-            // A new chat gets its id with its first message, and the screen its controller with it (remember(conversationId)):
-            // the user's message of a moment ago is a sent one (Pixel 10 rc.32, 03:23), not one that was already there.
-            if (anchorTurns && justSent(newest)) {
-                // The only message of a new chat stands at the top in its first layout (nothing above it to rise past; drawn at
-                // the bottom first, it jumped up by the screen a frame later): its space is there from the start.
-                if (count == 1 && tallest > 0) turnSpace = tallest
-                return startTurn(key, newest)
-            }
-            // Opened (or loaded) while following: at the end in the first layout, not a frame later. A restored reading
-            // position is left where it is (ChatScreen restores it).
-            if (follow) list.requestScrollToItem(lastIndex, END)
-            return null
-        }
+        val seen = if (observedNewest === NOT_OBSERVED || observedNewest == null) -1 else items.indexOfLast { it.key == observedNewest }
+        val loaded = seen < 0
         observedNewest = key
         if (newest == null) return null
-        // The user's own message just sent. Regenerate removes the reply under an older one, which then becomes the newest:
-        // that is no new turn (RegenerateUiTest: it was anchored, and the new reply under it was never followed).
-        if (shouldForceFollow(newest) && justSent(newest)) {
-            if (anchorTurns) return startTurn(key, newest)
+        // A new chat gets its id with its first message, and the screen its controller with it: the user's message of a moment
+        // ago is a sent one (Pixel 10 rc.32, 03:23), not one that was already there. Regenerate removes the reply under an older
+        // one: that is no new turn (RegenerateUiTest).
+        // Loaded, only a message at the end with no finished reply under it (at most its waiting row) is a send; a chat reopened
+        // right after its answer came is no new turn.
+        val sentAt = if (loaded) (items.lastIndex downTo maxOf(0, items.size - 2)).firstOrNull { i ->
+            justSent(items[i]) && items.drop(i + 1).none { (it as? ChatItem.Assistant)?.message?.status == "Completed" }
+        } else (items.lastIndex downTo seen + 1).firstOrNull { justSent(items[it]) }
+        if (sentAt != null) {
+            if (anchorTurns) {
+                // The only message of a new chat stands at the top in its first layout (nothing above it to rise past; drawn at
+                // the bottom first, it jumped up by the screen a frame later): its space is there from the start.
+                if (loaded && sentAt == 0 && tallest > 0) turnSpace = tallest
+                return startTurn(items[sentAt].key, sentAt)
+            }
             if (follow && atEnd) return null
             list.requestScrollToItem(lastIndex, END)
             return { follow = true }
         }
+        // Opened (or loaded) while following: at the end in the first layout, not a frame later. A restored reading position
+        // is left where it is (ChatScreen restores it).
+        if (loaded && follow) list.requestScrollToItem(lastIndex, END)
         return null
     }
 
@@ -140,16 +140,16 @@ class ChatScrollController(
 
     private fun justSent(item: ChatItem) = item is ChatItem.User && System.currentTimeMillis() - item.message.created in 0..FRESH_SEND_MS
 
-    private fun startTurn(key: Any?, newest: ChatItem): () -> Unit {
+    private fun startTurn(key: Any?, index: Int): () -> Unit {
         // Where the message is first laid out, in its own layout pass: at the end above the composer (under it, it was seen
         // there for a frame, SendScrollUiTest); in the blank space the earlier turn left, where it already is (pinned to the
         // end of that space it went above the top while the keyboard was open); at the top at once when the user was reading
         // far above. Then a screen of blank space under it, so the list can carry it to the top ([keepAnchor] rises it there).
         val info = list.layoutInfo
-        val previous = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == lastIndex - 1 }
+        val previous = info.visibleItemsInfo.firstOrNull { it.index == index - 1 }
         when {
             turnSpace == 0 -> list.requestScrollToItem(lastIndex, END)
-            previous == null -> list.requestScrollToItem(lastIndex, 0)
+            previous == null -> list.requestScrollToItem(index, 0)
             else -> {
                 // Its beginning a line above the visible end (the keyboard covers the earlier turn's blank space).
                 val visibleEnd = info.viewportEndOffset - (info.afterContentPadding - laidSpace)
@@ -159,7 +159,7 @@ class ChatScrollController(
         }
         tallest = maxOf(tallest, list.layoutInfo.viewportSize.height)
         val window = tallest
-        anchorIndex = lastIndex
+        anchorIndex = index
         return { follow = false; anchor = key; turnSpace = maxOf(turnSpace, window) }
     }
 

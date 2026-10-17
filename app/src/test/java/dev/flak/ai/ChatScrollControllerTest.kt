@@ -36,7 +36,9 @@ class ChatScrollControllerTest {
     @get:Rule val compose = createComposeRule()
 
     private var counter = 0
-    private fun user() = ChatItem.User(Message(id = "u${counter++}", conversationId = "c", role = "user", text = "user ${counter}"))
+    /** A message sent now; the history a chat opens with was written long ago ([old]). */
+    private fun user(created: Long = System.currentTimeMillis()) = ChatItem.User(Message(id = "u${counter++}", conversationId = "c", role = "user", text = "user ${counter}", created = created))
+    private val old = 1_000L
     private fun assistant() = ChatItem.Assistant(Message(id = "a${counter++}", conversationId = "c", role = "assistant", text = "reply ${counter}"), emptyList(), true)
 
     private lateinit var scroll: ChatScrollController
@@ -45,7 +47,7 @@ class ChatScrollControllerTest {
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
 
     private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true) {
-        repeat(initial) { items += if (it % 2 == 0) user() else assistant() }
+        repeat(initial) { items += if (it % 2 == 0) user(old) else assistant() }
         compose.setContent {
             val list = remember { androidx.compose.foundation.lazy.LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4) }
             scope = rememberCoroutineScope()
@@ -93,7 +95,7 @@ class ChatScrollControllerTest {
      * A thread that is (re)loaded opens at its end.
      */
     @Test fun aChatWhoseMessagesArriveAfterItsScreenOpensAtItsEnd() {
-        repeat(4) { items += if (it % 2 == 0) user() else assistant() }
+        repeat(4) { items += if (it % 2 == 0) user(old) else assistant() }
         show(initial = 0)
         val other = assistant()
         grown[other.key] = 1500.dp
@@ -214,6 +216,33 @@ class ChatScrollControllerTest {
         assertNull("the user's drag ends the turn's anchor", scroll.anchor)
     }
 
+    /**
+     * Pixel 10 rc.35 (recording 06:44): the «Пише…» row came in the same frame as the sent message, so the newest item was the
+     * reply, the sent message was never seen, and it stayed under the earlier reply. It is found among the items added.
+     */
+    @Test fun theSentMessageIsAnchoredWhenItsReplyRowComesInTheSameFrame() {
+        show()
+        val mine = user()
+        val reply = assistant()
+        grown[reply.key] = 60.dp
+        items += mine
+        items += reply
+        compose.waitForIdle()
+        assertEquals("the sent message is the anchor", mine.key, scroll.anchor)
+        assertEquals("it stands at the top", listTop + 40 * density, top(mine.key), 2f)
+    }
+
+    /** The same in a messenger chat: the thread goes to its end and follows it. */
+    @Test fun aMessengerChatFollowsWhenTheReplyRowComesWithTheSentMessage() {
+        show(anchorTurns = false)
+        readOlder()
+        val mine = user()
+        items += mine
+        items += assistant()
+        compose.waitForIdle()
+        assertTrue(scroll.follow && scroll.atEnd)
+    }
+
     /** A short reply: the blank space under it stays exactly what keeps the message at the top. */
     @Test fun aShortReplyLeavesTheMessageAtTheTopAndNoJumpButton() {
         show()
@@ -253,7 +282,7 @@ class ChatScrollControllerTest {
         items += ChatItem.User(Message(id = "fresh", conversationId = "c", role = "user", text = "привіт", created = System.currentTimeMillis()))
         show(initial = 0, anchorTurns = false)
         assertNull("a just-sent first message is not anchored", scroll.anchor)
-        repeat(20) { items += if (it % 2 == 0) assistant() else user() }
+        repeat(20) { items += if (it % 2 == 0) assistant() else user(old) }
         compose.waitForIdle()
         val mine = user()
         items += mine
