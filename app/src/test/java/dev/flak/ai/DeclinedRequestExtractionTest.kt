@@ -154,7 +154,7 @@ class DeclinedRequestExtractionTest {
                 .put(JSONObject().put("topic", "флірт у месенджері").put("kind", "DESIRE").put("position", "У чаті ніжність і голос, тілесне лише при зустрічі.").put("resolved", false).put("source", "R3"))
                 .put(JSONObject().put("topic", "зустріч").put("kind", "INTENTION").put("position", "Чекає Макса з відрядження в п'ятницю.").put("resolved", false).put("source", "user")))
             .put("memories", JSONArray()
-                .put(JSONObject().put("content", "Макс повертається з відрядження в п'ятницю.").put("type", "EVENT").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "повертаюсь у п'ятницю")))
+                .put(JSONObject().put("content", "Макс повертається з відрядження в п'ятницю.").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "повертаюсь у п'ятницю")))
             .toString()
         turn(c, "Добре, кицю, повертаюсь у п'ятницю — тоді все)")
         val state = StateSnapshot.parse(runBlocking { characters.state(c.ownerId!!) }!!.state)

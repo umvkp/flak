@@ -377,6 +377,7 @@
     <string name="e9_character_loop_open">open</string>
     <string name="e9_character_loop_resolved">resolved</string>
     <string name="e9_character_loop_abandoned">abandoned</string>
+    <string name="e9_character_loop_expired">expired</string>
     <string name="e9_character_reset_state">Reset state</string>
     <string name="e9_character_hide_inspector">Hide inspector</string>
     <string name="e9_character_inspector_json">Inspector (JSON)</string>

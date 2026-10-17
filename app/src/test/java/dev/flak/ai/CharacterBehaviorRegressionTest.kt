@@ -425,21 +425,24 @@ class CharacterBehaviorRegressionTest {
         assertTrue(system(requests.last()).contains("the character's saved instructions come before them"))
     }
 
-    /** A scene's focus is told only in its chat (also an old state without the chat: the latest reply's chat). */
+    /**
+     * A scene's focus never reaches another chat. Since CTX-10 the extraction's focus is told in no chat at all: the scene now
+     * has one owner, CharacterWorld (its chat's own state).
+     */
     @Test fun aScenesFocusIsToldOnlyInItsChat() {
         val ch = character("focus-scope", state = StateSnapshot(focus = "FOCUS-OF-SCENE"))
         val scene = chat(ch)
         send(scene, "Привіт")
         send(scene, "Ти тут?")
-        assertTrue("an old focus belongs to the chat of the latest finished reply", system(requests.last()).contains("FOCUS-OF-SCENE"))
+        assertFalse("CTX-10: the focus is no longer told, even in its chat", system(requests.last()).contains("FOCUS-OF-SCENE"))
         val fresh = chat(ch)
         send(fresh, "Привіт")
         assertFalse(system(requests.last()).contains("FOCUS-OF-SCENE"))
         runBlocking { characters.state(ch.id)!!.let { st -> characters.save(st.copy(state = st.snapshot().copy(focus = "FOCUS-KEPT", focusChat = scene.id).toJson().toString())) } }
         send(fresh, "Як ти?")
-        assertFalse(system(requests.last()).contains("FOCUS-KEPT"))
+        assertFalse("never in another chat", system(requests.last()).contains("FOCUS-KEPT"))
         send(scene, "Як ти?")
-        assertTrue(system(requests.last()).contains("FOCUS-KEPT"))
+        assertFalse("CTX-10", system(requests.last()).contains("FOCUS-KEPT"))
     }
 
     /** One scene's requests are story events, not lasting preferences; a moment's condition is no boundary. */
@@ -448,7 +451,9 @@ class CharacterBehaviorRegressionTest {
         val c = chat(character("scene-rules"))
         send(c, "Стань на коліна")
         val prompt = extractions.last()
-        assertTrue(prompt.contains("is a story event: type EVENT, certainty FICTIONAL"))
+        // MEM-11: a scene's line is not even a story memory now — never a lasting preference of the user, as before.
+        assertTrue(prompt.contains("is never a memory: the conversation and its summary keep it"))
+        assertTrue(prompt.contains("A user's line inside a role-play or intimate scene is never a PREFERENCE or LONG_TERM fact about the user"))
         assertTrue(prompt.contains("is a DESIRE or PREFERENCE of that moment, not a BOUNDARY"))
     }
 
@@ -680,7 +685,8 @@ class CharacterBehaviorRegressionTest {
         dao.save(Message(conversationId = c.id, role = "assistant", text = "Не перекручуй.", status = "Completed", created = 2_000))
         dao.save(Message(conversationId = c.id, role = "user", text = "Запам'ятай: я працюю нічним черговим у лікарні", created = 3_000))
         extraction = JSONObject().put("memories", JSONArray()
-            .put(JSONObject().put("content", reading).put("type", "EVENT").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "як тобі, коли тебе твоєю ж зброєю"))
+            // RELATIONSHIP since MEM-11 (a moment of a scene is no memory): the reading rule is the same for every kind.
+            .put(JSONObject().put("content", reading).put("type", "RELATIONSHIP").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "як тобі, коли тебе твоєю ж зброєю"))
             .put(JSONObject().put("content", "Макс працює нічним черговим у лікарні").put("type", "LONG_TERM").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "я працюю нічним черговим у лікарні")))
         continuity.extract("CHARACTER", ch.id, ch.name, dao.conversation(c.id)!!, provider, model, withState = true)
         val stored = memory.active("CHARACTER", ch.id).associate { it.content to it.certainty }
@@ -715,7 +721,8 @@ class CharacterBehaviorRegressionTest {
         val c = chat(ch)
         val record = runBlocking {
             val said = Message(conversationId = c.id, role = "user", text = taunt, created = 1_000).also { dao.save(it) }
-            MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, type = "OTHER", certainty = "CONFIRMED", content = reading, importance = 4,
+            // RELATIONSHIP: an OTHER record stays in its chat since MEM-12, and this one is read in a new chat.
+            MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, type = "RELATIONSHIP", certainty = "CONFIRMED", content = reading, importance = 4,
                 sourceConversationId = c.id, sourceMessageId = said.id).also { memory.save(it) }
         }
         send(chat(ch), "Твоєю ж зброєю, кажеш?")

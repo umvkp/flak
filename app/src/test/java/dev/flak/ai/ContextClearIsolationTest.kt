@@ -62,7 +62,7 @@ class ContextClearIsolationTest {
 
     /** What the extraction of the conflict exchange returns: every persistent layer gets a trace of it. */
     private val conflict = JSONObject()
-        .put("memories", JSONArray().put(JSONObject().put("content", "CONFLICT_MEMORY user and Юля quarrelled; she threatened to leave").put("type", "EVENT").put("certainty", "CONFIRMED").put("importance", 5).put("source_quote", "я не хочу тебе більше бачити")))
+        .put("memories", JSONArray().put(JSONObject().put("content", "CONFLICT_MEMORY user and Юля quarrelled; she threatened to leave").put("type", "RELATIONSHIP").put("certainty", "CONFIRMED").put("importance", 5).put("source_quote", "я не хочу тебе більше бачити")))
         .put("open_loops", JSONArray().put(JSONObject().put("summary", "CONFLICT_LOOP make up after yesterday's quarrel").put("type", "CONFLICT")))
         .put("state", JSONObject().put("mood", "CONFLICT_MOOD").put("irritation", 0.2))
         .put("relationship", JSONObject().put("tension", 0.2).put("trust", -0.2))

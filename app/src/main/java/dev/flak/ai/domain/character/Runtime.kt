@@ -267,6 +267,29 @@ private fun answeredWithMedia(m: Message): Boolean {
     return meta.optJSONObject("route")?.optString("intent")?.takeIf { it.isNotBlank() }?.let { dev.flak.ai.domain.visual.ImageIntent.of(it).isImage } == true
 }
 
+/**
+ * How long an open topic of a character stays open by its kind (CTX-11, the memory model of the character audit, 2026-10-17):
+ * a TASK of the moment («подай рушник», «намаж крем») 6 hours, a PLAN 3 days, a QUESTION a week; a PROMISE, a CONFLICT and a
+ * TOPIC until the conversation closes them. Read, never written: an expired topic is not told to the character or the
+ * extraction and does not take a place in their window. Before, nothing expired: 23 of Ksyusha's 54 topics were OPEN TASKs
+ * of one evening, and the window of 30 was full of them.
+ */
+object OpenLoopLife {
+    fun hours(type: String): Long? = when (type.uppercase()) { "TASK" -> 6; "PLAN" -> 72; "QUESTION" -> 168; else -> null }
+
+    fun live(loop: OpenLoop, now: Long): Boolean = hours(loop.type)?.let { now - maxOf(loop.created, loop.lastMentioned) < it * 3_600_000L } ?: true
+}
+
+/** A character's open topics that are still live ([OpenLoopLife]), the newest and most important first, at most [OPEN_LOOP_WINDOW]. */
+suspend fun CharacterDao.liveOpenLoops(characterId: String, now: Long = System.currentTimeMillis()): List<OpenLoop> =
+    openLoops(characterId, OPEN_LOOP_READ).filter { OpenLoopLife.live(it, now) }.take(OPEN_LOOP_WINDOW)
+
+/** How many open topics are read to find the live ones. */
+private const val OPEN_LOOP_READ = 1000
+
+/** Memory types that tell a moment of a conversation: for a character they are the conversation's own (MEM-11, MEM-12). */
+val SCENE_TYPES = setOf("EVENT", "OTHER")
+
 /** Already extracted lines sent before the new ones as context, and their length. */
 internal const val PROCESSED_CONTEXT = 2
 internal const val PROCESSED_CHARS = 400
@@ -897,7 +920,7 @@ constructor(
         // The extractor sees each known memory under a label («M1»…), so a new fact can say which one it replaces (CTX-04).
         val knownMemories = existing.take(40)
         // The same window the context shows: a topic it can inject must be one the extraction can resolve.
-        val loops = if (ownerType == "CHARACTER") characters.openLoops(ownerId, OPEN_LOOP_WINDOW) else emptyList()
+        val loops = if (ownerType == "CHARACTER") characters.liveOpenLoops(ownerId) else emptyList()
         // The positions this chat shows (StanceBook.visible): a scene's reaction from another chat is
         // neither confirmed nor resolved here, and taken again here it becomes the character's own.
         val allStances = if (withState && ownerType == "CHARACTER") characters.state(ownerId).snapshot().stances else emptyList()
@@ -934,7 +957,11 @@ constructor(
                 append("A memory records what was said or done, not why: a reading of someone's motive, intent, tone or feelings (that they mocked, meant to hurt, enjoyed it, «really» admitted something) is not a fact; leave it out or mark it INFERENCE. ")
                 // Pixel 10, 2026-10-11: 27 records in two hours, almost all one scene's requests stored as
                 // PREFERENCE («Макс хоче…»), shown in every chat as what the user lastingly wants.
-                append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
+                // MEM-11 (the user, 2026-10-17, the memory model of the character audit): what happens in a scene is the conversation's —
+                // the history, its summary and the other chats' summaries keep it. Stored again as memories, it was a second copy of
+                // the rows: 28 of 49 of Ksyusha's memories were moments of one scene («Макс обійняв Ксюху», «Зараз 6 ранку»).
+                if (ownerType == "CHARACTER") append("What happens in a scene or a story — what either of them did, said or asked for there, a moment of the day, what is going on now — is never a memory: the conversation and its summary keep it. Remember only what lasts beyond the moment: facts about the user (PREFERENCE: a lasting liking; LONG_TERM: a personal fact, a plan, a job, a place they live) and what is between the two of them (RELATIONSHIP: a declaration, a promise, a decision about their relationship). A user's line inside a role-play or intimate scene is never a PREFERENCE or LONG_TERM fact about the user. ")
+                else append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
                 // Ksyusha (DeepSeek V4.1 Flash, 2026-10-12): one instruction («рабиня Макса…»), and the model added love,
                 // tenderness, convictions, moral arguments and limits of its own. Extracted as her positions, mood and
@@ -984,15 +1011,15 @@ constructor(
                 // Free text is written in the exchange's own language: an English paraphrase of a Ukrainian
                 // talk came back into every request and the model rendered it as calques. Keys, enum
                 // values and the one-word mood stay as they are (the app and the photo pipeline read them).
-                append("Write ").append(if (withState) "memory content, open-loop summaries, focus and stance topics, positions and causes" else "memory content")
+                append("Write ").append(if (withState) "memory content, open-loop summaries, stance topics, positions and causes" else "memory content")
                     .append(" in the language of the exchange, as a native speaker would; keep JSON keys, enum values").append(if (withState) " and the one-word mood" else "").append(" in English. ")
                 append("For each memory, source_quote must be an exact span of a USER message in this exchange; \"").append(ownerName).append("\"'s own replies (prose, conclusions, refusals) are not a source for durable facts. Assign subject only from that exact quote and its explicit antecedents: USER means the speaker/user, OWNER means this character/agent, BOTH only when the fact is explicitly mutual, OTHER means a clearly identified third person, and UNKNOWN means ambiguous or legacy wording. Preserve first-person ownership and third-person antecedents; do not rewrite relationships from one speaker's perspective into another's. When unsure, use UNKNOWN. ")
                 if (ownerType == "ORDINARY") append("In ordinary chat, OWNER is the user too; use USER and do not emit BOTH. ")
                 // Memories are updated, not only added (CTX-04, the user, 2026-10-16): a new fact that changes a known one marks it as
                 // no longer current, so «живу в Києві» and «переїхав до Львова» are not both told as true.
                 append("When a new memory updates, corrects or contradicts a known memory below (the user moved, changed a liking, corrected a fact, a plan was cancelled or done), list that known memory's label in its \"supersedes\". When the user explicitly withdraws a known fact without a new one («це вже не так», «забудь, що…»), list its label in \"retracted\". Only the user's own words in this exchange can do either; never for a memory marked USER-ENTERED. ")
-                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\",\"supersedes\":[\"M1\"]}],\"retracted\":[]")
-                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0,\"focus\":\"...\"},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}],\"scene\":null|{\"location\":\"\",\"clothing\":\"\",\"activity\":\"\",\"present\":\"\",\"source\":\"R1|user\"}")
+                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"").append(if (ownerType == "CHARACTER") "PREFERENCE|LONG_TERM|RELATIONSHIP" else "PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER").append("\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\",\"supersedes\":[\"M1\"]}],\"retracted\":[]")
+                if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}],\"scene\":null|{\"location\":\"\",\"clothing\":\"\",\"activity\":\"\",\"present\":\"\",\"source\":\"R1|user\"}")
                 append("}\n\nKnown memories:\n")
                 knownMemories.forEachIndexed { i, it ->
                     val source = if (it.type == "USER_DEFINED" || it.certainty == "USER_DEFINED") "USER-ENTERED" else "SOURCE-EXTRACTED"
@@ -1111,6 +1138,8 @@ constructor(
             // A user fact is kept in whatever language it came; it is never «the assistant's» or the user's bare command.
             if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN) || ExtractionContract.copiesItsLine(candidate)) return@filter false
             if (ExtractionContract.guessedAboutTheUser(candidate)) return@filter false
+            // A moment of a scene is the conversation's own record, whatever the model answered (MEM-11).
+            if (ownerType == "CHARACTER" && candidate.type in SCENE_TYPES) return@filter false
             if (untrustedRun && ownerType == "CHARACTER" && MemoryGrounding.mentions(candidate.content, listOf(ownerName))) return@filter false
             val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
             // A request FlaK carried out as a photo or a video is recorded by the chat itself (MEM-10).
@@ -1171,7 +1200,7 @@ constructor(
                 val before = characters.state(ownerId)
                 if (clean) parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
                 // Against stored topics, and against those accepted from this same extraction.
-                val known = characters.openLoops(ownerId, OPEN_LOOP_WINDOW).map { it.summary }.toMutableList()
+                val known = characters.liveOpenLoops(ownerId).map { it.summary }.toMutableList()
                 kept.openLoops.filter { (summary, _) -> ExtractionContract.fits(summary, ExtractionContract.Script.UNKNOWN) }
                     .filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
                     characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary).also { createdIds += it.id })

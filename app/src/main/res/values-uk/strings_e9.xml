@@ -377,6 +377,7 @@
     <string name="e9_character_loop_open">відкрито</string>
     <string name="e9_character_loop_resolved">завершено</string>
     <string name="e9_character_loop_abandoned">покинуто</string>
+    <string name="e9_character_loop_expired">застаріло</string>
     <string name="e9_character_reset_state">Скинути стан</string>
     <string name="e9_character_hide_inspector">Сховати інспектор</string>
     <string name="e9_character_inspector_json">Інспектор (JSON)</string>

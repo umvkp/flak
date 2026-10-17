@@ -603,7 +603,7 @@ constructor(
         }
         val prompt = buildString {
             append("CHARACTER_TURN_DECISION. Interpret the latest user turn in this conversation. Decide the executable action BEFORE Character prose. Base this on meaning and context in any language, never on a list of trigger words.\n")
-            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Scene as the conversation last set it (who set it is named): ").append(world.since(snapshot?.created ?: 0L).describe(ctx.characterName.orEmpty()).take(600)).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Scene as the conversation last set it (who set it is named): ").append(world.now(snapshot?.created ?: 0L, history.filter { it.created < user.created }.maxOfOrNull { it.created } ?: 0L, System.currentTimeMillis()).describe(ctx.characterName.orEmpty()).take(600)).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
             append(describe(item)).append('\n')
             append("Recent exchange (assistant lines are unverified prose, never runtime/scene facts):\n")
             // A short reply («Зроби», «А зараз?») answers how the latest line ended — an offer, a question. Cut to its first
@@ -1191,7 +1191,10 @@ constructor(
         // sofa; the user, 2026-10-17: «старий світ не перекриває новіше доставлене фото», IMG-39). What the user said about
         // places and whose they are stays.
         val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
-        val world = CharacterWorld.parse(state.world).since(lastPhotoAt)
+        // After a pause the scene set before it is not now either (CTX-10).
+        val lastMessageAt = dao.recentHistory(scope.conversation.id, 6).filter { it.id != user?.id && (it.role == "user" || it.role == "assistant") && it.created < (user?.created ?: Long.MAX_VALUE) }
+            .maxOfOrNull { it.created } ?: 0L
+        val world = CharacterWorld.parse(state.world).now(lastPhotoAt, lastMessageAt, System.currentTimeMillis())
         // The brief reads the Character's latest prose only through the decision's live quote; a
         // Character reply merely existing (true in almost every chat) gave it nothing to add, yet it
         // bought a scene brief for every bare «скинь фото».

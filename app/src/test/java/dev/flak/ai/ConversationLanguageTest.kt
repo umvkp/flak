@@ -221,7 +221,7 @@ class ConversationLanguageTest {
         runBlocking { memory.save(oldMemory) }
         // The model reuses the listed English topic, as it is told, and writes the new position in Ukrainian.
         extraction = JSONObject()
-            .put("memories", JSONArray().put(JSONObject().put("content", "Користувач хоче поїхати до Львова в листопаді").put("type", "EVENT")
+            .put("memories", JSONArray().put(JSONObject().put("content", "Користувач хоче поїхати до Львова в листопаді").put("type", "LONG_TERM")
                 .put("certainty", "CONFIRMED").put("importance", 3).put("source_quote", "хочу поїхати до Львова в листопаді")))
             .put("state", JSONObject().put("mood", "playful").put("focus", "поїздка до Львова"))
             .put("stances", JSONArray().put(JSONObject().put("topic", "coffee").put("kind", "PREFERENCE")

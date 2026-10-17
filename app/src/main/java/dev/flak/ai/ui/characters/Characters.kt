@@ -1607,7 +1607,9 @@ private fun StateTab(vm: CharacterDetailViewModel) {
                 loops.forEach { l ->
                     SettingsRow(
                         l.summary,
-                        "${l.type} · ${stringResource(if (l.status == "OPEN") R.string.e9_character_loop_open else if (l.status == "RESOLVED") R.string.e9_character_loop_resolved else R.string.e9_character_loop_abandoned)}",
+                        // An open topic past its time is no longer told (CTX-11): shown as such, still the user's to reopen or finish.
+                        "${l.type} · ${stringResource(if (l.status == "OPEN" && !dev.flak.ai.domain.character.OpenLoopLife.live(l, System.currentTimeMillis())) R.string.e9_character_loop_expired
+                            else if (l.status == "OPEN") R.string.e9_character_loop_open else if (l.status == "RESOLVED") R.string.e9_character_loop_resolved else R.string.e9_character_loop_abandoned)}",
                         chevron = false,
                         trailing = {
                             if (l.status == "OPEN") TextButton({ vm.setLoop(l, "RESOLVED") }) { Text(stringResource(R.string.char_finish)) }
