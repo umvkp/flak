@@ -475,7 +475,12 @@ constructor(
 
     suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null): Pair<RoutedIntent, RouterContext> {
         val (routed, ctx) = routeTurn(scope, user, force, textTarget, imageRoute)
-        return shotCommand(scope, user, routed, ctx) to ctx
+        val shot = shotCommand(scope, user, routed, ctx)
+        // Whether her photo continues the current scene has one owner for every route (continuesScene, IMG-40): the decision,
+        // image mode, the word rules, a turn the decision did not answer. A retry or a change of an undelivered photo keeps its own.
+        return (if (scope is ConversationScope.CharacterChat && user != null && shot.intent.isCharacter && shot.resolvedAction == null)
+            shot.copy(sceneContinuation = continuesScene(user.text, shot.intent, ctx.hasActiveImage && ctx.activeImageIsCharacter, shot.sceneContinuation))
+        else shot) to ctx
     }
 
     /**
@@ -577,8 +582,7 @@ constructor(
             explicit && MultimodalIntentRouter.namesCharacterAsPicture(user.text) && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto && !ctx.visualTopic
         if (locallyFinal) {
             if (base.intent != ImageIntent.CHARACTER_PHOTO) return base to ctx
-            return base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent),
-                shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
+            return base.copy(shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
         }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
         if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null))
@@ -673,15 +677,11 @@ constructor(
         val latestCharacterProse = history.lastOrNull { it.role == "assistant" && imagesOf(it).isEmpty() && !hasImageFailure(it) && it.status == GenerationState.Completed.name }?.text?.let(HiddenBlocks::visible).orEmpty()
         val liveQuote = decision.optString("current_state_quote").trim().take(400).takeIf { it.isNotBlank() && latestCharacterProse.contains(it, ignoreCase = true) }.orEmpty()
         val relation = runCatching { ShotRelation.valueOf(decision.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
-        val underspecifiedNewFrame = base.intent == ImageIntent.CHARACTER_PHOTO && !base.selfContained &&
-            ctx.activeImageIsCharacter && TurnConstraints.aboutCharacter(user.text).isEmpty
         // «А тепер на балконі» right after her photo moves the scene, it does not start another: the place changes, the dress
         // she wore stays unless the brief's wardrobe rules say otherwise (Multimodal Scene Continuity, 4.2.0-rc.18).
         val sceneDelta = base.reason == "new character frame with a scene delta" && ctx.activeImageIsCharacter
-        // A «new scene» needs a place or moment in the user's words; without one her photo continues the current scene (IMG-39).
-        val continued = (if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation")
-            else ctx.hasActiveImage && ctx.activeImageIsCharacter) || underspecifiedNewFrame || sceneDelta ||
-            ctx.hasActiveImage && ctx.activeImageIsCharacter && !namesAnotherPlaceOrMoment(user.text)
+        // The decision's reading of the scene; route() settles it with the user's words (continuesScene, IMG-39/40).
+        val continued = if (sceneDelta) true else if (decision.has("scene_continuation")) decision.optBoolean("scene_continuation") else null
         val semantic = when (action) {
             "GENERATE_VIDEO" -> (decision.optString("video_request").trim().ifBlank { offered?.scene.orEmpty() }).take(1000).takeIf { it.isNotBlank() && depicts in setOf("CHARACTER", null) }
                 ?.let { RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "user requested or accepted a video", videoRequest = it) }
@@ -701,7 +701,7 @@ constructor(
                 else if (base.intent.isImage && grounded && MediaAuthorization.grounded(decision.optString("user_quote"), user.text, ctx.characterName))
                     // The decision read an image request but took it for a search; the user asked for a picture and the word rules
                     // say which one (a new photo «Нове фото звісно!»).
-                    base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO) ShotRelation.ANOTHER_FRAME else base.shotRelation)
+                    base.copy(shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO) ShotRelation.ANOTHER_FRAME else base.shotRelation)
                 else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "unrequested media lookup ignored")
             "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, if (grounded) "semantic ordinary conversation" else "media action not grounded in the user's words")
             "CLARIFY" -> if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
@@ -714,7 +714,7 @@ constructor(
         // reading that the picture is someone or something else (USER, OTHER) does.
         val subjectRead = depicts in setOf("USER", "OTHER") && !MultimodalIntentRouter.namesCharacterAsPicture(user.text)
         val executable = if (explicit && !subjectRead && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) && semantic.videoRequest.isBlank())
-            base.copy(sceneContinuation = SceneMode.continues(user.text, base.intent), shotRelation = ShotRelation.ANOTHER_FRAME)
+            base.copy(shotRelation = ShotRelation.ANOTHER_FRAME)
         else semantic
         val webLookup = decision.opt("web_lookup") as? Boolean
         return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable)
@@ -1176,7 +1176,8 @@ constructor(
         // NEW SCENE vs CONTINUE SCENE. Identity (references, face, hair, proportions) always carries
         // over; the previous scene (outfit, place, activity — including whatever an earlier roleplay
         // or a refused request put there) only when the user asks to continue it.
-        val continueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || SceneMode.continues(userText, routed.intent))
+        // route() gives every turn of the user its reading (continuesScene); the rest (her own photo) reads the words alone.
+        val continueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
         trace.sceneContinuation = continueScene
         val stored = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
@@ -1857,6 +1858,20 @@ private val PLACE_OR_MOMENT = Regex("(?iu)(?<![\\p{L}])(?:(?:на|в|у|під|�
 /** The user's words name another place or moment for her photo — only then is it a new scene (IMG-39). */
 internal fun namesAnotherPlaceOrMoment(text: String): Boolean =
     PLACE_OR_MOMENT.containsMatchIn(text) || ExplicitAttributes.extract(text).scene.isNotBlank()
+
+/**
+ * The one owner of «does her new photo continue the current scene?» (IMG-40). Right after her photo it does, unless the user's
+ * words name another place or moment (the user, 2026-10-17: «запит без іншого місця — продовження сцени»); with a place named
+ * the decision's [reading] says (a place she moves to keeps her dress, another scene starts fresh); without a reading, the
+ * words. rc.43 13:45: «Тепер фото вигляд ззаду» in image mode, right after her shower photo, never reached the decision and was
+ * read by a word list alone — the brief put her in «the current scene's room». Never decide it in a route of its own again.
+ */
+internal fun continuesScene(text: String, intent: ImageIntent, afterHerPhoto: Boolean, reading: Boolean?): Boolean = when {
+    intent == ImageIntent.CHARACTER_IMAGE_EDIT -> true
+    afterHerPhoto && !namesAnotherPlaceOrMoment(text) -> true
+    reading != null -> reading
+    else -> SceneMode.continues(text, intent)
+}
 
 /** Words that ask for the undelivered photo itself: again, rework it, the same one, it did not come. */
 private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")

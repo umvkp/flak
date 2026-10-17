@@ -56,6 +56,8 @@ class MediaRecoveryTest {
 
     /** The helper model's reading of each user line, as a live model gave it. */
     @Volatile private var decision: (String) -> JSONObject = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+    /** The decision answers with no JSON at all (a model that wrote prose): FlaK has no reading of the turn. */
+    @Volatile private var decisionUnreadable = false
     @Volatile private var refuse = true
     /** No network for the helper calls (the decision and the scene brief): the connection drops before any answer. */
     @Volatile private var helpersOffline = false
@@ -94,7 +96,7 @@ class MediaRecoveryTest {
                 helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(briefAnswer)
-                body.contains("CHARACTER_TURN_DECISION") -> plain(decision(body).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> plain(if (decisionUnreadable) "Гаразд." else decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
                 body.contains("An image provider refused") -> { revisions++; plain("Ксюша лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
@@ -229,6 +231,47 @@ class MediaRecoveryTest {
         }
         assertEquals("Completed", send(c, "Ксюш, скинь фото попи").status)
         assertTrue("a newer world stands", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("ZXQ-KITCHEN"))
+    }
+
+    /**
+     * One owner of «does her photo continue the scene?» for every route (IMG-40). rc.43 13:45: «Тепер фото вигляд ззаду» in image
+     * mode right after her shower photo got no reading from the decision, a word list alone decided «new scene», and the brief
+     * put her in «the current scene's room». The same holds for a plain request the decision did not read; a place named in the
+     * user's words still makes a new scene.
+     */
+    @Test fun everyRouteContinuesHerSceneUnlessTheWordsNameAnotherPlace() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"in the shower ZXQ-SHOWER","clothing":"undressed under the water","composition":"full length from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Ксюш зроби фото під душем вигляд спереду").status)
+        decisionUnreadable = true
+        briefAnswer = """{"photo_type":"PORTRAIT","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
+        fun lastBrief() = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        fun continuesShower(m: Message) = JSONObject(m.meta).optJSONObject("route")?.optBoolean("sceneContinuation") == true &&
+            lastBrief().substringAfter("Stored scene", "").contains("ZXQ-SHOWER")
+        val imageMode = send(c, "Тепер фото вигляд ззаду", imageMode = true)
+        assertEquals("Completed", imageMode.status)
+        assertTrue("image mode without the decision continues her scene: ${JSONObject(imageMode.meta).optJSONObject("route")}", continuesShower(imageMode))
+        val plain = send(c, "Ксюш, скинь фото попи")
+        assertEquals("Completed", plain.status)
+        assertTrue("a request the decision did not read continues her scene: ${JSONObject(plain.meta).optJSONObject("route")}", continuesShower(plain))
+        val kitchen = send(c, "Фото на кухні", imageMode = true)
+        assertEquals("Completed", kitchen.status)
+        assertEquals("a place in the user's words is a new scene", false, JSONObject(kitchen.meta).optJSONObject("route")?.optBoolean("sceneContinuation"))
+    }
+
+    @Test fun theSceneOwnerReadsThePhotoBeforeTheWordsAndTheDecision() {
+        val photo = dev.flak.ai.domain.visual.ImageIntent.CHARACTER_PHOTO
+        fun owner(text: String, after: Boolean, reading: Boolean?) = dev.flak.ai.domain.visual.continuesScene(text, photo, after, reading)
+        assertTrue("after her photo, no place: continues whatever the decision read", owner("Тепер фото вигляд ззаду", true, false))
+        assertTrue(owner("Ксюш, скинь фото попи", true, null))
+        assertFalse("another place, the decision says new", owner("Покажи фото на дивані.", true, false))
+        assertTrue("she moves there and the decision keeps the scene", owner("А тепер на балконі", true, true))
+        assertFalse("another place without a reading: the words", owner("Фото на кухні", true, null))
+        assertTrue("no photo before: the words", owner("Ще одне фото", false, null))
+        assertFalse(owner("Скинь фото попи", false, null))
+        assertTrue("an edit always continues", dev.flak.ai.domain.visual.continuesScene("Зміни колір", dev.flak.ai.domain.visual.ImageIntent.CHARACTER_IMAGE_EDIT, false, false))
     }
 
     @Test fun onlyAPlaceOrMomentInTheUsersWordsMakesANewScene() {
