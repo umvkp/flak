@@ -1,3 +1,8 @@
+## 5.0.0-rc.46 (2026-10-17): character memory model, installed on Pixel 10
+
+- `56acf73`, APK `releases/FlaK-5.0.0-rc.46/` (SHA-256 `629b73af52128aa29b8d95cf739c70ca44e568c5265b9d124cd430558c929fad`, GriM v2), installed over rc.45 with data at the user's word («встановлюй»); launch without FATAL. 1896/1896, lint 0/102.
+- Contains the memory model (MEM-11/12, CTX-10/11, `docs/CHARACTER_AUDIT_2026-10-17.md` § 8). Not yet checked on the device: the State tab's «застаріло», a reply after a pause of 3+ hours, no new EVENT memories after a scene.
+
 ## 5.0.0-rc.45 (2026-10-17): character audit, installed on Pixel 10
 
 - `fb9dd87`, APK `releases/FlaK-5.0.0-rc.45/` (SHA-256 `3208f703c974789706d72311c0700ba687c5fd21f566ee856b2ce316afe9e1bc`, GriM v2), installed over rc.44 with data; launch clean. 1891/1891, lint 0/102.
