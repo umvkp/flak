@@ -161,6 +161,44 @@ class MediaRecoveryTest {
     }
 
     /**
+     * The user, 2026-10-17: «новий запит фото з іншою сценою чи змістом після відхиленого фото — нове фото, а не повтор; явне «скинь
+     * фото попи» — це запит фото персонажа» (IMG-38). rc.40 12:03: a request of its own after a refused photo was read as RETRY of
+     * it (the refused prompt reworked and sent again); 12:04: «Ксюш, скинь фото попи» was read as talk (depicts NONE).
+     */
+    @Test fun aPhotoRequestOfItsOwnAfterARefusalIsANewPhotoNotARetry() {
+        val c = chat()
+        refusedPhoto(c)
+        refuse = false
+        decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "скинь фото") }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"living room, on the sofa","clothing":"a hoodie","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        val request = "Ксюш, скинь фото, як ти зараз лежиш на дивані"
+        val answer = send(c, request)
+        assertEquals(answer.diagnostics, "Completed", answer.status)
+        assertEquals("NEW_IMAGE", JSONObject(answer.meta).getJSONObject("route").optString("action"))
+        assertTrue("built for these words", imageBodies().last().getString("prompt").contains("Current request: $request"))
+        assertFalse("the refused prompt is not reworked and sent again", bodies.any { it.second.contains("An image provider refused") })
+    }
+
+    @Test fun aRetryAfterARefusalIsStillARetry() {
+        val c = chat()
+        refusedPhoto(c)
+        decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "Спробуй ще раз") }
+        val again = send(c, "Спробуй ще раз")
+        assertTrue("words about that photo still rework it: ${again.meta}", bodies.any { it.second.contains("An image provider refused") })
+    }
+
+    @Test fun anUnmistakableRequestForHerPhotoIsNotTalkWhenTheDecisionSaysNone() {
+        val c = chat()
+        refuse = false
+        decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"living room","composition":"from behind, full length","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
+        val before = imageBodies().size
+        val answer = send(c, "Ксюш, скинь фото попи")
+        assertEquals("a photo is made", before + 1, imageBodies().size)
+        assertEquals("Completed", answer.status)
+    }
+
+    /**
      * «перероби фото, щоб генератор пропустив» is a request to change the refused photo: one new request to the same generator
      * with a new description that keeps the scene, never the refused prompt again, with lineage back to it.
      */
