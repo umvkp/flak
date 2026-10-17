@@ -216,7 +216,18 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
                 ?.let { it as? Boolean ?: it.toString().trim().lowercase().takeIf { s -> s == "true" || s == "false" }?.toBoolean() }
             val person = o.optString("person").trim().takeUnless { it.equals("null", true) }.orEmpty().take(120)
             if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null && person.isBlank()) return null
-            return PhotoCast(others, taken, (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim(), composition, face, person)
+            val who = (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim()
+            return PhotoCast(behindTheCamera(others, taken, who), taken, who, composition, face, person)
+        }
+
+        /**
+         * The one who takes the photo is behind the camera, never also in it (the user, 2026-10-17: «той хто знімає, не в кадрі»).
+         * 16.10 22:51: «also in the frame: Макс behind her … washing her back» next to «Макс takes this photo» came with him in the
+         * shower behind the glass and a hand holding the phone to her back. What [others] says of anyone else stays.
+         */
+        internal fun behindTheCamera(others: String, takenBy: String, who: String): String {
+            val taker = who.trim().takeIf { takenBy == "OTHER" && it.length >= 2 } ?: return others
+            return others.split(';').filterNot { it.contains(taker, ignoreCase = true) }.joinToString(";").trim().trim(';', ',', '.').trim()
         }
     }
 }
@@ -908,7 +919,8 @@ constructor(
         val now = System.currentTimeMillis()
         // NEW SCENE: identity only — the stored scene (outfit, place, activity of earlier photos) is not carried.
         val carried = if (context.freshScene) VisualScene() else context.baseScene ?: scene(character, scope.conversation.id)
-        val frameBase = if (context.shotRelation == ShotRelation.ANOTHER_FRAME) carried.copy(posture = "", emotional = "") else carried
+        // Her pose and what is in her hands are of the moment: another frame inherits neither (Visual.kt, the same rule).
+        val frameBase = if (context.shotRelation == ShotRelation.ANOTHER_FRAME) carried.copy(posture = "", emotional = "", heldObjects = "") else carried
         var scene = frameBase.next(request.outfit, request.location, request.scene, now, identity)
         context.update?.let { update ->
             val frameUpdate = if (context.shotRelation == ShotRelation.ANOTHER_FRAME) update.copy(

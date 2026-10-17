@@ -41,8 +41,24 @@ object IdentityImage {
         val top = (face.midY - 1.0f * e).toInt().coerceAtLeast(0)
         val bottom = (face.midY + 1.7f * e).toInt().coerceAtMost(height)
         if (right - left < 64 || bottom - top < 64) return null
-        val share = (right - left).toFloat() * (bottom - top) / (width.toFloat() * height)
-        return if (share >= 0.7f) null else Rect(left, top, right, bottom)
+        // A small face is never cut down to a patch (the user, 2026-10-17: «не стискати дрібне обличчя до клаптика»). From 06:56
+        // Ksyusha's only reference was «2812.png», a full-length photo: forehead to chin was about 170 px, and her photos came with
+        // another face, blonde hair and flowers in it (17.10 07:10–07:20). The region grows around the face to [MIN_SIDE] — her
+        // head, hair and shoulders — or to the whole picture's side when it is smaller.
+        val (x0, x1) = grown(left, right, width)
+        val (y0, y1) = grown(top, bottom, height)
+        val share = (x1 - x0).toFloat() * (y1 - y0) / (width.toFloat() * height)
+        return if (share >= 0.7f) null else Rect(x0, y0, x1, y1)
+    }
+
+    /** The least side of a face crop, in the picture's pixels. */
+    const val MIN_SIDE = 512
+
+    /** [start]..[end] grown evenly to [MIN_SIDE] within 0..[limit]. */
+    private fun grown(start: Int, end: Int, limit: Int): Pair<Int, Int> {
+        val side = minOf(maxOf(end - start, MIN_SIDE), limit)
+        val from = ((start + end) / 2 - side / 2).coerceIn(0, limit - side)
+        return from to from + side
     }
 
     /**
