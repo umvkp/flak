@@ -619,7 +619,7 @@ private fun MessageList(
     // Only the user's own new message moves the list to a new turn (dev.20 section 42: a background reply, tool card or image
     // never steals a reading position); it is decided in composition, so the insertion's own layout pass already shows it
     // (an effect landed a frame late and the thread jumped, Pixel 10 2026-10-09 19:34).
-    scroll.onNewestComposed(items.lastOrNull(), items.size)?.let { apply -> SideEffect(apply) }
+    scroll.onNewestComposed(items)?.let { apply -> SideEffect(apply) }
     // Opened from a notification: show that result (its end, when it is the last item).
     LaunchedEffect(focus, items.size) {
         val target = focus ?: return@LaunchedEffect

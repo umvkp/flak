@@ -96,10 +96,17 @@ class ChatScrollController(
      * landed a frame late and the thread jumped, Pixel 10 2026-10-09 19:34). Any other new item never steals a reading
      * position: following carries it into view. Returns the state change to apply after composition.
      */
-    fun onNewestComposed(newest: ChatItem?, count: Int): (() -> Unit)? {
+    fun onNewestComposed(items: List<ChatItem>): (() -> Unit)? {
+        val newest = items.lastOrNull()
+        val count = items.size
         val key = newest?.key
         lastIndex = count - 1
-        if (observedNewest === NOT_OBSERVED || observedNewest == null) {
+        if (key == observedNewest) return null
+        // The thread itself was (re)loaded — the first items, another chat's items replaced by this one's, a reply taken away
+        // by Regenerate — rather than an item added under the newest one seen. Treated as an addition, a chat whose messages
+        // came a frame after its screen opened at the start of its last reply, with following off (Pixel 10 rc.34, main chat).
+        val loaded = observedNewest === NOT_OBSERVED || observedNewest == null || items.none { it.key == observedNewest }
+        if (loaded) {
             observedNewest = key
             if (newest == null) return null
             // A new chat gets its id with its first message, and the screen its controller with it (remember(conversationId)):
@@ -115,7 +122,6 @@ class ChatScrollController(
             if (follow) list.requestScrollToItem(lastIndex, END)
             return null
         }
-        if (key == observedNewest) return null
         observedNewest = key
         if (newest == null) return null
         // The user's own message just sent. Regenerate removes the reply under an older one, which then becomes the newest:

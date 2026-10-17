@@ -53,7 +53,7 @@ class ChatScrollControllerTest {
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.followEnd() }
             LaunchedEffect(scroll) { scroll.keepAnchor(animated = false) }
-            scroll.onNewestComposed(items.lastOrNull(), items.size)?.let { apply -> SideEffect(apply) }
+            scroll.onNewestComposed(items)?.let { apply -> SideEffect(apply) }
             val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.spacePx().toDp() }
             LazyColumn(state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = 20.dp + space),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, androidx.compose.ui.Alignment.Bottom),
@@ -85,6 +85,22 @@ class ChatScrollControllerTest {
         show()
         assertTrue(scroll.follow && scroll.atEnd)
         assertEquals("the newest item ends above the bottom padding", listBottom - 20 * density, bottom(items.last().key), 2f)
+    }
+
+    /**
+     * Pixel 10 rc.34, main chat: its messages came a frame after its screen (the screen first had another chat's items), and
+     * the reply was taken for a whole reply just arrived — the chat opened at the start of its last reply, following off.
+     * A thread that is (re)loaded opens at its end.
+     */
+    @Test fun aChatWhoseMessagesArriveAfterItsScreenOpensAtItsEnd() {
+        repeat(4) { items += if (it % 2 == 0) user() else assistant() }
+        show(initial = 0)
+        val other = assistant()
+        grown[other.key] = 1500.dp
+        compose.runOnIdle { items.clear(); items += ChatItem.User(Message(id = "q", conversationId = "c2", role = "user", text = "q", created = 1000)); items += other }
+        compose.waitForIdle()
+        assertTrue("opened at its end, following", scroll.follow && scroll.atEnd)
+        assertEquals(listBottom - 20 * density, bottom(other.key), 2f)
     }
 
     @Test fun aDragLeavesTheEndAndANewReplyNeverStealsTheReadingPosition() {
