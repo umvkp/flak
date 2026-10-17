@@ -583,4 +583,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "641d1850beb349cade091e76f6cdd842ca6eca76f798df8b58b9aa1eb115126c"
+private const val FROZEN_PHOTO_FINGERPRINT = "6f2f212d1731d669c2180b2266a3e4b8464a458851c411f5a5caee7d81f52078"
