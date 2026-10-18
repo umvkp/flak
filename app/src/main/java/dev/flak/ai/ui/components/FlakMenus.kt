@@ -39,7 +39,7 @@ object FlakMenuTokens {
     val itemMinHeight = 34.dp
     val sheetRowMinHeight = 56.dp
     val horizontal = 12.dp
-    val iconSize = 18.dp
+    val iconSize = 20.dp
     val iconBox = 36.dp
     val popupMinWidth = 180.dp
 }
@@ -96,7 +96,8 @@ fun FlakMenuItem(
             Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f, fill = false)) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            // The letters stay their size (the user, 2026-10-18: «а величину літер верни»); only the paddings are smaller.
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
             if (!supporting.isNullOrBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
