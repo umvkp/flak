@@ -1,6 +1,7 @@
 package dev.flak.ai.ui.chat
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -73,28 +74,37 @@ private val TASK = Regex("""(?m)^(\s*[-*+]\s+)\[([ xX])\]\s""")
 /** The styles a block's text uses; colours from the theme. */
 internal data class ProseStyles(val link: Color, val codeBackground: Color, val muted: Color)
 
-internal fun proseAnnotated(markdown: String, styles: ProseStyles, onCitation: (Int) -> Unit = {}, openUrl: (String) -> Unit = {}): AnnotatedString {
+/**
+ * One element of a prose block: a paragraph, a heading or a list item (its [marker] drawn apart, at a fixed width, so its lines
+ * hang under its first word). Each is its own text: within one AnnotatedString a line break between two paragraph styles became
+ * an empty paragraph, and a loose list showed an empty line or two between its items (Pixel 10 rc.53, 13:28).
+ */
+internal data class ProseElement(val text: AnnotatedString, val marker: String? = null, val depth: Int = 0, val heading: Int = 0)
+
+internal fun proseElements(markdown: String, styles: ProseStyles, onCitation: (Int) -> Unit = {}, openUrl: (String) -> Unit = {}): List<ProseElement> {
     val source = TASK.replace(markdown) { m -> m.groupValues[1] + (if (m.groupValues[2].isBlank()) "☐ " else "☑ ") }
-    val document = parser.parse(source)
-    return buildAnnotatedString { Builder(this, styles, onCitation, openUrl).blocks(document, depth = 0) }
+    return Builder(styles, onCitation, openUrl).apply { blocks(parser.parse(source), depth = 0) }.out
 }
 
+/** The block's text as one string (tests, and what a copy of it reads): elements on their own lines, markers before items. */
+internal fun proseAnnotated(markdown: String, styles: ProseStyles, onCitation: (Int) -> Unit = {}, openUrl: (String) -> Unit = {}): AnnotatedString =
+    buildAnnotatedString {
+        proseElements(markdown, styles, onCitation, openUrl).forEachIndexed { i, e ->
+            if (i > 0) append('\n')
+            e.marker?.let { append(it); append("  ") }
+            append(e.text)
+        }
+    }
+
 private class Builder(
-    val out: AnnotatedString.Builder,
     val styles: ProseStyles,
     val onCitation: (Int) -> Unit,
     val openUrl: (String) -> Unit,
 ) {
-    private var first = true
+    val out = mutableListOf<ProseElement>()
 
-    /** One paragraph of the result, its own line-level style (hanging indent of a list item). */
-    private fun paragraph(style: ParagraphStyle = ParagraphStyle(), prefix: String = "", body: () -> Unit) {
-        if (!first) out.append('\n')
-        first = false
-        out.pushStyle(style)
-        if (prefix.isNotEmpty()) out.withStyle(SpanStyle(color = styles.muted)) { append(prefix) }
-        body()
-        out.pop()
+    private fun element(marker: String? = null, depth: Int = 0, heading: Int = 0, body: AnnotatedString.Builder.() -> Unit) {
+        out += ProseElement(buildAnnotatedString(body), marker, depth, heading)
     }
 
     fun blocks(parent: Node, depth: Int) {
@@ -107,14 +117,12 @@ private class Builder(
 
     private fun block(node: Node, depth: Int) {
         when (node) {
-            is Paragraph -> paragraph(indent(depth)) { inlines(node) }
-            is Heading -> paragraph {
-                out.withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = when (node.level) { 1 -> 1.3.em; 2 -> 1.2.em; 3 -> 1.1.em; else -> 1.em })) { inlines(node) }
-            }
-            is BulletList -> items(node, depth) { "•  " }
-            is OrderedList -> { var n = node.startNumber; items(node, depth) { "${n++}.  " } }
+            is Paragraph -> element(depth = depth) { inlines(node) }
+            is Heading -> element(heading = node.level) { inlines(node) }
+            is BulletList -> items(node, depth) { "•" }
+            is OrderedList -> { var n = node.startNumber; items(node, depth) { "${n++}." } }
             is BlockQuote -> blocks(node, depth)
-            else -> paragraph(indent(depth)) { out.append(node.literalText()) }
+            else -> element(depth = depth) { append(node.literalText()) }
         }
     }
 
@@ -126,10 +134,8 @@ private class Builder(
                 var child = item.firstChild
                 var firstChild = true
                 while (child != null) {
-                    if (child is Paragraph) {
-                        val style = ParagraphStyle(textIndent = TextIndent(firstLine = indentEm(depth), restLine = indentEm(depth + 1)))
-                        paragraph(style, if (firstChild) prefix else "") { inlines(child) }
-                    } else block(child, depth + 1)
+                    if (child is Paragraph) element(if (firstChild) prefix else "", depth + 1) { inlines(child) }
+                    else block(child, depth + 1)
                     firstChild = false
                     child = child.next
                 }
@@ -138,10 +144,7 @@ private class Builder(
         }
     }
 
-    private fun indentEm(depth: Int): TextUnit = (depth * 1.4).em
-    private fun indent(depth: Int) = if (depth == 0) ParagraphStyle() else ParagraphStyle(textIndent = TextIndent(indentEm(depth), indentEm(depth)))
-
-    private fun inlines(parent: Node) {
+    private fun AnnotatedString.Builder.inlines(parent: Node) {
         var node = parent.firstChild
         while (node != null) {
             inline(node)
@@ -149,34 +152,30 @@ private class Builder(
         }
     }
 
-    private fun inline(node: Node) {
+    private fun AnnotatedString.Builder.inline(node: Node) {
         when (node) {
-            is Text -> out.append(node.literal)
-            is SoftLineBreak -> out.append(' ')
-            is HardLineBreak -> out.append('\n')
-            is Emphasis -> out.withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(node) }
-            is StrongEmphasis -> out.withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(node) }
-            is Strikethrough -> out.withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(node) }
-            is Code -> out.withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append(' '); append(node.literal); append(' ') }
+            is Text -> append(node.literal)
+            is SoftLineBreak -> append(' ')
+            is HardLineBreak -> append('\n')
+            is Emphasis -> styled(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(node) }
+            is StrongEmphasis -> styled(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(node) }
+            is Strikethrough -> styled(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(node) }
+            is Code -> styled(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append('\u2009'); append(node.literal); append('\u2009') }
             is Link -> {
                 val destination = node.destination.orEmpty()
                 val annotation = if (destination.startsWith("flak-source:"))
                     LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = styles.link))) { destination.substringAfter(':').toIntOrNull()?.let(onCitation) }
                 else LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = styles.link, textDecoration = TextDecoration.Underline))) { openUrl(destination) }
-                out.withLink(annotation) { inlines(node) }
+                pushLink(annotation); inlines(node); pop()
             }
-            is Image -> out.append(node.title?.takeIf { it.isNotBlank() } ?: node.firstChild?.literalText().orEmpty())
-            is HtmlInline -> out.append(node.literal)
+            is Image -> append(node.title?.takeIf { it.isNotBlank() } ?: node.firstChild?.literalText().orEmpty())
+            is HtmlInline -> append(node.literal)
             else -> inlines(node)
         }
     }
 
-    private inline fun AnnotatedString.Builder.withStyle(style: SpanStyle, body: AnnotatedString.Builder.() -> Unit) {
+    private inline fun AnnotatedString.Builder.styled(style: SpanStyle, body: AnnotatedString.Builder.() -> Unit) {
         pushStyle(style); body(); pop()
-    }
-
-    private inline fun AnnotatedString.Builder.withLink(link: LinkAnnotation, body: AnnotatedString.Builder.() -> Unit) {
-        pushLink(link); body(); pop()
     }
 }
 
@@ -194,9 +193,9 @@ private fun Node.literalText(): String = buildString {
 }
 
 /**
- * One prose block as Compose text. [live]: the streamed tail — its words break greedily, so a word arriving never moves the
- * earlier ones to another line ([wasLive] keeps that once it has streamed, as the TextView path did). A quote has a bar at its
- * start, as Markwon drew it.
+ * One prose block as Compose text: each paragraph, heading and list item its own text, a list item's marker in a column of fixed
+ * width so its lines hang under its first word. [wasLive]: the block streamed — its words break greedily, so a word arriving
+ * never moves the earlier ones to another line. A quote has a bar at its start, as Markwon drew it.
  */
 @Composable
 internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -> Unit, wasLive: Boolean, modifier: Modifier = Modifier) {
@@ -205,17 +204,28 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
     val styles = ProseStyles(scheme.primary, scheme.surfaceVariant.copy(alpha = 0.7f), color.copy(alpha = 0.72f))
     val uri = LocalUriHandler.current
     val citation = rememberUpdatedState(onCitation)
-    val text = remember(markdown, styles) {
-        proseAnnotated(markdown, styles, onCitation = { citation.value(it) }, openUrl = { runCatching { uri.openUri(it) } })
+    val elements = remember(markdown, styles) {
+        proseElements(markdown, styles, onCitation = { citation.value(it) }, openUrl = { runCatching { uri.openUri(it) } })
     }
     val base = MaterialTheme.typography.bodyLarge
-    val style: TextStyle = base.copy(color = color, lineBreak = if (wasLive) LineBreak.Simple else LineBreak.Paragraph)
     val quote = kind == ProseKind.BLOCK_QUOTE
+    val style: TextStyle = base.copy(color = if (quote) color.copy(alpha = 0.85f) else color, lineBreak = if (wasLive) LineBreak.Simple else LineBreak.Paragraph)
     val bar = scheme.outlineVariant
-    BasicText(
-        text,
+    androidx.compose.foundation.layout.Column(
         modifier.testTag("compose-prose")
             .then(if (quote) Modifier.drawBehind { drawLine(bar, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) }.padding(start = 14.dp) else Modifier),
-        style = if (quote) style.copy(color = color.copy(alpha = 0.85f)) else style,
-    )
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+    ) {
+        elements.forEach { e ->
+            val textStyle = if (e.heading > 0) style.copy(fontWeight = FontWeight.SemiBold, fontSize = base.fontSize * when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }) else style
+            if (e.marker == null) BasicText(e.text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle)
+            else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
+                BasicText(e.marker, Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
+                BasicText(e.text, Modifier.weight(1f), style = textStyle)
+            }
+        }
+    }
 }
+
+/** The column a list item's marker stands in («•», «12.»), and how much each nesting level moves in. */
+private val MARKER_WIDTH = 24.dp

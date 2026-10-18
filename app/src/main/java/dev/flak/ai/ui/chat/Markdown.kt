@@ -447,13 +447,13 @@ fun Markdown(
                         val live = smooth && streaming && last
                         val wasLive = remember { booleanArrayOf(false) }
                         if (live) wasLive[0] = true
-                        ComposeProse(linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size) + if (streaming && last) " ▍" else "",
+                        ComposeProse(linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size),
                             part.kind, onCitation, wasLive[0])
                     }
                     else {
                         val live = smooth && streaming && last
                         MarkdownText(
-                            linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size) + if (streaming && last) " ▍" else "",
+                            linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size),
                             onCitation,
                             selectionId?.let { "$it:$id" },
                             smooth = smooth,
@@ -465,7 +465,8 @@ fun Markdown(
                 }
             }
         }
-        if (parts.isEmpty() && streaming) MarkdownText("▍", onCitation)
+        // No caret at the end of a streaming reply (the user, 2026-10-18: «курсор блимає … можна його приховати?»; ChatGPT shows
+        // none): the text itself is what moves, and before the first word the writing row says the reply is coming.
     } }
     if (composeProse) androidx.compose.foundation.text.selection.SelectionContainer { body() } else body()
 }
