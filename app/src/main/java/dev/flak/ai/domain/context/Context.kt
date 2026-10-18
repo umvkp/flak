@@ -850,6 +850,9 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
 }
 
 /** How much of another participant's reply a chat owner reads in its history (the gist, not the whole answer). */
+/** A user turn's meta key naming the stopped or broken reply it asks to continue (ChatViewModel.continueAnswer). */
+const val CONTINUES_META = "continues"
+
 const val OTHER_REPLY_LIMIT = 600
 /** An agent called into a character's chat reads the character's lines whole, up to this. */
 const val AGENT_READS_LIMIT = 4000
@@ -1361,6 +1364,11 @@ constructor(
         val unsummarized = fetched.indexOfFirst { it.id == summaryThrough }
             .takeIf { summarized && it >= 0 }?.let { fetched.drop(it + 1) }
             ?.takeIf { rest -> rest.any { it.role == "user" && it.id != o.excludeMessageId } } ?: fetched
+        // A stopped or broken reply the user asked to continue («Продовжити» names it): the model goes on from it.
+        val continued = unsummarized.mapNotNullTo(HashSet()) { m ->
+            if (m.role != "user" || !m.meta.contains(CONTINUES_META)) null
+            else runCatching { JSONObject(m.meta).optString(CONTINUES_META) }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
         var history =
             unsummarized.filter {
                 // Parsed only when it can hold what is read here (up to 800 rows per request).
@@ -1371,7 +1379,7 @@ constructor(
                 // saw an unanswered video request and did not know a video had been delivered.
                 val videoTurn = it.role == "assistant" && meta.optString("mode") == "video"
                 it.id != o.excludeMessageId && it.role in setOf("user", "assistant") &&
-                    (it.role == "user" || it.status !in setOf(GenerationState.Failed.name, GenerationState.Cancelled.name) || imageFailure || videoTurn) &&
+                    (it.role == "user" || it.status !in setOf(GenerationState.Failed.name, GenerationState.Cancelled.name) || imageFailure || videoTurn || it.id in continued) &&
                     // A failed/cancelled photo request has no text and no image of its own, but must
                     // still surface as the authoritative "no photo was sent" turn (imageEventNote)
                     // instead of vanishing as if the request had never happened.

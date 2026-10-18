@@ -73,4 +73,17 @@ class LongTurnStatesUiTest {
         show(reply("Cancelled", "Початок відповіді", meta = JSONObject().put("reasoning", true)), running = false)
         compose.onNodeWithText("Генерацію зупинено").assertExists()
     }
+
+    @Test fun aStreamBrokenAfterPartOfTheReplyOffersToContinue() {
+        val error = JSONObject().put("kind", "Network").put("message", "Connection lost")
+        show(reply("Failed", "Перший крок плану", meta = JSONObject().put("error", error)), running = false)
+        compose.onNodeWithTag("failure-continue").assertExists()
+        compose.onNodeWithTag("failure-retry").assertExists()
+    }
+
+    @Test fun aFailureBeforeAnyTextOffersOnlyRetry() {
+        val error = JSONObject().put("kind", "Network").put("message", "Connection lost")
+        show(reply("Failed", meta = JSONObject().put("error", error)), running = false)
+        compose.onNodeWithTag("failure-continue").assertDoesNotExist()
+    }
 }

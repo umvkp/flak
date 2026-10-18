@@ -749,6 +749,9 @@ fun AssistantMessage(
                 imageDetails = rawMeta.optJSONObject("imageFailure"),
                 // Only the provider's own refusal of an image: FlaK's own checks are not reworded around.
                 onAlternative = if (!running && alternativeOffered(view, meta.imageFailure != null)) actions?.let { a -> { a.alternative(message) } } else null,
+                // The stream broke after part of the reply came (a network cut, a provider error mid-answer): the model goes on
+                // from what the user sees, as after Stop. The provider cannot resume its own stream (ChatGPT's StreamHandoff is theirs).
+                onContinue = if (!running && item.last && !imageOnly && meta.mode.isBlank() && shown.isNotBlank()) onContinue else null,
             )
         }
         if (meta.mode == "video" && item.last && !running && video.isBlank() &&
@@ -1105,7 +1108,7 @@ internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = 
 
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null, onContinue: (() -> Unit)? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     // The error card is a peer of the Tools menu cards: same compact panel radius, same neutral
@@ -1154,6 +1157,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
             ) {
                 if (suggested != null && !cancelled) FailureAction(suggested.second, stringResource(R.string.chat_use_model, suggested.first), "use-suggested-model")
                 if (onAlternative != null && !cancelled) FailureAction(onAlternative, stringResource(R.string.chat_suggest_alternative), "suggest-alternative")
+                if (onContinue != null && !cancelled) FailureAction(onContinue, stringResource(R.string.chat_continue), "failure-continue")
                 if (onRetry != null) FailureAction(onRetry, stringResource(R.string.chat_retry), "failure-retry")
                 if (onChangeModel != null && !cancelled) FailureAction(onChangeModel, stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model), "failure-change-model")
                 if (!cancelled) FailureAction({ details = true }, stringResource(R.string.chat_details), "failure-details")

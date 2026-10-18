@@ -330,6 +330,26 @@ class ContextPipelineTest {
         assertTrue(body.contains("It is sunny."))
     }
 
+    /** «Продовжити» after Stop or a broken stream: the model goes on from the text the user sees, and only from that one. */
+    @Test
+    fun continueCarriesTheReplyItContinuesAndNoOtherStoppedOne() {
+        val c = Conversation.main()
+        runBlocking {
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "First question"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "OLD_STOPPED_PARTIAL", status = "Cancelled"))
+            dao.save(Message(conversationId = c.id, role = "user", text = "Write the plan"))
+            val broken = Message(conversationId = c.id, role = "assistant", text = "BROKEN_PARTIAL step one", status = "Failed")
+            dao.save(broken)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Продовжуй", meta = JSONObject().put(dev.flak.ai.domain.context.CONTINUES_META, broken.id).toString()))
+        }
+        val turns = dialogue(send(c, ""))
+        assertEquals(listOf("user", "user", "assistant", "user"), turns.map { it.getString("role") })
+        assertEquals("BROKEN_PARTIAL step one", turns[2].getString("content"))
+        assertEquals("Продовжуй", turns[3].getString("content"))
+        assertFalse(turns.toString().contains("OLD_STOPPED_PARTIAL"))
+    }
+
     @Test
     fun explicitLastNKeepsItsWindowWithoutCompaction() {
         val c = Conversation.main()
