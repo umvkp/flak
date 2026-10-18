@@ -113,6 +113,27 @@ class CharacterMemoryRelevanceTest {
         listOf("ZXQ-SCENE", "ZXQ-SLOW", "ZXQ-COFFEE", "ZXQ-WORK").forEach { assertFalse("«Ксюш, зай» is no topic: $it", bare.contains(it)) }
     }
 
+    /**
+     * MEM-13 (2026-10-18 backup, «вона забуває банальні речі»): Yulia's lasting facts — «майбутня дружина», what he likes — reached
+     * 17 of 122 turns and no new chat, found by words only. What a character knows for good travels with every turn; a scene's
+     * moment (MEM-09, MEM-12) still does not.
+     */
+    @Test fun whatACharacterKnowsForGoodTravelsWithEveryTurn() {
+        val c = ksyusha()
+        val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
+        runBlocking {
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "RELATIONSHIP", certainty = "CONFIRMED", content = "Макс називає Ксюху своєю майбутньою дружиною ZXQ-WIFE.",
+                importance = 4, subject = "BOTH", sourceConversationId = chat.id))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "PREFERENCE", certainty = "CONFIRMED", content = "Макс п'є каву без цукру ZXQ-COFFEE.",
+                importance = 3, subject = "USER", sourceConversationId = chat.id))
+        }
+        remember(c, chat, "Макс зайшов до Ксюхи і увійшов їй у попу ZXQ-SCENE.", "FICTIONAL")
+        val fresh = send(Conversation.character(c).also { runBlocking { dao.save(it) } }, "Ксюш, зай")
+        assertTrue("a relationship fact is known in a new chat", fresh.contains("ZXQ-WIFE"))
+        assertTrue("a preference of his is known", fresh.contains("ZXQ-COFFEE"))
+        assertFalse("a scene's moment stays its chat's", fresh.contains("ZXQ-SCENE"))
+    }
+
     @Test fun oneRuleForWhetherTwoWordsAreOneTopic() {
         assertFalse("a short word never matches by its start", MemoryRanker.related("зай", "зайшов"))
         assertTrue("the same word in another case", MemoryRanker.related("кава", "каву"))
