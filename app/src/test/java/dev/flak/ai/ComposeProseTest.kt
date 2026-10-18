@@ -44,9 +44,9 @@ class ComposeProseTest {
     }
 
     @Test fun aHeadingIsLargerAndATaskIsItsBox() {
-        val h = proseAnnotated("## Підсумок", styles)
-        assertEquals("Підсумок", h.text)
-        assertTrue(h.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })
+        val h = proseElements("## Підсумок", styles).single()
+        assertEquals("Підсумок", h.text.text)
+        assertEquals(2, h.heading)
         assertEquals("•  ☑ готово\n•  ☐ ні", proseAnnotated("- [x] готово\n- [ ] ні", styles).text)
     }
 
@@ -80,10 +80,22 @@ class ComposeProseTest {
             text = "$text $w"
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
             repeat(40) { compose.mainClock.advanceTimeByFrame() }
-            compose.onNodeWithTag("compose-prose").assertTextContains(w, substring = true)
+            compose.onNodeWithText(w, substring = true).assertExists()
             val h = compose.onNodeWithTag("compose-prose").fetchSemanticsNode().size.height.toFloat()
             assertTrue("the height never drops ($height → $h)", h >= height)
             height = h
         }
+    }
+
+    /** Pixel 10 rc.53 13:28: a loose list («- a\n\n- b») showed an empty line or two between its items, its lines out of line. */
+    @Test fun aLooseListHasNoEmptyLinesAndItsLinesHangUnderTheText() {
+        val md = "- **Софійський собор** зберігає найбільший у світі ансамбль мозаїк і фресок XI століття, і цей рядок довгий.\n\n- **Хрещатик** завширшки близько 75 м."
+        compose.setContent { FlakTheme { ComposeProse(md, ProseKind.UNORDERED_LIST, {}, wasLive = false) } }
+        val texts = compose.onAllNodes(hasText("Софійський", substring = true) or hasText("Хрещатик", substring = true)).fetchSemanticsNodes()
+        assertEquals(2, texts.size)
+        val (first, second) = texts.sortedBy { it.boundsInRoot.top }
+        val gap = second.boundsInRoot.top - first.boundsInRoot.bottom
+        assertTrue("items are next to each other (gap $gap px)", gap < 20f)
+        assertEquals("both items' text starts at one line", first.boundsInRoot.left, second.boundsInRoot.left, 0.5f)
     }
 }

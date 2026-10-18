@@ -78,9 +78,14 @@
     <string name="chat_attach_gallery">Галерея</string>
     <string name="chat_attach_files">Файлы</string>
     <string name="chat_attach_clipboard">Буфер</string>
+    <string name="chat_attach_title">Добавить к сообщению</string>
+    <string name="chat_attach_camera_sub">Сделать фото сейчас</string>
+    <string name="chat_attach_gallery_sub">Фото с телефона</string>
+    <string name="chat_attach_files_sub">PDF, DOCX, XLSX, PPTX, код и текст — добавляются как текст</string>
+    <string name="chat_attach_clipboard_sub">Вставить скопированное: текст или изображение</string>
+    <string name="chat_attach_sees_images">%1$s видит изображения</string>
+    <string name="chat_attach_no_images">%1$s не видит изображений; документы идут как текст</string>
     <string name="chat_attach_hint_no_model">Выберите модель, чтобы видеть, какие вложения она принимает.</string>
-    <string name="chat_attach_hint_vision">%1$s принимает изображения. PDF, TXT, Markdown, код, JSON, CSV, DOCX, XLSX, PPTX добавляются как текст.</string>
-    <string name="chat_attach_hint_no_vision">%1$s не принимает изображения. Документы добавляются как текст.</string>
 
     <!-- GenerationCanvas.kt -->
     <string name="chat_phase_preparing">Готовлю запрос…</string>
