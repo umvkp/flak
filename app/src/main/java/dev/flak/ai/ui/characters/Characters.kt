@@ -1269,7 +1269,11 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     }
     val types = arrayOf("image/png", "image/jpeg", "image/webp", "text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")
     val photos = refs.filter { !it.isDocument }
+    // Nothing tells the generator who she is: no photo of her is on and the description is empty, so every photo is another woman
+    // (Yulia, 2026-10-18 backup: her one face reference was off). Said here, where it is fixed; the photo pipeline is unchanged.
+    val noIdentity = photos.none { it.enabled } && listOf(v.face, v.body, v.hair, v.eyes, v.skin, v.features, v.visualCanon).all { it.isBlank() }
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (noIdentity) item { SettingsGroup { SettingsNote(stringResource(R.string.char_no_identity_warning), Modifier.testTag("no-identity-warning"), color = MaterialTheme.colorScheme.error) } }
         item {
             SettingsGroup(stringResource(R.string.e9_character_refs_and_files), footer = stringResource(R.string.e9_character_refs_hint)) {
                 refs.forEach { r ->

@@ -248,6 +248,7 @@
     <string name="e9_character_rel_colleague">Колега</string>
     <string name="e9_character_rel_mentor">Наставник</string>
     <string name="e9_character_rel_rival">Суперник</string>
+    <string name="char_no_identity_warning">Жодне фото персонажа не ввімкнене, а опис зовнішності порожній: кожне згенероване фото покаже іншу людину. Увімкніть фото обличчя або опишіть зовнішність.</string>
     <string name="char_state_edit">Змінити стан</string>
     <string name="char_state_edit_title">Стан персонажа</string>
     <string name="char_state_edit_hint">Зміна діє з наступної відповіді, далі розмова змінює стан як завжди.</string>
