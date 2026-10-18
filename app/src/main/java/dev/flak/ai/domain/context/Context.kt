@@ -588,6 +588,11 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
          */
         const val ORDINARY_OWNER = "ordinary"
 
+        /** At most this many of a character's lasting facts travel with every turn, the most important and newest first. */
+        const val STANDING_MEMORIES = 24
+
+        /** The kinds a character knows for good once the user said them (MEM-13). */
+        private val STANDING_KINDS = setOf("PREFERENCE", "PERSONAL_FACT", "RELATIONSHIP")
         private val memoryDate = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(java.time.ZoneId.systemDefault())
     }
 
@@ -642,7 +647,21 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // already-loaded active set as a fallback so a relevant durable fact survives restart.
         val related = (lexical + active).distinctBy { it.id }.filter(::relevant)
         val pinned = active.filter { it.pinned }
-        val ranked = MemoryRanker.rank((related + pinned).distinctBy { it.id }, request.retrieval, request.now, names = names)
+        // What a character knows for good — a fact about the user, what is between them, what lasts (MEM-11 stores nothing else) —
+        // travels with every turn, not only when the latest line shares a word with it (MEM-13). Found by words only, Yulia's
+        // «майбутня дружина» and the four other facts she had reached 17 of 122 turns of 2026-10-18 and none of a new chat («вона
+        // забуває банальні речі», the user). MEM-09 kept a scene's moments out of turns that only address her; those are not
+        // stored any more, and the ones stored before stay found by words in their own chat (`otherScene`).
+        // Only what the user established: a preference, a fact about him or what they are to each other, confirmed and taken from his
+        // own message, or entered by him. LONG_TERM stays found by words: the extractor files a day's plan there («сьогодні хоче…»,
+        // «Я зараз приїду»), which would hang on for days; a reading of her lines (INFERENCE) and a scene are not his word either.
+        val standing = if (type == "CHARACTER") active.filter {
+            it.certainty == "USER_DEFINED" || it.type == "USER_DEFINED" ||
+                it.type in STANDING_KINDS && it.certainty == "CONFIRMED" && it.sourceMessageId in userSources
+        }
+            .sortedWith(compareByDescending<dev.flak.ai.data.MemoryRecord> { it.importance }.thenByDescending { it.updated }).take(STANDING_MEMORIES) else emptyList()
+        val ranked = MemoryRanker.rank((related + pinned + standing).distinctBy { it.id }, request.retrieval, request.now,
+            limit = if (type == "CHARACTER") STANDING_MEMORIES + 8 else 8, names = names)
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
         val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"
