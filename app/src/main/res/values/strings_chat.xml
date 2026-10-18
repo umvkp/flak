@@ -77,9 +77,14 @@
     <string name="chat_attach_gallery">Gallery</string>
     <string name="chat_attach_files">Files</string>
     <string name="chat_attach_clipboard">Clipboard</string>
+    <string name="chat_attach_title">Add to the message</string>
+    <string name="chat_attach_camera_sub">Take a photo now</string>
+    <string name="chat_attach_gallery_sub">Photos from your phone</string>
+    <string name="chat_attach_files_sub">PDF, DOCX, XLSX, PPTX, code and text — added as text</string>
+    <string name="chat_attach_clipboard_sub">Paste what you copied: text or an image</string>
+    <string name="chat_attach_sees_images">%1$s sees images</string>
+    <string name="chat_attach_no_images">%1$s does not see images; documents go as text</string>
     <string name="chat_attach_hint_no_model">Choose a model to see which attachments it accepts.</string>
-    <string name="chat_attach_hint_vision">%1$s accepts images. PDF, TXT, Markdown, code, JSON, CSV, DOCX, XLSX and PPTX are added as text.</string>
-    <string name="chat_attach_hint_no_vision">%1$s does not accept images. Documents are added as text.</string>
 
     <!-- GenerationCanvas.kt -->
     <string name="chat_phase_preparing">Preparing request…</string>

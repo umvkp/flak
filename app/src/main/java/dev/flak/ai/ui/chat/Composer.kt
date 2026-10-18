@@ -411,45 +411,54 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
     }
 }
 
+private data class AttachSource(val icon: ToolGlyph, val label: String, val sub: String, val action: () -> Unit)
+
 @Composable
 private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: () -> Unit) {
+    // The user, 2026-10-18: «оцю частину нижню треба переробити бо точно така ж у всіх китайських додатках». Not a row of four
+    // equal tiles: what to add, one line on what the model will see, and each source with what it is for.
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(
-                    Triple(ToolGlyph.CAMERA, stringResource(R.string.chat_attach_camera), actions.onAttachCamera),
-                    Triple(ToolGlyph.GALLERY, stringResource(R.string.chat_attach_gallery), actions.onAttachGallery),
-                    Triple(ToolGlyph.FILES, stringResource(R.string.chat_attach_files), actions.onAttachFile),
-                    Triple(ToolGlyph.CLIPBOARD, stringResource(R.string.chat_attach_clipboard), actions.onPaste),
-                )
-                .forEach { (icon, label, action) ->
-                    Surface(
-                        onClick = {
-                            dismiss()
-                            action()
-                        },
-                        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.weight(1f).height(92.dp),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { ToolGlyphIcon(icon) }
-                            Spacer(Modifier.height(8.dp))
-                            Text(label, style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            Text(stringResource(R.string.chat_attach_title), Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleMedium)
+            val vision = state.model?.info?.capabilities?.vision
+            Text(
+                when {
+                    state.model == null -> stringResource(R.string.chat_attach_hint_no_model)
+                    vision == true -> stringResource(R.string.chat_attach_sees_images, state.model.displayName)
+                    else -> stringResource(R.string.chat_attach_no_images, state.model.displayName)
+                },
+                Modifier.padding(start = 4.dp, top = 2.dp, bottom = 12.dp).testTag("attach-model-line"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.panel), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column {
+                    listOf(
+                        AttachSource(ToolGlyph.CAMERA, stringResource(R.string.chat_attach_camera), stringResource(R.string.chat_attach_camera_sub), actions.onAttachCamera),
+                        AttachSource(ToolGlyph.GALLERY, stringResource(R.string.chat_attach_gallery), stringResource(R.string.chat_attach_gallery_sub), actions.onAttachGallery),
+                        AttachSource(ToolGlyph.FILES, stringResource(R.string.chat_attach_files), stringResource(R.string.chat_attach_files_sub), actions.onAttachFile),
+                        AttachSource(ToolGlyph.CLIPBOARD, stringResource(R.string.chat_attach_clipboard), stringResource(R.string.chat_attach_clipboard_sub), actions.onPaste),
+                    ).forEachIndexed { index, (icon, label, sub, action) ->
+                        if (index > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { dismiss(); action() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("attach-${icon.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { ToolGlyphIcon(icon) }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
+            }
         }
-        val vision = state.model?.info?.capabilities?.vision
-        Text(
-            when {
-                state.model == null -> stringResource(R.string.chat_attach_hint_no_model)
-                vision == true -> stringResource(R.string.chat_attach_hint_vision, state.model.displayName)
-                else -> stringResource(R.string.chat_attach_hint_no_vision, state.model.displayName)
-            },
-            Modifier.padding(20.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
     }
 }

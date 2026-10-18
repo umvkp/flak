@@ -261,8 +261,10 @@ class AppUiTest {
         launch()
         clickDesc("Додати файл, фото або вміст буфера")
         listOf("Камера", "Галерея", "Файли", "Буфер").forEach(::seen)
-        val positions = listOf("Камера", "Галерея", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.left }
-        assertTrue("attachment actions should form the FlaK tile row", positions.zipWithNext().all { (a, b) -> b > a })
+        // The user, 2026-10-18: not a row of tiles «as in every Chinese app» — a list, each source with what it is for.
+        val positions = listOf("Камера", "Галерея", "Файли", "Буфер").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue("the sources are a list, top to bottom", positions.zipWithNext().all { (a, b) -> b > a })
+        listOf("Зняти фото зараз", "Фото з телефона", "Вставити скопійоване: текст або зображення").forEach(::seen)
         shot("attachment_sheet_dark")
     }
 
