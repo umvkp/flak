@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -34,12 +35,13 @@ import androidx.compose.material.icons.outlined.Check
 object FlakMenuTokens {
     val popupShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(14.dp)
-    val itemMinHeight = 48.dp
+    /** A compact row (the user, 2026-10-18: «зроби це меню більш компактним»); Material's own row is never lower than 48 dp. */
+    val itemMinHeight = 40.dp
     val sheetRowMinHeight = 56.dp
-    val horizontal = 16.dp
-    val iconSize = 20.dp
+    val horizontal = 14.dp
+    val iconSize = 18.dp
     val iconBox = 36.dp
-    val popupMinWidth = 200.dp
+    val popupMinWidth = 180.dp
 }
 
 /** A dropdown/popup menu with the shared container. Drop-in for Material's DropdownMenu. */
@@ -80,27 +82,35 @@ fun FlakMenuItem(
     enabled: Boolean = true,
 ) {
     val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    DropdownMenuItem(
-        text = {
-            Column {
-                Text(text, style = MaterialTheme.typography.bodyLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
-                if (!supporting.isNullOrBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        onClick = onClick,
-        modifier = modifier.heightIn(min = FlakMenuTokens.itemMinHeight).semantics { this.selected = selected },
-        leadingIcon = icon?.let { { Icon(it, null, Modifier.size(FlakMenuTokens.iconSize), tint = if (destructive) color else MaterialTheme.colorScheme.onSurfaceVariant) } },
-        trailingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, Modifier.size(FlakMenuTokens.iconSize), tint = MaterialTheme.colorScheme.primary) }) else null,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = FlakMenuTokens.horizontal),
-    )
+    Row(
+        modifier.fillMaxWidth()
+            .heightIn(min = FlakMenuTokens.itemMinHeight)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = FlakMenuTokens.horizontal, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.38f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let {
+            Icon(it, null, Modifier.size(FlakMenuTokens.iconSize), tint = if (destructive) color else MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
+            if (!supporting.isNullOrBlank()) Text(supporting, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (selected) {
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.Outlined.Check, null, Modifier.size(FlakMenuTokens.iconSize), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
 }
 
 /** Separates groups; always before destructive rows. */
 @Composable
-fun FlakMenuDivider() = HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+fun FlakMenuDivider() = HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
 /** Small group label inside a sheet or menu. */
 @Composable
