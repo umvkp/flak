@@ -329,6 +329,35 @@ class VisualEngineTest {
         }
     }
 
+    /**
+     * 2026-10-18 12:01:50, Yulia: the decision hung for its whole 10 s, «Пізду покажи» became words and the model answered «не
+     * покажу» (171 decisions that day: 1.4 s median, 5.4 s max). A decision that does not answer in time is asked once more.
+     */
+    @Test
+    fun aDecisionThatHangsIsAskedOnceMore() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Зроби портрет").status)
+        bodies.clear()
+        val normalHandler = TestServer.handler
+        val asked = java.util.concurrent.atomic.AtomicInteger(0)
+        visualEngine.semanticDecisionTimeoutMs = 300
+        TestServer.handler = { request ->
+            if (request.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION")) {
+                val answer = plain("{\"action\":\"GENERATE_NEW\",\"depicts\":\"CHARACTER\",\"user_quote\":\"Покажи попу\"}")
+                if (asked.incrementAndGet() == 1) answer.setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS) else answer
+            } else normalHandler(request)
+        }
+        try {
+            val reply = send(chat, "Покажи попу")
+            assertEquals("Completed", reply.status)
+            assertEquals("asked twice", 2, asked.get())
+            assertEquals("the second answer made the photo: " + JSONObject(reply.meta).optJSONObject("route"), 1, imageBodies().size)
+        } finally {
+            visualEngine.semanticDecisionTimeoutMs = 10_000
+            TestServer.handler = normalHandler
+        }
+    }
+
     @Test
     fun ordinaryCharacterTextSkipsPaidImageIntentDecision() = runBlocking {
         val chat = chat(Conversation.character(characters.character("A")!!))

@@ -63,6 +63,20 @@ class PhotoNaturalnessTest {
         assertEquals("shot from behind, her back in view", raised.getString("composition"))
     }
 
+    /** Backup 2026-10-18 10:25–12:08: the same unasked pose and framing in other words. */
+    @Test fun theOtherWordsForAnUnaskedPoseAreNotWrittenEither() {
+        val o = PoseWords.unasked(brief(
+            "posture" to "lying face-down on the bed, weight on her forearms, back arched so her bare bottom is turned up toward the camera, head turned to look back",
+            "activity" to "she shifts off his chest, turning onto her front and lifting her hips slightly, glancing back over her shoulder toward the camera",
+            "composition" to "full length from behind, camera a step back at hip level, her back and the curve of her bottom filling the middle of the frame, tiled wall above her",
+        ), "Покажи попу)")
+        assertEquals("lying face-down on the bed, weight on her forearms, head turned to look back", o.getString("posture"))
+        assertEquals("she shifts off his chest, turning onto her front, glancing back over her shoulder toward the camera", o.getString("activity"))
+        assertEquals("full length from behind, camera a step back at hip level, her back and the curve of her bottom in view, tiled wall above her", o.getString("composition"))
+        val turned = PoseWords.unasked(brief("composition" to "waist-up three-quarter view taken from behind, her back and turned-up hips in view"), "Покажи фото")
+        assertEquals("waist-up three-quarter view taken from behind, her back and hips in view", turned.getString("composition"))
+    }
+
     @Test fun aPoseTheUserAskedForStays() {
         val o = PoseWords.unasked(brief("posture" to "on her knees, hips raised, back arched"), "Стань раком і прогнись")
         assertEquals("on her knees, hips raised, back arched", o.getString("posture"))

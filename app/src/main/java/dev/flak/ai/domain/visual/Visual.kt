@@ -630,7 +630,17 @@ constructor(
             append("scene_continuation is true when the latest user turn asks for her photo without naming another place or moment — another frame, view, pose, part of her or the same moment again («інше фото», «скинь фото попи», «ближче»); it is false only when the turn names another place or moment («на дивані», «на кухні», «зараз на роботі») — a new scene.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
+        // A decision that does not answer in time is asked once more, on a new request: 2026-10-18 12:01:50, Yulia, «Пізду покажи» —
+        // the call hung (semantic_action 10 106 ms; 171 decisions that day took 1.4 s at the median, 5.4 s at most), the turn
+        // fell back to words and the model answered «не покажу». An answer that is no JSON is not asked again.
+        var timedOut = false
+        suspend fun ask() = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) ?: NO_DECISION }
+            ?: run { timedOut = true; null }
+        val first = ask()
+        val decision = (if (first == null && timedOut) {
+            dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_RETRY", "no answer in ${semanticDecisionTimeoutMs} ms")
+            ask()
+        } else first)?.takeUnless { it === NO_DECISION } ?: run {
             dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
             // A delayed/failed decision must never turn ordinary Character prose into a failed turn. Without it the word rules
             // act alone only for a request that names the picture (degraded mode, MediaAuthorization.explicitPhotoRequest);
@@ -1917,6 +1927,9 @@ private const val LATEST_LINE_CHARS = 1200
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
+/** The decision answered, but not with JSON: not asked again. */
+private val NO_DECISION = JSONObject()
+
 /** Decision actions that spend on an image or a video; each needs the user's own words (MediaAuthorization). */
 private val MEDIA_ACTIONS = setOf("GENERATE_NEW", "EDIT_EXISTING", "GENERATE_GENERIC", "EDIT_GENERIC", "GENERATE_VIDEO", "RETRY_FAILED", "CONTINUE_FAILED")
 
@@ -1973,8 +1986,15 @@ object PoseWords {
         Regex("(?i),?\\s*(with\\s+)?(her\\s+)?hips\\s+(slightly\\s+|a\\s+little\\s+|gently\\s+)?(raised|lifted|pushed\\s+back|pushed\\s+out|arched|up)(\\s+(slightly|a\\s+little))?"),
         Regex("(?i)(,|\\s+and)?\\s*(her\\s+)?(slightly\\s+)?(raised|lifted)\\s+hips"),
         Regex("(?i),?\\s*(her\\s+)?(bottom|buttocks|butt)\\s+(slightly\\s+)?(raised|lifted|pushed\\s+out|pushed\\s+back)"),
+        // 2026-10-18 10:25–10:51, Yulia: «lifting her hips slightly», «back arched so her bare bottom is turned up toward the camera»,
+        // «her back and turned-up hips in view» — the same unasked pose in other words (the user's permission (в)).
+        Regex("(?i)(,|\\s+and)?\\s*(lifting|raising)\\s+her\\s+hips(\\s+(slightly|a\\s+little))?"),
+        Regex("(?i),?\\s*(her\\s+)?back\\s+(gently\\s+|slightly\\s+)?arched(\\s+so\\s+her\\s+(bare\\s+)?(bottom|butt|hips)\\s+(is|are)\\s+turned\\s+up(\\s+toward\\s+the\\s+(camera|lens))?)?"),
+        Regex("(?i)turned-up\\s+(?=hips|bottom)"),
+        Regex("(?i)\\s+(is\\s+)?turned\\s+up\\s+toward\\s+the\\s+(camera|lens)"),
     )
-    private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+)?frame")
+    // «filling the middle of the frame» (12:08, refused) is the same framing as «filling the frame».
+    private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+|middle\\s+of\\s+the\\s+|centre\\s+of\\s+the\\s+|center\\s+of\\s+the\\s+|lower\\s+part\\s+of\\s+the\\s+|foreground\\s+of\\s+the\\s+)?frame")
     private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting")
 
     fun unasked(o: org.json.JSONObject, request: String): org.json.JSONObject {
