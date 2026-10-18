@@ -211,20 +211,24 @@ fun FlakBottomSheet(
 }
 
 @Composable
-fun EditTextDialog(title: String, initial: String = "", label: String = "", singleLine: Boolean = true, dismiss: () -> Unit, save: (String) -> Unit) {
+fun EditTextDialog(title: String, initial: String = "", label: String = "", singleLine: Boolean = true, note: String = "", dismiss: () -> Unit, save: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
-                value,
-                { value = it },
-                label = if (label.isNotBlank()) ({ Text(label) }) else null,
-                singleLine = singleLine,
-                minLines = if (singleLine) 1 else 3,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column {
+                OutlinedTextField(
+                    value,
+                    { value = it },
+                    label = if (label.isNotBlank()) ({ Text(label) }) else null,
+                    singleLine = singleLine,
+                    minLines = if (singleLine) 1 else 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (note.isNotBlank()) Text(note, Modifier.padding(top = 8.dp).testTag("edit-dialog-note"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         },
         confirmButton = { TextButton({ save(value.trim()) }, enabled = value.isNotBlank()) { Text(stringResource(R.string.common_save)) } },
         dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.common_cancel)) } },

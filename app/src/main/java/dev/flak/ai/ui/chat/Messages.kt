@@ -292,7 +292,10 @@ private fun waitedLong(since: Long): Boolean {
 @Composable
 internal fun thoughtDuration(ms: Long): String {
     val total = (ms + 500) / 1000
-    return if (total < 60) stringResource(R.string.chat_duration_seconds, total.toInt())
+    // A short one in words, as people say it (ChatGPT: «a second», «a few seconds»).
+    return if (ms < 1_500) stringResource(R.string.chat_duration_a_second)
+    else if (ms < 5_000) stringResource(R.string.chat_duration_few_seconds)
+    else if (total < 60) stringResource(R.string.chat_duration_seconds, total.toInt())
     else stringResource(R.string.chat_duration_minutes, (total / 60).toInt(), (total % 60).toInt())
 }
 
@@ -550,7 +553,7 @@ fun AssistantMessage(
             Text(
                 (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/') +
                     // How long the model reasoned before it answered: on the name's line, so the reply does not move when it comes.
-                    (if (!active && meta.thoughtMs >= 1000) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),
+                    (if (!active && meta.thoughtMs > 0) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

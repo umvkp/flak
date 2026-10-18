@@ -7,6 +7,7 @@
 
     <!-- ChatScreen.kt -->
     <string name="chat_scroll_to_latest">Jump to latest message</string>
+    <string name="chat_new_messages">New messages</string>
     <string name="chat_edit_message">Edit message</string>
     <string name="chat_open_menu">Open menu</string>
     <string name="chat_temporary_chat">Temporary chat</string>
@@ -151,6 +152,9 @@
     <string name="chat_thought_for">thought for %1$s</string>
     <string name="chat_duration_seconds">%1$d s</string>
     <string name="chat_duration_minutes">%1$d min %2$d s</string>
+    <string name="chat_edit_restarts_here">Your edit starts the conversation again from this message: its reply and everything after it are removed.</string>
+    <string name="chat_duration_a_second">a second</string>
+    <string name="chat_duration_few_seconds">a few seconds</string>
     <string name="chat_continue">Continue</string>
     <string name="chat_copy_image">Copy image</string>
     <string name="chat_regenerate">Regenerate</string>

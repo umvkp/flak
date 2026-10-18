@@ -86,4 +86,14 @@ class LongTurnStatesUiTest {
         show(reply("Failed", meta = JSONObject().put("error", error)), running = false)
         compose.onNodeWithTag("failure-continue").assertDoesNotExist()
     }
+
+    @Test fun aShortReasoningIsSaidInWords() {
+        show(reply("Completed", "Так.", meta = JSONObject().put("reasoning", true).put("thoughtMs", 900)), running = false)
+        compose.onNodeWithTag("assistant-model").assertTextContains("міркування секунду", substring = true)
+    }
+
+    @Test fun aFewSecondsOfReasoningAreSaidInWords() {
+        show(reply("Completed", "Так.", meta = JSONObject().put("reasoning", true).put("thoughtMs", 3_200)), running = false)
+        compose.onNodeWithTag("assistant-model").assertTextContains("міркування кілька секунд", substring = true)
+    }
 }
