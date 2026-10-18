@@ -159,6 +159,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     if (settingsOpen) ChatSettingsSheet(vm, state, callbacks.pickModel) { settingsOpen = false }
     val modelNames by vm.modelNames.collectAsStateWithLifecycle()
     val smoothKeyboard by vm.smoothKeyboard.collectAsStateWithLifecycle()
+    val composeText by vm.composeText.collectAsStateWithLifecycle()
     val readingMessageId by vm.readingMessageId.collectAsStateWithLifecycle()
     val voiceJobs by vm.voiceJobs.collectAsStateWithLifecycle()
     val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
@@ -178,6 +179,9 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalMessageFeedback provides feedbackAction,
         LocalRoleMark provides roleMarkAction.takeIf { state.ownerType == ConversationType.CHARACTER },
         LocalBrandedWaiting provides (state.ownerType != ConversationType.CHARACTER),
+        LocalReplyBubble provides (state.ownerType == ConversationType.CHARACTER),
+        LocalGrowSmoothly provides (state.ownerType == ConversationType.CHARACTER),
+        LocalComposeProse provides composeText,
         LocalModelOwnMark provides developmentAction.takeIf { state.ownerType == ConversationType.CHARACTER },
         LocalReadAloud provides readAloudAction,
         LocalReadingMessageId provides readingMessageId,

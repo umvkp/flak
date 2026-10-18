@@ -35,6 +35,14 @@ import kotlinx.coroutines.launch
  */
 val LocalSmoothStreaming = staticCompositionLocalOf { false }
 
+/**
+ * Whether a growing reply's height follows its text over a short spring ([growingHeight]). Only where the list follows the
+ * reply's end (a character chat, a messenger): there the spring turns each new line into a glide. In the main, project and
+ * agent chats the sent message stands at the top and the reply grows under it with nothing moving (UI-14), so the spring only
+ * clipped the newest line for ~200 ms (main chat audit, 2026-10-18: «мені не подобається робота основного чату»).
+ */
+val LocalGrowSmoothly = staticCompositionLocalOf { true }
+
 /** How the reply's status lets the reveal move: still arriving, finished (show the rest quickly), or show it all now. */
 internal enum class RevealMode {
     LIVE, DRAIN, SNAP;
@@ -100,7 +108,8 @@ internal class RevealPacer(start: Int, private val held: Boolean = false, privat
         // The first character after a pause shows in this frame: no added latency.
         if (resumed) credit = max(credit, 1.0)
         else if (now - lastUpdate < MIN_UPDATE_NANOS) {
-            // Updates at most ~60 times a second: each one re-lays the text out.
+            // At most once a frame (a 120 Hz screen gets every frame; it was ~60 a second, every other frame, main chat audit
+            // 2026-10-18): each update re-lays out only the live block.
             credit += speed(backlog, mode, now) * dt
             behindAtLastFrame = true
             return shown
@@ -168,7 +177,7 @@ internal class RevealPacer(start: Int, private val held: Boolean = false, privat
     companion object {
         const val FRAME_SECONDS = 1.0 / 60
         const val MAX_STEP_SECONDS = 0.05
-        const val MIN_UPDATE_NANOS = 14_000_000L
+        const val MIN_UPDATE_NANOS = 7_000_000L
         const val UNWATCHED_NANOS = 400_000_000L
         const val MIN_RATE = 40.0
         const val FIRST_SPREAD = 0.1
@@ -391,7 +400,7 @@ internal fun SmoothMarkdown(text: String, status: GenerationState, citations: Li
     if (onSettled != null) SideEffect { onSettled(!live) }
     // Only while live (4.2.0-rc.19): applied always (rc.17) the finished reply's bubble kept changing its height every frame on
     // Pixel 10 — a line in, a line out, the thread moving with it (screen recording, 1 198 frames in 10 s of a still chat).
-    Markdown(revealed, (if (live) Modifier.growingHeight(true) else Modifier).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
+    Markdown(revealed, (if (live && LocalGrowSmoothly.current) Modifier.growingHeight(true) else Modifier).testTag("assistant-text-smooth"), citations, streaming = live, onCitation = onCitation, selectionId = selectionId, smooth = true)
 }
 
 /**

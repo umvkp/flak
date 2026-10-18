@@ -21,7 +21,10 @@ enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes v
      * and the list takes the keyboard's target height once, instead of being measured again in every frame of its motion;
      * the field keeps its text in a TextFieldState.
      */
-    SMOOTH_KEYBOARD("exp.composer.smoothKeyboard", R.string.exp_smooth_keyboard_title, R.string.exp_smooth_keyboard_description);
+    SMOOTH_KEYBOARD("exp.composer.smoothKeyboard", R.string.exp_smooth_keyboard_title, R.string.exp_smooth_keyboard_description),
+
+    /** The reply's prose drawn by Compose and parsed in the frame it shows (ComposeProse), as ChatGPT draws it. */
+    COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description);
 
     fun enabled(values: Map<String, String>) = values[key] == "true"
 }
