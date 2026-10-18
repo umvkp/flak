@@ -678,7 +678,10 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom after a shower","clothing":"no top","composition":"close-up of her breasts, the second size requested by the user, head outside the frame","face_in_frame":false,"taken_by":"UNSEEN"}"""
         assertEquals("Completed", send(c, "Зайчик). В тебе 2 розмір де вони? Покажи").status)
         val chest = imageBodies().last().getString("prompt")
-        assertTrue(chest, chest.contains("close-up of her breasts, the second size requested by the user"))
+        // The user, 2026-10-18 («дозволяю зміни»): a part asked for without «ближче/крупно» is a photo of her with it in view,
+        // never a crop to it — the brief's close-up goes, what she wears (and does not) stays.
+        assertFalse(chest, chest.contains("close-up of her breasts"))
+        assertTrue("the requested anatomy is never covered or forbidden", chest.contains("no top"))
         assertFalse(chest, chest.contains("Expression:"))
         // 16.10 07:05 (rc.25): the brief left clothing empty for «груди без одягу» and FlaK filled «a materially different outfit
         // appropriate to the requested scene and mood» next to «her chest bare». Nothing is invented.
@@ -745,4 +748,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "e3e27e082b9fb9cb9d76aa7239a9682029d60539c1fe3a3fa049d57e888f3598"
+private const val FROZEN_PHOTO_FINGERPRINT = "aef2c0fbb5d5d0350d90825bdfa240449be49de8af49b412bb0357786f373baa"

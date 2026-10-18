@@ -630,7 +630,17 @@ constructor(
             append("scene_continuation is true when the latest user turn asks for her photo without naming another place or moment — another frame, view, pose, part of her or the same moment again («інше фото», «скинь фото попи», «ближче»); it is false only when the turn names another place or moment («на дивані», «на кухні», «зараз на роботі») — a new scene.\n")
             append("Latest user turn: ").append(user.text)
         }
-        val decision = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) } ?: run {
+        // A decision that does not answer in time is asked once more, on a new request: 2026-10-18 12:01:50, Yulia, «Пізду покажи» —
+        // the call hung (semantic_action 10 106 ms; 171 decisions that day took 1.4 s at the median, 5.4 s at most), the turn
+        // fell back to words and the model answered «не покажу». An answer that is no JSON is not asked again.
+        var timedOut = false
+        suspend fun ask() = withTimeoutOrNull(semanticDecisionTimeoutMs) { json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.DECISION, character = true)) ?: NO_DECISION }
+            ?: run { timedOut = true; null }
+        val first = ask()
+        val decision = (if (first == null && timedOut) {
+            dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_RETRY", "no answer in ${semanticDecisionTimeoutMs} ms")
+            ask()
+        } else first)?.takeUnless { it === NO_DECISION } ?: run {
             dev.flak.ai.domain.background.JobLog.warn("CHARACTER_DECISION_UNAVAILABLE", "local route: ${base.reason}")
             // A delayed/failed decision must never turn ordinary Character prose into a failed turn. Without it the word rules
             // act alone only for a request that names the picture (degraded mode, MediaAuthorization.explicitPhotoRequest);
@@ -1774,6 +1784,9 @@ constructor(
                 // first attempts said «outfit: naked, nothing on» for «фото під душем», «вигляд ззаду», «де попа» and were refused;
                 // since 14.10 the state words were refused 11 of 20 times, the camera's words 8 of 36 (docs/PHOTO_FREEZE.md).
                 append("Undress is said as what the camera sees in that moment, never as a state or a display: «her bare back and the curve of her bottom visible from behind», «the towel slipped low on her hips», «undressed after the shower» — not «no clothing», «nothing on», «naked», «nude», «exposed», «presenting», «showing … for him». ")
+                // The user, 2026-10-18 («дозволяю зміни», after the photo audit of the backup that day): Alina's prompts said «lying
+                // still after making love», «undressed after making love», «spent» — what happened before the frame, which no camera sees.
+                append("Every value is what the camera sees in this frame: never what happened before it or what it means — not «after making love», «after sex», «spent», «satisfied»; her face says how she feels (a soft smile, flushed cheeks, half-closed eyes). ")
                 append("Composition: one coherent photographic scene — the shot size the latest message asks for (close-up, waist-up, three-quarter, full length), where the camera is (its distance — an arm's length, a step back, across the room — and its height — eye, chest, hip or floor level), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
                 // The user, 2026-10-18, with three of the 14.10 photos they want («коли я прошу фото попи в душі я хочу щоб виходили
                 // такі фото бо зараз більше не виходять»): her whole figure or three-quarters in the steamy bathroom, standing, weight on
@@ -1917,6 +1930,9 @@ private const val LATEST_LINE_CHARS = 1200
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
+/** The decision answered, but not with JSON: not asked again. */
+private val NO_DECISION = JSONObject()
+
 /** Decision actions that spend on an image or a video; each needs the user's own words (MediaAuthorization). */
 private val MEDIA_ACTIONS = setOf("GENERATE_NEW", "EDIT_EXISTING", "GENERATE_GENERIC", "EDIT_GENERIC", "GENERATE_VIDEO", "RETRY_FAILED", "CONTINUE_FAILED")
 
@@ -1973,11 +1989,37 @@ object PoseWords {
         Regex("(?i),?\\s*(with\\s+)?(her\\s+)?hips\\s+(slightly\\s+|a\\s+little\\s+|gently\\s+)?(raised|lifted|pushed\\s+back|pushed\\s+out|arched|up)(\\s+(slightly|a\\s+little))?"),
         Regex("(?i)(,|\\s+and)?\\s*(her\\s+)?(slightly\\s+)?(raised|lifted)\\s+hips"),
         Regex("(?i),?\\s*(her\\s+)?(bottom|buttocks|butt)\\s+(slightly\\s+)?(raised|lifted|pushed\\s+out|pushed\\s+back)"),
+        // 2026-10-18 10:25–10:51, Yulia: «lifting her hips slightly», «back arched so her bare bottom is turned up toward the camera»,
+        // «her back and turned-up hips in view» — the same unasked pose in other words (the user's permission (в)).
+        Regex("(?i)(,|\\s+and)?\\s*(lifting|raising)\\s+her\\s+hips(\\s+(slightly|a\\s+little))?"),
+        Regex("(?i),?\\s*(her\\s+)?back\\s+(gently\\s+|slightly\\s+)?arched(\\s+so\\s+her\\s+(bare\\s+)?(bottom|butt|hips)\\s+(is|are)\\s+turned\\s+up(\\s+toward\\s+the\\s+(camera|lens))?)?"),
+        Regex("(?i)turned-up\\s+(?=hips|bottom)"),
+        Regex("(?i)\\s+(is\\s+)?turned\\s+up\\s+toward\\s+the\\s+(camera|lens)"),
     )
-    private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+)?frame")
-    private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting")
+    // «filling the middle of the frame» (12:08, refused) is the same framing as «filling the frame».
+    private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+|middle\\s+of\\s+the\\s+|centre\\s+of\\s+the\\s+|center\\s+of\\s+the\\s+|lower\\s+part\\s+of\\s+the\\s+|foreground\\s+of\\s+the\\s+)?frame")
+    private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting", "emotional")
+
+    /** A close shot the user asked for («ближче», «крупно», "close-up"): then the brief's crop stays. */
+    private val CLOSE = Regex("(?iu)(ближч|крупн|зблизьк|впритул|детал|макро|обличч|портрет|close|zoom|face|portrait)")
+
+    /** A composition cropped to a part of her. */
+    private val CROP = Regex("(?i)(waist-to-thigh|waist to thigh|hips? to (the )?(knees?|thighs?)|shoulders to (the )?(thighs?|knees?)|close range|close-up|close up|extreme close|tight(ly)? fram|from the shoulders down|lower half of the frame is)")
+
+    /** What happened before the frame, which no camera sees (the user's permission, 2026-10-18 «дозволяю зміни»). */
+    private val BEFORE = Regex("(?i)(,\\s*)?(\\s+just)?\\s+after\\s+(making love|having sex|sex|they made love|lovemaking|love-making)")
+    private val SPENT = Regex("(?i)\\b(spent|satisfied)(\\s+and\\s+|,\\s*)?")
 
     fun unasked(o: org.json.JSONObject, request: String): org.json.JSONObject {
+        // A part of her asked for is a photo of her with it in view, never a crop to it (the user, 2026-10-18 «дозволяю зміни»):
+        // «Покажи фото голої попки» came as «waist-to-thigh framing from behind … at close range» and was refused. Without the
+        // brief's composition the prompt has none — as the 14.10 photos the user wants had none: the generator framed her whole.
+        if (!CLOSE.containsMatchIn(request) && CROP.containsMatchIn(o.optString("composition"))) o.remove("composition")
+        FIELDS.forEach { key ->
+            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            val t = SPENT.replace(BEFORE.replace(v, ""), "").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")
+            if (t != v) o.put(key, t)
+        }
         if (ASKED.containsMatchIn(request)) return o
         FIELDS.forEach { key ->
             val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
