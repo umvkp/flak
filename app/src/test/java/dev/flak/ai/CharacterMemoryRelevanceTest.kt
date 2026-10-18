@@ -122,16 +122,26 @@ class CharacterMemoryRelevanceTest {
         val c = ksyusha()
         val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
         runBlocking {
+            // His own words, as the extraction keeps them (sourceMessageId).
+            val wife = Message(conversationId = chat.id, role = "user", text = "Моя майбутня дружина").also { dao.save(it) }
+            val coffee = Message(conversationId = chat.id, role = "user", text = "Я п'ю каву без цукру").also { dao.save(it) }
             memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "RELATIONSHIP", certainty = "CONFIRMED", content = "Макс називає Ксюху своєю майбутньою дружиною ZXQ-WIFE.",
-                importance = 4, subject = "BOTH", sourceConversationId = chat.id))
+                importance = 4, subject = "BOTH", sourceConversationId = chat.id, sourceMessageId = wife.id))
             memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "PREFERENCE", certainty = "CONFIRMED", content = "Макс п'є каву без цукру ZXQ-COFFEE.",
-                importance = 3, subject = "USER", sourceConversationId = chat.id))
+                importance = 3, subject = "USER", sourceConversationId = chat.id, sourceMessageId = coffee.id))
+            // A day's plan filed as LONG_TERM, and a reading of her line: not his word for good.
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "LONG_TERM", certainty = "CONFIRMED", content = "Макс сьогодні хоче поголитися ZXQ-TODAY.",
+                importance = 3, subject = "USER", sourceConversationId = chat.id, sourceMessageId = coffee.id))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "RELATIONSHIP", certainty = "INFERENCE", content = "Ксюха давно належить Максу ZXQ-READING.",
+                importance = 4, subject = "OWNER", sourceConversationId = chat.id))
         }
         remember(c, chat, "Макс зайшов до Ксюхи і увійшов їй у попу ZXQ-SCENE.", "FICTIONAL")
         val fresh = send(Conversation.character(c).also { runBlocking { dao.save(it) } }, "Ксюш, зай")
         assertTrue("a relationship fact is known in a new chat", fresh.contains("ZXQ-WIFE"))
         assertTrue("a preference of his is known", fresh.contains("ZXQ-COFFEE"))
         assertFalse("a scene's moment stays its chat's", fresh.contains("ZXQ-SCENE"))
+        assertFalse("a day's plan is found by words only", fresh.contains("ZXQ-TODAY"))
+        assertFalse("a reading of her line is no fact of his", fresh.contains("ZXQ-READING"))
     }
 
     @Test fun oneRuleForWhetherTwoWordsAreOneTopic() {

@@ -590,6 +590,9 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
 
         /** At most this many of a character's lasting facts travel with every turn, the most important and newest first. */
         const val STANDING_MEMORIES = 24
+
+        /** The kinds a character knows for good once the user said them (MEM-13). */
+        private val STANDING_KINDS = setOf("PREFERENCE", "PERSONAL_FACT", "RELATIONSHIP")
         private val memoryDate = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(java.time.ZoneId.systemDefault())
     }
 
@@ -649,7 +652,13 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         // «майбутня дружина» and the four other facts she had reached 17 of 122 turns of 2026-10-18 and none of a new chat («вона
         // забуває банальні речі», the user). MEM-09 kept a scene's moments out of turns that only address her; those are not
         // stored any more, and the ones stored before stay found by words in their own chat (`otherScene`).
-        val standing = if (type == "CHARACTER") active.filter { it.type !in dev.flak.ai.domain.character.SCENE_TYPES && it.certainty != "FICTIONAL" }
+        // Only what the user established: a preference, a fact about him or what they are to each other, confirmed and taken from his
+        // own message, or entered by him. LONG_TERM stays found by words: the extractor files a day's plan there («сьогодні хоче…»,
+        // «Я зараз приїду»), which would hang on for days; a reading of her lines (INFERENCE) and a scene are not his word either.
+        val standing = if (type == "CHARACTER") active.filter {
+            it.certainty == "USER_DEFINED" || it.type == "USER_DEFINED" ||
+                it.type in STANDING_KINDS && it.certainty == "CONFIRMED" && it.sourceMessageId in userSources
+        }
             .sortedWith(compareByDescending<dev.flak.ai.data.MemoryRecord> { it.importance }.thenByDescending { it.updated }).take(STANDING_MEMORIES) else emptyList()
         val ranked = MemoryRanker.rank((related + pinned + standing).distinctBy { it.id }, request.retrieval, request.now,
             limit = if (type == "CHARACTER") STANDING_MEMORIES + 8 else 8, names = names)
