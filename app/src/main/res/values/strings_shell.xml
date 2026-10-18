@@ -467,6 +467,8 @@
     <string name="exp_section">Extra features (experimental)</string>
     <string name="exp_section_subtitle">Initiative messages and other experiments</string>
     <string name="exp_proactive_title">Initiative messages</string>
+    <string name="exp_smooth_keyboard_title">Smooth keyboard</string>
+    <string name="exp_smooth_keyboard_description">The composer follows the keyboard as one layer and the chat moves once, as in ChatGPT. Test version.</string>
     <string name="exp_proactive_description">Chosen characters may write first after a silence, as themselves, with a notification: at most twice a day each, and the character decides whether it has something to say. Android may delay them to save battery; each look that reaches a character is one paid text request.</string>
     <string name="exp_proactive_characters">Characters: %1$s</string>
     <string name="exp_proactive_characters_none">none chosen</string>

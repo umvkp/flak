@@ -358,7 +358,13 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
     var picking by remember { mutableStateOf(false) }
     var enableAfterPick by remember { mutableStateOf(false) }
     LaunchedEffect(settings, last) { vm.refreshProactiveStatus() }
+    val values by vm.settings.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val smooth = dev.flak.ai.domain.proactive.ExperimentalFeature.SMOOTH_KEYBOARD
+        SettingsGroup {
+            SettingsSwitch(stringResource(smooth.titleRes), stringResource(smooth.descriptionRes), smooth.enabled(values),
+                modifier = Modifier.testTag("exp-smooth-keyboard")) { on -> vm.set(smooth.key, on.toString()) }
+        }
         SettingsGroup {
             SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
                 if (!on) vm.setProactive(false)

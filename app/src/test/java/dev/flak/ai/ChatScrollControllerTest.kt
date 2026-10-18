@@ -45,6 +45,8 @@ class ChatScrollControllerTest {
     private lateinit var scope: kotlinx.coroutines.CoroutineScope
     private val items = mutableStateListOf<ChatItem>()
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
+    /** The smooth keyboard's target height (px); null: the keyboard is not taken into the padding (the old path). */
+    private var keyboardTarget by mutableStateOf<Int?>(null)
 
     private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false, liftDp: Int = 0, readFromStart: (Any) -> Boolean = { true }) {
         repeat(initial) { items += if (it % 2 == 0) user(old) else assistant() }
@@ -57,7 +59,7 @@ class ChatScrollControllerTest {
             LaunchedEffect(scroll) { scroll.followEnd() }
             LaunchedEffect(scroll) { scroll.keepAnchor() }
             scroll.onNewestComposed(items)?.let { apply -> SideEffect(apply) }
-            val space = with(androidx.compose.ui.platform.LocalDensity.current) { scroll.spacePx().toDp() }
+            val space = with(androidx.compose.ui.platform.LocalDensity.current) { (scroll.spacePx() + (keyboardTarget?.let { scroll.keyboardPx(it) } ?: 0)).toDp() }
             LazyColumn(state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 40.dp, bottom = 20.dp + space),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, androidx.compose.ui.Alignment.Bottom),
                 modifier = Modifier.fillMaxSize().testTag("list")) {
@@ -415,6 +417,47 @@ class ChatScrollControllerTest {
         compose.waitForIdle()
         assertEquals(listTop + 40 * density, top(reply.key), 2f)
         assertFalse(scroll.follow)
+    }
+
+    /**
+     * The smooth keyboard (after ChatGPT): the padding takes the keyboard's target once and, at the end, the same pass scrolls
+     * by it — the end stands above the keyboard in the first frame, with no glide and no measure per frame of its motion.
+     */
+    @Test fun withTheSmoothKeyboardTheEndStaysAboveItInTheFirstFrame() {
+        keyboardTarget = 0
+        show(anchorTurns = false)
+        val last = items.last().key
+        assertEquals(listBottom - 20 * density, bottom(last), 2f)
+        compose.mainClock.autoAdvance = false
+        val endBefore = scroll.list.layoutInfo.let { it.viewportEndOffset - it.afterContentPadding }
+        keyboardTarget = 800
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals("the padding took the keyboard", endBefore - 800, scroll.list.layoutInfo.let { it.viewportEndOffset - it.afterContentPadding })
+        assertEquals("the end, above the keyboard at once", (scroll.list.layoutInfo.viewportEndOffset - scroll.list.layoutInfo.afterContentPadding).toFloat(),
+            scroll.list.layoutInfo.visibleItemsInfo.last { it.key == last }.let { (it.offset + it.size).toFloat() }, 2f)
+        assertTrue("drawn shifted while the keyboard moves follow=${scroll.follow} anchor=${scroll.anchor} inProgress=${scroll.list.isScrollInProgress}", scroll.keyboardRides)
+        repeat(20) { compose.mainClock.advanceTimeByFrame() }
+        assertTrue(scroll.follow && scroll.atEnd)
+        compose.mainClock.autoAdvance = true
+        keyboardTarget = 0
+        compose.waitForIdle()
+        assertEquals("closing, the end comes back down with it", listBottom - 20 * density, bottom(last), 2f)
+        assertTrue(scroll.follow && scroll.atEnd)
+    }
+
+    /** Reading above the end, the keyboard never moves the text being read (the top stays, as with the old path). */
+    @Test fun withTheSmoothKeyboardAReadingPositionStays() {
+        keyboardTarget = 0
+        show(anchorTurns = false)
+        readOlder()
+        assertFalse(scroll.follow)
+        val key = firstVisibleKey()
+        val before = top(key)
+        keyboardTarget = 800
+        compose.waitForIdle()
+        assertEquals(before, top(key), 2f)
+        assertFalse(scroll.keyboardRides)
     }
 
     /** «До останнього» during an anchored turn goes to the reply's end and follows it. */

@@ -619,6 +619,10 @@ constructor(
     /** The global values a chat follows while its own setting is "Глобально". */
     data class GlobalDefaults(val adaptation: String? = null, val fidelity: String? = null, val web: Boolean = false, val reasoning: String? = null, val temperature: Double? = null, val imageRoutingMode: String? = null, val legacyImageModel: String? = null, val imagePreset: String? = null)
 
+    /** ExperimentalFeature.SMOOTH_KEYBOARD: the composer rides the keyboard, the list moves once (Settings → «Додаткові можливості»). */
+    val smoothKeyboard: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.SMOOTH_KEYBOARD.enabled(it) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values
             .map { s ->
