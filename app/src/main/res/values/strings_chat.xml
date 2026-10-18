@@ -146,6 +146,11 @@
     <string name="chat_working_with_tools">Working with tools…</string>
     <string name="chat_truncated_by_tokens">Answer cut off by the token limit</string>
     <string name="chat_generation_stopped">Generation stopped</string>
+    <string name="chat_still_working">Still working on it…</string>
+    <string name="chat_reasoning_stopped">Stopped thinking</string>
+    <string name="chat_thought_for">thought for %1$s</string>
+    <string name="chat_duration_seconds">%1$d s</string>
+    <string name="chat_duration_minutes">%1$d min %2$d s</string>
     <string name="chat_continue">Continue</string>
     <string name="chat_copy_image">Copy image</string>
     <string name="chat_regenerate">Regenerate</string>

@@ -113,7 +113,9 @@ class ReasoningModelResponseTest {
     @Test
     fun streamingPlainAnswer() {
         TestServer.handler = { TestServer.sse(Fixtures.chunk("Привіт! "), Fixtures.chunk("Чим допомогти?"), stop(), "[DONE]") }
-        assertAnswer("Привіт! Чим допомогти?", send("Привіт"))
+        val answer = send("Привіт")
+        assertAnswer("Привіт! Чим допомогти?", answer)
+        assertFalse("no reasoning, no «міркування N с»", JSONObject(answer.meta).has("thoughtMs"))
     }
 
     @Test
@@ -130,6 +132,8 @@ class ReasoningModelResponseTest {
         val answer = send("Скільки буде 2+2?")
         assertAnswer("Відповідь: 4.", answer)
         assertTrue(JSONObject(answer.meta).optBoolean("reasoning"))
+        // From the first reasoning to the first text: the label on the model's line.
+        assertTrue(answer.meta, JSONObject(answer.meta).optLong("thoughtMs", -1) >= 0)
     }
 
     @Test

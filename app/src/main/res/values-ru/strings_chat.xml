@@ -147,6 +147,11 @@
     <string name="chat_working_with_tools">Работаю с инструментами…</string>
     <string name="chat_truncated_by_tokens">Ответ обрезан лимитом токенов</string>
     <string name="chat_generation_stopped">Генерация остановлена</string>
+    <string name="chat_still_working">Ещё работаю…</string>
+    <string name="chat_reasoning_stopped">Размышление остановлено</string>
+    <string name="chat_thought_for">размышления %1$s</string>
+    <string name="chat_duration_seconds">%1$d с</string>
+    <string name="chat_duration_minutes">%1$d мин %2$d с</string>
     <string name="chat_continue">Продолжить</string>
     <string name="chat_copy_image">Копировать изображение</string>
     <string name="chat_regenerate">Сгенерировать ещё раз</string>

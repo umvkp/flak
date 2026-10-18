@@ -234,6 +234,8 @@ class MessageMeta(raw: String) {
     /** T0…T7 breakdown of the time to first token (from the tap on Send), with its slowest stage. */
     val ttftBreakdown: JSONObject? = o.optJSONObject("ttft")
     val reasoning = o.optBoolean("reasoning")
+    /** From the model's first reasoning to the first text of its reply (ChatEngine); 0 when it did not reason. */
+    val thoughtMs = o.optLong("thoughtMs")
     val mode = o.optString("mode")
     val imagePhase = o.optString("imagePhase")
     val imagePhaseStartedAt = o.optLong("imagePhaseStartedAt")
@@ -268,6 +270,30 @@ class MessageMeta(raw: String) {
     val visual: JSONObject? = o.optJSONObject("visual")
     val truncated
         get() = finishReason in setOf("length", "max_tokens", "MAX_TOKENS")
+}
+
+/** A wait longer than this reads «Ще працюю…» instead of «Міркую…»: the turn is alive, only long (ChatGPT's «Still working on it…»). */
+internal const val STILL_WORKING_AFTER_MS = 25_000L
+
+/** True once [since] is [STILL_WORKING_AFTER_MS] old; one recomposition when it turns, no ticking. */
+@Composable
+private fun waitedLong(since: Long): Boolean {
+    var long by remember(since) { mutableStateOf(System.currentTimeMillis() - since >= STILL_WORKING_AFTER_MS) }
+    LaunchedEffect(since) {
+        if (!long) {
+            delay((since + STILL_WORKING_AFTER_MS - System.currentTimeMillis()).coerceAtLeast(0))
+            long = true
+        }
+    }
+    return long
+}
+
+/** «12 с», «1 хв 5 с». */
+@Composable
+internal fun thoughtDuration(ms: Long): String {
+    val total = (ms + 500) / 1000
+    return if (total < 60) stringResource(R.string.chat_duration_seconds, total.toInt())
+    else stringResource(R.string.chat_duration_minutes, (total / 60).toInt(), (total % 60).toInt())
 }
 
 @Composable
@@ -522,7 +548,9 @@ fun AssistantMessage(
         // Keep the actions below the result free of a second copy of the name.
         if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode in setOf("image", "video") || active || message.audio.isNotBlank())) {
             Text(
-                (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/'),
+                (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/') +
+                    // How long the model reasoned before it answered: on the name's line, so the reply does not move when it comes.
+                    (if (!active && meta.thoughtMs >= 1000) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -562,7 +590,8 @@ fun AssistantMessage(
                             val statusLabel = when (status) {
                                 GenerationState.Connecting -> message.diagnostics.ifBlank { stringResource(R.string.chat_phase_connecting) }
                                 GenerationState.Preparing -> stringResource(R.string.chat_phase_preparing)
-                                GenerationState.Thinking -> stringResource(R.string.chat_thinking)
+                                GenerationState.Thinking ->
+                                    if (waitedLong(message.created)) stringResource(R.string.chat_still_working) else stringResource(R.string.chat_thinking)
                                 GenerationState.ToolCall -> stringResource(R.string.chat_working_with_tools)
                                 else -> stringResource(R.string.chat_thinking)
                             }
@@ -730,7 +759,13 @@ fun AssistantMessage(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (meta.truncated) stringResource(R.string.chat_truncated_by_tokens) else message.diagnostics.ifBlank { stringResource(R.string.chat_generation_stopped) },
+                    when {
+                        meta.truncated -> stringResource(R.string.chat_truncated_by_tokens)
+                        message.diagnostics.isNotBlank() -> message.diagnostics
+                        // Stopped before a word of the reply came, while the model reasoned.
+                        meta.reasoning && shown.isBlank() -> stringResource(R.string.chat_reasoning_stopped)
+                        else -> stringResource(R.string.chat_generation_stopped)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false),
