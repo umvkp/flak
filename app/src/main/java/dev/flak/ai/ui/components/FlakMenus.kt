@@ -36,9 +36,9 @@ object FlakMenuTokens {
     val popupShape = RoundedCornerShape(16.dp)
     val rowShape = RoundedCornerShape(14.dp)
     /** A compact row (the user, 2026-10-18: «зроби це меню більш компактним»); Material's own row is never lower than 48 dp. */
-    val itemMinHeight = 40.dp
+    val itemMinHeight = 34.dp
     val sheetRowMinHeight = 56.dp
-    val horizontal = 14.dp
+    val horizontal = 12.dp
     val iconSize = 18.dp
     val iconBox = 36.dp
     val popupMinWidth = 180.dp
@@ -87,13 +87,13 @@ fun FlakMenuItem(
             .heightIn(min = FlakMenuTokens.itemMinHeight)
             .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = FlakMenuTokens.horizontal, vertical = 6.dp)
+            .padding(horizontal = FlakMenuTokens.horizontal, vertical = 4.dp)
             .alpha(if (enabled) 1f else 0.38f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let {
             Icon(it, null, Modifier.size(FlakMenuTokens.iconSize), tint = if (destructive) color else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
         }
         Column(Modifier.weight(1f, fill = false)) {
             Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -110,7 +110,7 @@ fun FlakMenuItem(
 
 /** Separates groups; always before destructive rows. */
 @Composable
-fun FlakMenuDivider() = HorizontalDivider(Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+fun FlakMenuDivider() = HorizontalDivider(Modifier.padding(vertical = 0.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
 /** Small group label inside a sheet or menu. */
 @Composable
