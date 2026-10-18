@@ -1609,7 +1609,12 @@ constructor(
     fun continueAnswer() = launch { sendMutex.withLock {
         val (provider, model) = textModel()
         val c = ensureConversation()
-        dao.save(Message(conversationId = c.id, role = "user", text = str(R.string.chat_vm_continue_prompt)))
+        // The reply being continued: a stopped or broken one stays out of later requests (ContextAssembler) unless this
+        // turn names it, or the model was asked to go on with a text it never saw.
+        val unfinished = dao.history(c.id).lastOrNull { it.role == "assistant" }
+            ?.takeIf { it.status in setOf(GenerationState.Cancelled.name, GenerationState.Failed.name) && it.text.isNotBlank() }
+        dao.save(Message(conversationId = c.id, role = "user", text = str(R.string.chat_vm_continue_prompt),
+            meta = unfinished?.let { JSONObject().put(dev.flak.ai.domain.context.CONTINUES_META, it.id).toString() } ?: "{}"))
         engine.generate(c, provider, model, chatSettings())
     } }
 

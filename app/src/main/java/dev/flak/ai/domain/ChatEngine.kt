@@ -1411,6 +1411,8 @@ constructor(
         var trailing: Job? = null
         private val latest = java.util.concurrent.atomic.AtomicReference(answer)
         var firstToken = 0L
+        /** When the model's first reasoning arrived; «Думав N с» is from it to the first text of the reply (`thoughtMs`). */
+        var reasoningFrom = 0L
         var activeProvider = provider
         var activeModel = model
         var agentRun: AgentRun? = null
@@ -2028,6 +2030,7 @@ constructor(
                             track(jobId) { it.copy(state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_reply)) }
                         }
                         if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
+                        if (reasoningFrom > 0L && !meta.has("thoughtMs")) meta.put("thoughtMs", System.currentTimeMillis() - reasoningFrom)
                         text.append(event.value)
                         // A Character's prose is provisional until the step ends (TextTurn.provisionalProse).
                         if (!provisionalProse) {
@@ -2042,6 +2045,7 @@ constructor(
                     is StreamEvent.Reasoning -> {
                         trace.mark(RequestTrace.FIRST_REASONING)
                         if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
+                        if (reasoningFrom == 0L) reasoningFrom = System.currentTimeMillis()
                         meta.put("reasoning", true)
                         if (answer.status != GenerationState.Thinking.name && text.isEmpty()) {
                             answer = answer.copy(status = GenerationState.Thinking.name, diagnostics = "")
