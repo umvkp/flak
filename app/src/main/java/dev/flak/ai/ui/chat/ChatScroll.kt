@@ -79,6 +79,34 @@ class ChatScrollController(
     /** The blank space for the list's bottom padding; called while composing the list. */
     fun spacePx(): Int { laidSpace = turnSpace; return laidSpace }
 
+    /** The keyboard height (px) the list's bottom padding was last composed with; -1 before the first. */
+    private var laidKeyboard = -1
+
+    /**
+     * Whether the list followed the keyboard's last move with its end: it is drawn shifted by what the keyboard has still to
+     * travel (`target - current`), so the end rides the keyboard without the list being measured in each frame.
+     */
+    var keyboardRides by mutableStateOf(false)
+        private set
+
+    /**
+     * The smooth keyboard (ExperimentalFeature.SMOOTH_KEYBOARD, after ChatGPT): the list's bottom padding takes the keyboard's
+     * target height once, when its motion starts, never frame by frame. Called while composing the list with that height. At the
+     * end, following it and with no anchored turn, the same pass scrolls by the change, so the end stays where it is and the
+     * drawn shift carries it with the keyboard; otherwise the top stays (UI-14: the keyboard never moves the anchored message).
+     */
+    fun keyboardPx(target: Int): Int {
+        if (laidKeyboard < 0 || target == laidKeyboard) { laidKeyboard = target; return target }
+        val delta = target - laidKeyboard
+        laidKeyboard = target
+        keyboardRides = follow && anchor == null && !list.isScrollInProgress
+        if (keyboardRides) {
+            diag("keyboard ${if (delta > 0) "up" else "down"} delta=$delta: the end rides it")
+            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + delta)
+        } else diag("keyboard delta=$delta: the top stays (follow=$follow anchor=$anchor)")
+        return target
+    }
+
     private var observedNewest: Any? = NOT_OBSERVED
     private var lastIndex = -1
     private var anchorIndex = -1

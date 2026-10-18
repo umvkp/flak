@@ -2,6 +2,7 @@
 
 package dev.flak.ai.ui.chat
 
+import androidx.compose.ui.draw.clipToBounds
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -157,6 +158,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     if (settingsOpen) ChatSettingsSheet(vm, state, callbacks.pickModel) { settingsOpen = false }
     val modelNames by vm.modelNames.collectAsStateWithLifecycle()
+    val smoothKeyboard by vm.smoothKeyboard.collectAsStateWithLifecycle()
     val readingMessageId by vm.readingMessageId.collectAsStateWithLifecycle()
     val voiceJobs by vm.voiceJobs.collectAsStateWithLifecycle()
     val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
@@ -202,6 +204,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onComposerHeight = onComposerHeight,
             savedViewport = vm.viewport(state.conversation?.id),
             onViewportChange = { id, viewport -> vm.saveViewport(id, viewport) },
+            smoothKeyboard = smoothKeyboard,
         )
     }
 }
@@ -225,6 +228,8 @@ fun ChatScreen(
     onComposerHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
     savedViewport: ChatViewport? = null,
     onViewportChange: (String?, ChatViewport) -> Unit = { _, _ -> },
+    /** ExperimentalFeature.SMOOTH_KEYBOARD. */
+    smoothKeyboard: Boolean = false,
 ) {
     val items = remember(state.messages) { chatItems(state.messages) }
     // The composer and the top bar never read the messages: they get the same instance while nothing
@@ -280,6 +285,7 @@ fun ChatScreen(
     }
     val composerDp = with(density) { composerHeight.toDp() }
     val imeBottom = rememberImeBottom()
+    val keyboard = if (smoothKeyboard) rememberSmoothKeyboard() else null
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
         containerColor = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface,
@@ -298,7 +304,7 @@ fun ChatScreen(
                 // The composer used its own navigationBarsPadding, which imePadding consumed the
                 // moment the keyboard passed the bar: the composer lost the bar's height in one
                 // frame, the list's bottom padding followed and the messages jumped.
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
+                .windowInsetsPadding((if (smoothKeyboard) WindowInsets.navigationBars else WindowInsets.ime.union(WindowInsets.navigationBars)).only(WindowInsetsSides.Bottom)),
         ) {
             // Scaffold's safeDrawing inset already clears the status bar. Adding
             // statusBarsPadding here applied that inset twice on Pixel 10.
@@ -308,14 +314,15 @@ fun ChatScreen(
                 Modifier
                     .fillMaxWidth(),
             )
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            // The smooth keyboard draws the list and the composer shifted: kept inside this area, never over the top bar.
+            Box(Modifier.fillMaxWidth().weight(1f).then(if (smoothKeyboard) Modifier.clipToBounds() else Modifier)) {
                 // «До останнього» (floating, below) shows only once the user has left the end (follow off):
                 // while following, the list is pinned to the end and a button there would only flicker
                 // in and out with a streaming reply.
                 // Keyed on the list: a new chat (or the first load) gets a new LazyListState.
                 val showJump = items.isNotEmpty() && scroll.showJump
                 AnimatedContent(items.isEmpty(), transitionSpec = { fadeIn(motion.quick(220)).togetherWith(fadeOut(motion.quick(150))) }, label = "landing") { empty ->
-                    if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp)) { Landing(state, callbacks, onSuggestion) }
+                    if (empty) Box(Modifier.fillMaxSize().padding(bottom = composerDp + with(density) { (keyboard?.target ?: 0).toDp() })) { Landing(state, callbacks, onSuggestion) }
                     else
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalChatSelectionState provides selectionState,
@@ -342,6 +349,7 @@ fun ChatScreen(
                             onFocused = onFocused,
                         scroll = scroll,
                         onLoadEarlier = onLoadEarlier,
+                        keyboard = keyboard,
                     )
                     }
             }
@@ -349,6 +357,8 @@ fun ChatScreen(
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    // The smooth keyboard: the composer rides it as a layer, frame by frame, without a measure.
+                    .then(if (keyboard != null) Modifier.graphicsLayer { translationY = -keyboard.now().toFloat() } else Modifier)
                     .testTag("composer-backdrop")
                     // The whole backdrop: notices stay above it.
                     .onSizeChanged { onComposerHeight(with(density) { it.height.toDp() }) }
@@ -362,7 +372,7 @@ fun ChatScreen(
                 val fadePx = with(density) { ChatSurfaceTokens.composerFade.roundToPx() }
                 Box(Modifier.fillMaxWidth().onSizeChanged { if (composerHeight != it.height + fadePx) composerHeight = it.height + fadePx }) {
                     // Composer aligns with the readable chat column on wide windows.
-                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp))
+                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp), stateField = smoothKeyboard)
                 }
               }
             }
@@ -375,7 +385,9 @@ fun ChatScreen(
                 showJump,
                 enter = scaleIn(LocalMotion.current.spring()) + fadeIn(LocalMotion.current.quick()),
                 exit = scaleOut(LocalMotion.current.quick()) + fadeOut(LocalMotion.current.quick()),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = composerDp + ChatSurfaceTokens.jumpButtonGap),
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .then(if (keyboard != null) Modifier.graphicsLayer { translationY = -keyboard.now().toFloat() } else Modifier)
+                    .padding(end = 16.dp, bottom = composerDp + ChatSurfaceTokens.jumpButtonGap),
             ) {
                 SmallFloatingActionButton(
                     { scope.launch { scroll.jumpToLatest() } },
@@ -603,6 +615,8 @@ private fun MessageList(
     onFocused: (String) -> Unit = {},
     scroll: ChatScrollController,
     onLoadEarlier: () -> Unit = {},
+    /** The smooth keyboard: its target height (px) for the bottom padding, and its height now for the drawn shift; null when off. */
+    keyboard: SmoothKeyboard? = null,
 ) {
     // Top-down, in chat order (rc.33): the list keeps its first visible item where it is, so the text being read and the
     // anchored message stay still by themselves while the reply grows under them. ChatScrollController owns every move.
@@ -639,9 +653,13 @@ private fun MessageList(
     val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) minOf(ChatSurfaceTokens.compactSideInset, themeSide) else themeSide)
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().testTag("chat-list"),
-        // +20dp: a small visual gap above the composer, never a hardcoded stand-in for its height; then the turn's blank space.
-        contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + ChatSurfaceTokens.listEndGap + with(androidx.compose.ui.platform.LocalDensity.current) { scroll.spacePx().toDp() }),
+        modifier = Modifier.fillMaxSize().testTag("chat-list")
+            // While the keyboard moves, the end that follows it is drawn shifted by what is left of the motion: no measure per frame.
+            .then(if (keyboard != null) Modifier.graphicsLayer { translationY = if (scroll.keyboardRides) (keyboard.target - keyboard.now()).toFloat() else 0f } else Modifier),
+        // +20dp: a small visual gap above the composer, never a hardcoded stand-in for its height; then the turn's blank space; then
+        // the keyboard's target height with the smooth keyboard (taken once per motion, ChatScrollController.keyboardPx).
+        contentPadding = PaddingValues(start = side, end = side, top = ChatSurfaceTokens.topScrollClearance, bottom = bottomInset + ChatSurfaceTokens.listEndGap +
+            with(androidx.compose.ui.platform.LocalDensity.current) { (scroll.spacePx() + (keyboard?.let { scroll.keyboardPx(it.target) } ?: 0)).toDp() }),
         // Bottom-aligned: a short conversation sits on the composer like the end of a long one.
         // spacedBy without an alignment packs at the top, so after the first message of a new chat
         // the message went up under the top bar with the screen empty down to the composer
@@ -675,3 +693,22 @@ internal fun shouldForceFollow(newLastItem: ChatItem?): Boolean = newLastItem is
 internal fun isMediaTurn(item: ChatItem?): Boolean =
     item is ChatItem.Assistant && item.message.meta.contains("\"mode\"") &&
         runCatching { org.json.JSONObject(item.message.meta).optString("mode") }.getOrNull() in setOf("image", "video")
+
+/**
+ * The keyboard above the navigation bar, for the smooth keyboard (ExperimentalFeature.SMOOTH_KEYBOARD, after ChatGPT's
+ * imeAnimationTarget): [target] is where its motion ends — read in composition, it changes once per motion; [now] is where it
+ * is in this frame — read only in drawing (graphicsLayer), so the motion never recomposes or measures anything.
+ */
+@Stable
+internal class SmoothKeyboard(val target: Int, val now: () -> Int)
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberSmoothKeyboard(): SmoothKeyboard {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val nav = WindowInsets.navigationBars
+    val end = (target.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0)
+    return remember(end, ime, nav, density) { SmoothKeyboard(end) { (ime.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0) } }
+}

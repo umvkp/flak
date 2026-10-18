@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,7 +80,9 @@ data class ComposerActions(
 )
 
 @Composable
-fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: ComposerActions, modifier: Modifier = Modifier) {
+fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: ComposerActions, modifier: Modifier = Modifier,
+    /** ExperimentalFeature.SMOOTH_KEYBOARD: the field keeps its text in a TextFieldState (as ChatGPT's composer does). */
+    stateField: Boolean = false) {
     val motion = LocalMotion.current
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
@@ -116,7 +119,29 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         }
         actions.onDraft(value.text)
     }
-    val mentionSuggestions = remember(field.text, state.mentionables) { dev.flak.ai.domain.Mentions.suggestions(field.text, state.mentionables) }
+    // The state-held field (stateField): its text, caret and IME composition live in the TextFieldState, outside composition; the
+    // draft follows it, and a change from outside (Send, voice, «@» completion) is set into it — the same rule as [field] above.
+    val textState = androidx.compose.foundation.text.input.rememberTextFieldState(draft)
+    val currentDraft = rememberUpdatedState(draft)
+    if (stateField) {
+        LaunchedEffect(draftGeneration) {
+            typed.clear()
+            if (textState.text.toString() != draft) textState.setTextAndPlaceCursorAtEnd(draft)
+        }
+        LaunchedEffect(draft) {
+            if (draft != textState.text.toString() && draft !in typed) textState.setTextAndPlaceCursorAtEnd(draft)
+        }
+        LaunchedEffect(textState) {
+            snapshotFlow { textState.text.toString() }.collect { text ->
+                if (text == currentDraft.value) return@collect
+                typed.addLast(text)
+                while (typed.size > 64) typed.removeFirst()
+                actions.onDraft(text)
+            }
+        }
+    }
+    val fieldText = if (stateField) textState.text.toString() else field.text
+    val mentionSuggestions = remember(fieldText, state.mentionables) { dev.flak.ai.domain.Mentions.suggestions(fieldText, state.mentionables) }
     // The main chat sends like ChatGPT (the user, 2026-10-17: «як у ChatGPT: після надсилання ховай клавіатуру в головному
     // чаті»): the keyboard goes down and the screen is the reply's. Character, project and agent chats keep the field and the
     // keyboard for the next line (RC6).
@@ -151,8 +176,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     items(mentionSuggestions, key = { it.type + it.id }) { c ->
                         Surface(
                             onClick = {
-                                val completed = dev.flak.ai.domain.Mentions.complete(field.text, c.name)
-                                edit(TextFieldValue(completed, TextRange(completed.length)))
+                                val completed = dev.flak.ai.domain.Mentions.complete(fieldText, c.name)
+                                if (stateField) textState.setTextAndPlaceCursorAtEnd(completed) else edit(TextFieldValue(completed, TextRange(completed.length)))
                             },
                             shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -176,7 +201,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
             val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(state.mode) { if (state.mode != ComposerMode.CHAT) runCatching { fieldFocus.requestFocus() } }
             val fieldBox: @Composable (Modifier) -> Unit = { boxModifier -> Box(boxModifier) {
-                if (field.text.isEmpty())
+                if (fieldText.isEmpty())
                     Text(
                         when (state.mode) {
                             ComposerMode.IMAGE -> stringResource(R.string.chat_placeholder_image)
@@ -191,10 +216,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 // Keep the same field/IME connection across Send. Ignore callbacks retained by the
                 // previous draft generation instead of recreating the focused field.
                 val fieldDescription = stringResource(R.string.chat_message_field)
-                BasicTextField(
-                    field,
-                    { value -> if (draftGeneration == currentDraftGeneration.value) edit(value) },
-                    Modifier.fillMaxWidth()
+                val fieldModifier = Modifier.fillMaxWidth()
                         .focusRequester(fieldFocus)
                         // Short windows (landscape + keyboard) keep most of the height for the chat.
                         .heightIn(min = 24.dp, max = if (LocalWindowInfo.current.containerSize.height < 1400) 96.dp else 200.dp)
@@ -205,7 +227,20 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                                 true
                             } else false
                         }
-                        .semantics { contentDescription = fieldDescription },
+                        .semantics { contentDescription = fieldDescription }
+                if (stateField)
+                    BasicTextField(
+                        state = textState,
+                        modifier = fieldModifier,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = ChatTextKeyboardOptions,
+                        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 10),
+                    )
+                else BasicTextField(
+                    field,
+                    { value -> if (draftGeneration == currentDraftGeneration.value) edit(value) },
+                    fieldModifier,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = ChatTextKeyboardOptions,

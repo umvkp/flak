@@ -14,7 +14,14 @@ import org.json.JSONObject
  * A new experiment is one more entry here and one more row in that Settings section.
  */
 enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes val titleRes: Int, @androidx.annotation.StringRes val descriptionRes: Int) {
-    PROACTIVE_MESSAGES("exp.proactive.enabled", R.string.exp_proactive_title, R.string.exp_proactive_description);
+    PROACTIVE_MESSAGES("exp.proactive.enabled", R.string.exp_proactive_title, R.string.exp_proactive_description),
+
+    /**
+     * The chat's keyboard after ChatGPT (docs/MAIN_CHAT_CHATGPT_ANALYSIS.md § 7): the composer rides the keyboard as a layer
+     * and the list takes the keyboard's target height once, instead of being measured again in every frame of its motion;
+     * the field keeps its text in a TextFieldState.
+     */
+    SMOOTH_KEYBOARD("exp.composer.smoothKeyboard", R.string.exp_smooth_keyboard_title, R.string.exp_smooth_keyboard_description);
 
     fun enabled(values: Map<String, String>) = values[key] == "true"
 }

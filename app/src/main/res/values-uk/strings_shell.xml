@@ -473,6 +473,8 @@
     <string name="exp_section">Додаткові можливості (експериментально)</string>
     <string name="exp_section_subtitle">Ініціативні повідомлення та інші експерименти</string>
     <string name="exp_proactive_title">Ініціативні повідомлення</string>
+    <string name="exp_smooth_keyboard_title">Плавна клавіатура</string>
+    <string name="exp_smooth_keyboard_description">Поле введення рухається за клавіатурою одним шаром, а чат зсувається один раз, як у ChatGPT. Тестова версія.</string>
     <string name="exp_proactive_description">Вибрані персонажі можуть написати першими після паузи — собою, зі сповіщенням: щонайбільше двічі на день кожен, і персонаж сам вирішує, чи є що сказати. Android може відкладати їх заради батареї; кожна спроба, що дійшла до персонажа, — один платний текстовий запит.</string>
     <string name="exp_proactive_characters">Персонажі: %1$s</string>
     <string name="exp_proactive_characters_none">не вибрано</string>
