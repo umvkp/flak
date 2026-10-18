@@ -421,7 +421,9 @@ fun Markdown(
     val parsed = remember(text, streaming) { MessageContent.parse(text, streaming).blocks }
     // Main chat: the caret before the first text is block 0 itself, so the first words go into the same TextView.
     val parts = if (smooth && streaming && parsed.isEmpty()) listOf(MessageBlock.Prose("block:0", ProseKind.PARAGRAPH, "")) else parsed
-    Column(modifier) {
+    val composeProse = LocalComposeProse.current
+    // With Compose text the whole reply is one selection (ChatGPT: DocumentSelection over the message).
+    val body: @Composable () -> Unit = { Column(modifier) {
         parts.forEachIndexed { index, part ->
             val last = index == parts.lastIndex
             if (index > 0) {
@@ -441,6 +443,13 @@ fun Markdown(
                     is MessageBlock.Prose -> if (part.kind == ProseKind.HORIZONTAL_RULE)
                         androidx.compose.material3.HorizontalDivider(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("markdown-rule"),
                             color = MaterialTheme.colorScheme.outlineVariant)
+                    else if (composeProse && drawsWithCompose(part.markdown)) {
+                        val live = smooth && streaming && last
+                        val wasLive = remember { booleanArrayOf(false) }
+                        if (live) wasLive[0] = true
+                        ComposeProse(linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size) + if (streaming && last) " ▍" else "",
+                            part.kind, onCitation, wasLive[0])
+                    }
                     else {
                         val live = smooth && streaming && last
                         MarkdownText(
@@ -457,7 +466,8 @@ fun Markdown(
             }
         }
         if (parts.isEmpty() && streaming) MarkdownText("▍", onCitation)
-    }
+    } }
+    if (composeProse) androidx.compose.foundation.text.selection.SelectionContainer { body() } else body()
 }
 
 /** Up to how many characters a block is parsed on the main thread for its first frame (a few ms on Pixel 10). */

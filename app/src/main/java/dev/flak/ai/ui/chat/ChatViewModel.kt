@@ -623,6 +623,10 @@ constructor(
     val smoothKeyboard: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.SMOOTH_KEYBOARD.enabled(it) }
         .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** ExperimentalFeature.COMPOSE_TEXT: the reply's prose drawn by Compose. */
+    val composeText: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT.enabled(it) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values
             .map { s ->

@@ -364,6 +364,9 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
         SettingsGroup {
             SettingsSwitch(stringResource(smooth.titleRes), stringResource(smooth.descriptionRes), smooth.enabled(values),
                 modifier = Modifier.testTag("exp-smooth-keyboard")) { on -> vm.set(smooth.key, on.toString()) }
+            val composeText = dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT
+            SettingsSwitch(stringResource(composeText.titleRes), stringResource(composeText.descriptionRes), composeText.enabled(values),
+                modifier = Modifier.testTag("exp-compose-text")) { on -> vm.set(composeText.key, on.toString()) }
         }
         SettingsGroup {
             SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
