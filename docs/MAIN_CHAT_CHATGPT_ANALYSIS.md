@@ -137,3 +137,23 @@ ChatGPT стрімить через Cronet із мостом до OkHttp: QUIC �
 | Рішення прокрутки (`FlakScroll`) | доїзд кінця за клавіатурою | по одному на рух: «keyboard up delta=769: the end rides it», «keyboard down delta=-769» |
 
 Висновок: відставання кінця чату від композера під час відкриття клавіатури зникло. Перемикач увімкнено на телефоні користувача.
+
+## 8. Рядки інтерфейсу чату ChatGPT (2026-10-18, `aapt2 dump resources`, 7733 англійських рядки)
+
+Імена ресурсів обфусковані, значення читаються. Що каже чат користувачеві і як це в FlaK:
+
+| ChatGPT | FlaK | Рішення |
+|---|---|---|
+| «Thinking» → «Still working on it…» → «Finishing up»; «Stopped thinking» | «Міркую…» → «Ще працюю…» (25 с); «Міркування зупинено» (UI-17) | є; «Завершую…» без чесного сигналу від провайдерів — ні |
+| «Thought for a second / a couple of seconds / a few seconds / %ds / %dm %ds» | «· міркування 12 с» | **зроблено**: «секунду», «кілька секунд», далі секунди й хвилини |
+| «Expand / Collapse reasoning history» | текст міркування не зберігається | рішення користувача про зберігання |
+| «Editing this message will restart the conversation from here.» | редагування мовчки видаляло відповідь і все після неї | **зроблено**: рядок у діалозі редагування |
+| «Which response do you prefer?», «I prefer this response», «Response %1$d» | немає | варіанти `‹ 1/2 ›` (§ 2.5), окреме рішення |
+| «Quick answer» (відповідь без довгого міркування) | немає | можливо: Stop і повтор із міркуванням «вимкнено» — другий платний запит, лише на дотик |
+| «New messages» (кнопка донизу каже, що там нове) | стрілка «До останнього» | запропоновано: напис «Нові повідомлення», коли під екраном з'явилась відповідь |
+| «Load older messages», «Loading older messages…», «ChatGPT could not load older messages. Try again.» | старіші підвантажуються мовчки | без зміни: локальна база, помилки мережі немає |
+| «Network connection lost. Attempting to reconnect…», «Reconnecting…», «Connection interrupted» | потік обірвано → Failed, «Продовжити» (UI-18) | є чесна альтернатива; повторне під'єднання потоку провайдери не дають |
+| «Your message is too long, please shorten it or change models» | «Контекст задовгий для моделі» | є |
+| «Searching the web» / «Searched the web», «Reading page contents», «Analyzing image», «Creating your image» / «Image created» | «Працюю з інструментами», етапи генерації фото | можна уточнити рядок інструмента за його назвою (пошук, читання сторінки) |
+
+Анімація появи тексту: у дексі є `TextAnimator`, `InlineTextAnimation`, `startTextAnimationFrameLoopIfNeeded` — це `com.snap.valdi.views.ValdiTextAnimationGroup`, тобто віджети Valdi/DIL, а не основний текст відповіді. Прапорці `snappyStreamingAnimations` і `disableStreamingAnimations` — властивості моста Valdi. Як саме анімується основний текст, статично не видно.

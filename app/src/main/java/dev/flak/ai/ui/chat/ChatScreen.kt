@@ -405,7 +405,10 @@ fun ChatScreen(
         }
     }
     editing?.let { message ->
-        EditTextDialog(stringResource(R.string.chat_edit_message), message.text, singleLine = false, dismiss = { editing = null }) {
+        // What the edit does, said before it is done (after ChatGPT's «Editing this message will restart the conversation from
+        // here»): ChatViewModel.edit removes this message's reply and everything after it.
+        EditTextDialog(stringResource(R.string.chat_edit_message), message.text, singleLine = false,
+            note = stringResource(R.string.chat_edit_restarts_here), dismiss = { editing = null }) {
             onEdit(message, it)
             editing = null
         }

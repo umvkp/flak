@@ -152,6 +152,9 @@
     <string name="chat_thought_for">міркування %1$s</string>
     <string name="chat_duration_seconds">%1$d с</string>
     <string name="chat_duration_minutes">%1$d хв %2$d с</string>
+    <string name="chat_edit_restarts_here">Після редагування розмова продовжиться з цього повідомлення: відповідь на нього й усе, що після нього, буде видалено.</string>
+    <string name="chat_duration_a_second">секунду</string>
+    <string name="chat_duration_few_seconds">кілька секунд</string>
     <string name="chat_continue">Продовжити</string>
     <string name="chat_copy_image">Копіювати зображення</string>
     <string name="chat_regenerate">Згенерувати ще раз</string>
