@@ -848,9 +848,9 @@ constructor(
         val c = session.current.value?.let { dao.conversation(it) }
         dao.touchModel(entry.entity.providerId, entry.entity.id, System.currentTimeMillis())
         if (c != null) dao.modelOverride(c.id, entry.ref) else session.updatePending { it.copy(model = entry.ref) }
-        // With no default text model yet, the first one chosen in a chat becomes it: otherwise every new main chat started without
-        // a model and Send did nothing (Pixel 10 rc.30). A default already set is never replaced from a chat.
-        if (models.selected(ModelSlot.TEXT) == null) models.select(ModelSlot.TEXT, entry.entity)
+        // A chat's pick never becomes the global default (the user, 2026-10-18: «діпсік стоїть по замовчуванню прибери це» —
+        // cleared in Settings, it came back with the next chat's pick, rc.30's «the first choice becomes the default»). The
+        // default is set only in Settings → Моделі; without one, Send opens the picker (UI-13).
     }
 
     /** What one reply cost: its own requests, every helper request made for it and the agent runs it delegated. */

@@ -160,10 +160,10 @@ class SendEchoTest {
 
     /**
      * Pixel 10 rc.30: a new main chat with a provider but no default text model — Send said «Додайте провайдера», opened
-     * nothing and kept the text; the main chat seemed not to work. Now Send opens the model picker and the draft stays, and the
-     * first model chosen in a chat becomes the default, so the next new main chat works.
+     * nothing and kept the text; the main chat seemed not to work. Now Send opens the model picker and the draft stays. The chosen
+     * model is the chat's own: it never becomes the global default (the user, 2026-10-18: a default cleared in Settings came back).
      */
-    @Test fun aMainChatWithoutAModelOpensThePickerAndTheFirstChoiceBecomesTheDefault() = runBlocking {
+    @Test fun aMainChatWithoutAModelOpensThePickerAndTheChoiceStaysTheChats() = runBlocking {
         Fixtures.seedProvider(dao, prefs)
         models.clear(ModelSlot.TEXT)
         session.awaitRestored()
@@ -177,7 +177,9 @@ class SendEchoTest {
         assertTrue("the picker opens", effects.contains(dev.flak.ai.ui.chat.ChatEffect.PickModel))
         assertEquals("the text stays", "Привіт", vm.draft.value)
         pickModel(vm)
-        assertEquals("the first choice is the default", "anthropic/claude-opus-5.5", models.selected(ModelSlot.TEXT)?.second?.id)
+        assertNull("a chat's pick is never the global default", models.selected(ModelSlot.TEXT))
+        val own = session.current.value?.let { dao.conversation(it)?.modelOverride } ?: session.pending.value.model
+        assertTrue("the chat keeps it: $own", own.contains("claude-opus-5.5"))
     }
 
     /** A send that cannot go (here: a new character chat with no model yet) gives the text back. */
