@@ -392,12 +392,18 @@ fun ChatScreen(
                 SmallFloatingActionButton(
                     { scope.launch { scroll.jumpToLatest() } },
                     modifier = Modifier.testTag("chat-jump-to-latest")
-                        .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
+                        .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false)
+                        .animateContentSize(LocalMotion.current.spring()),
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
+                    // After ChatGPT's «New messages»: the same button, widened with words when something came below.
+                    Row(Modifier.padding(horizontal = if (scroll.newMessages) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (scroll.newMessages) Text(stringResource(R.string.chat_new_messages), Modifier.padding(end = 4.dp).testTag("chat-new-messages"),
+                            style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
+                    }
                 }
             }
 
