@@ -67,6 +67,7 @@ import dev.flak.ai.domain.OwnerRepository
 import dev.flak.ai.domain.agent.Templates
 import dev.flak.ai.domain.context.ContextAssembler
 import dev.flak.ai.domain.character.*
+import kotlin.math.roundToInt
 import dev.flak.ai.ui.components.*
 import dev.flak.ai.ui.models.ModelPickerSheet
 import dev.flak.ai.ui.models.ModelsViewModel
@@ -528,6 +529,13 @@ constructor(
         notices.post(if (n == 0) AppLanguageSettings.text(context, R.string.e9_character_no_stances) else AppLanguageSettings.text(context, R.string.e9_character_stances_cleared, n))
     }
 
+    fun editState(mood: String, levels: Map<String, Double>, relationship: Map<String, Double>) = viewModelScope.launch {
+        continuity.editState(id, mood, levels, relationship)
+        notices.post(AppLanguageSettings.text(context, R.string.char_state_saved))
+    }
+
+    fun removeStance(topic: String, position: String) = viewModelScope.launch { continuity.removeStance(id, topic, position) }
+
     fun setLoop(loop: OpenLoop, status: String) = viewModelScope.launch { characters.save(loop.copy(status = status, lastMentioned = System.currentTimeMillis())) }
 
     /**
@@ -898,11 +906,7 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
         item {
             SettingsGroup(stringResource(R.string.e9_character_relationships)) {
                 SettingsSwitch(stringResource(R.string.e9_character_track_relationships), null, c.relationshipEnabled) { update(c.copy(relationshipEnabled = it)) }
-                Column(Modifier.selectableGroup()) {
-                    listOf("" to stringResource(R.string.e9_character_rel_none), "acquaintance" to stringResource(R.string.e9_character_rel_acquaintance), "friend" to stringResource(R.string.e9_character_rel_friend), "colleague" to stringResource(R.string.e9_character_rel_colleague), "mentor" to stringResource(R.string.e9_character_rel_mentor), "rival" to stringResource(R.string.e9_character_rel_rival)).forEach { (v, l) ->
-                        SettingsRadio(l, selected = p.relationshipLabel == v) { profile(p.copy(relationshipLabel = v)) }
-                    }
-                }
+                RelationshipChoice(p.relationshipLabel) { profile(p.copy(relationshipLabel = it)) }
                 SettingsField { Field(stringResource(R.string.e9_character_relationship_rules), p.relationshipRules, 2) { profile(p.copy(relationshipRules = it)) } }
             }
         }
@@ -1545,6 +1549,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
     var resetting by remember { mutableStateOf(false) }
     var clearingStances by remember { mutableStateOf(false) }
     var raw by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<String?>(null) }
     val snapshot = state.snapshot()
     val relationship = Relationship.parse(state?.relationship ?: "{}")
@@ -1559,11 +1564,12 @@ private fun StateTab(vm: CharacterDetailViewModel) {
                 SettingsValue(stringResource(R.string.char_state_enthusiasm), levelUa(snapshot.enthusiasm))
                 SettingsValue(stringResource(R.string.char_state_openness), levelUa(snapshot.openness))
                 if (snapshot.focus.isNotBlank()) SettingsValue(stringResource(R.string.char_state_focus), snapshot.focus)
+                SettingsAction(stringResource(R.string.char_state_edit), FlakIcons.edit, modifier = Modifier.testTag("state-edit")) { editing = true }
             }
         }
         item {
             SettingsGroup(stringResource(R.string.e9_character_relationships)) {
-                if (relationship.label.isNotBlank()) SettingsValue(stringResource(R.string.char_rel_kind), relationship.label)
+                if (relationship.label.isNotBlank()) SettingsValue(stringResource(R.string.char_rel_kind), relationshipUa(relationship.label))
                 SettingsValue(stringResource(R.string.char_rel_familiarity), levelUa(relationship.familiarity))
                 SettingsValue(stringResource(R.string.char_rel_trust), levelUa(relationship.trust))
                 if (relationship.tension > 0.3) SettingsValue(stringResource(R.string.char_rel_tension), levelUa(relationship.tension))
@@ -1595,7 +1601,8 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             SettingsGroup(stringResource(R.string.e9_character_stances)) {
                 if (stances.isEmpty()) SettingsNote(stringResource(R.string.e9_character_no_current_stances))
                 stances.forEach { s ->
-                    SettingsRow("${s.topic}: ${s.position}", stanceKindUa(s.kind) + (if (s.updated > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updated)) else ""), chevron = false)
+                    SettingsRow("${s.topic}: ${s.position}", stanceKindUa(s.kind) + (if (s.updated > 0) " · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.updated)) else ""), chevron = false,
+                        trailing = { TextButton({ vm.removeStance(s.topic, s.position) }) { Text(stringResource(R.string.char_state_remove_stance)) } })
                 }
                 if (stances.isNotEmpty() || snapshot.stances.isNotEmpty())
                     SettingsAction(stringResource(R.string.e9_character_clear_stances), FlakIcons.trash, destructive = true) { clearingStances = true }
@@ -1651,6 +1658,93 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             vm.clearStances()
         }
     if (resetting) ConfirmDialog(stringResource(R.string.e9_character_reset_state_title), stringResource(R.string.e9_character_reset_state_body), stringResource(R.string.char_reset), dismiss = { resetting = false }) { vm.resetState() }
+    if (editing) StateEditor(snapshot, relationship, dismiss = { editing = false }) { mood, levels, rel -> editing = false; vm.editState(mood, levels, rel) }
+}
+
+/** The moods offered as chips; any other the conversation wrote stays as it is, and the user may type their own. */
+private val EDITABLE_MOODS = listOf("calm", "happy", "playful", "tender", "in love", "excited", "tired", "sad", "anxious", "irritated", "focused")
+
+/** A level as one of five steps (the words the state is told in: very low … very high). */
+private fun levelStep(v: Double) = (((v - 0.1) / 0.2).roundToInt()).coerceIn(0, 4)
+private fun stepLevel(i: Int) = 0.1 + 0.2 * i
+
+/**
+ * «Змінити стан»: the user sets the character's mood, how it feels and where the relationship stands. Saved through
+ * [ContinuityEngine.editState]; told from the next reply on, then the conversation moves it as before.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun StateEditor(snapshot: StateSnapshot, relationship: Relationship, dismiss: () -> Unit, save: (String, Map<String, Double>, Map<String, Double>) -> Unit) {
+    var mood by remember { mutableStateOf(snapshot.mood) }
+    val levels = remember { mutableStateMapOf("energy" to levelStep(snapshot.energy), "stress" to levelStep(snapshot.stress), "irritation" to levelStep(snapshot.irritation),
+        "enthusiasm" to levelStep(snapshot.enthusiasm), "openness" to levelStep(snapshot.openness)) }
+    val rel = remember { mutableStateMapOf("trust" to levelStep(relationship.trust), "closeness" to levelStep(relationship.closeness),
+        "tension" to levelStep(relationship.tension), "familiarity" to levelStep(relationship.familiarity)) }
+    val touched = remember { mutableStateListOf<String>() }
+    dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("state-editor")) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.char_state_edit_title), Modifier.padding(start = SettingsKit.TextEdge), style = MaterialTheme.typography.titleLarge)
+            SettingsGroup(stringResource(R.string.char_state_mood), footer = stringResource(R.string.char_state_edit_hint)) {
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EDITABLE_MOODS.forEach { m -> FilterChip(mood.equals(m, ignoreCase = true), { mood = m }, { Text(moodUa(m)) }, Modifier.testTag("mood-$m")) }
+                }
+                SettingsField { OutlinedTextField(mood, { mood = it.take(40) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_state_mood_other)) }, singleLine = true) }
+            }
+            @Composable fun LevelSlider(title: String, key: String, values: MutableMap<String, Int>) =
+                SettingsSlider(title, values.getValue(key).toFloat(), levelUa(stepLevel(values.getValue(key))), 0f..4f, Modifier.testTag("level-$key"), steps = 3) {
+                    values[key] = it.roundToInt(); if (key !in touched) touched += key
+                }
+            SettingsGroup(stringResource(R.string.e9_character_current_state)) {
+                LevelSlider(stringResource(R.string.char_state_energy), "energy", levels)
+                LevelSlider(stringResource(R.string.char_state_stress), "stress", levels)
+                LevelSlider(stringResource(R.string.char_state_irritation), "irritation", levels)
+                LevelSlider(stringResource(R.string.char_state_enthusiasm), "enthusiasm", levels)
+                LevelSlider(stringResource(R.string.char_state_openness), "openness", levels)
+            }
+            SettingsGroup(stringResource(R.string.e9_character_relationships)) {
+                LevelSlider(stringResource(R.string.char_rel_trust), "trust", rel)
+                LevelSlider(stringResource(R.string.char_rel_closeness), "closeness", rel)
+                LevelSlider(stringResource(R.string.char_rel_tension), "tension", rel)
+                LevelSlider(stringResource(R.string.char_rel_familiarity), "familiarity", rel)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(dismiss) { Text(stringResource(R.string.char_cancel)) }
+                // Only what the user moved is written: an untouched slider keeps the exact value the conversation gave it.
+                TextButton({ save(mood, levels.filterKeys { it in touched }.mapValues { stepLevel(it.value) }, rel.filterKeys { it in touched }.mapValues { stepLevel(it.value) }) },
+                    Modifier.testTag("state-save")) { Text(stringResource(R.string.char_save)) }
+            }
+        }
+    }
+}
+
+/**
+ * Who the character is to the user, as one compact choice (chips, not a column of radios): the label goes to the model as
+ * written for these ([RelationshipLabels]); «Свій варіант» takes the user's own words.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RelationshipChoice(label: String, set: (String) -> Unit) {
+    val known = RelationshipLabels.keys
+    var custom by remember { mutableStateOf(label !in known) }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 4.dp).testTag("relationship-choice"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        known.forEach { k -> FilterChip(!custom && label == k, { custom = false; set(k) }, { Text(relationshipUa(k)) }, Modifier.testTag("rel-${k.ifBlank { "none" }}")) }
+        FilterChip(custom, { custom = true }, { Text(stringResource(R.string.e9_character_rel_custom)) }, Modifier.testTag("rel-custom"))
+    }
+    if (custom) SettingsField { OutlinedTextField(if (label in known) "" else label, { set(it.take(60)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.e9_character_rel_custom_hint)) }, singleLine = true) }
+}
+
+@Composable
+internal fun relationshipUa(key: String): String = when (key) {
+    "" -> stringResource(R.string.e9_character_rel_none)
+    "acquaintance" -> stringResource(R.string.e9_character_rel_acquaintance)
+    "friend" -> stringResource(R.string.e9_character_rel_friend)
+    "partner" -> stringResource(R.string.e9_character_rel_partner)
+    "beloved" -> stringResource(R.string.e9_character_rel_beloved)
+    "spouse" -> stringResource(R.string.e9_character_rel_spouse)
+    "colleague" -> stringResource(R.string.e9_character_rel_colleague)
+    "mentor" -> stringResource(R.string.e9_character_rel_mentor)
+    "rival" -> stringResource(R.string.e9_character_rel_rival)
+    else -> key
 }
 
 @Composable
@@ -1681,6 +1775,7 @@ private fun moodUa(mood: String) =
     mapOf(
         "calm" to R.string.e9_character_mood_calm, "happy" to R.string.e9_character_mood_happy, "sad" to R.string.e9_character_mood_sad, "tired" to R.string.e9_character_mood_tired, "irritated" to R.string.e9_character_mood_irritated,
         "excited" to R.string.e9_character_mood_excited, "anxious" to R.string.e9_character_mood_anxious, "focused" to R.string.e9_character_mood_focused, "playful" to R.string.e9_character_mood_playful, "neutral" to R.string.e9_character_mood_neutral,
+        "tender" to R.string.e9_character_mood_tender, "in love" to R.string.e9_character_mood_in_love,
     )[mood.lowercase()]?.let { stringResource(it) } ?: mood
 
 @Composable

@@ -435,7 +435,10 @@ class CharacterContextProvider @Inject constructor(
                     // the scene, MiniMax M3 at 85 words a reply). In another chat, or once those turns left, it travels.
                     val feelings = !snapshot.feelingsReadFrom(scope.conversation.id) { olderThanHistory(it, request) }
                     snapshot.copy(focus = "").describe(profile.baselineEnergy, profile.baselineMood, feelings).takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
-                    if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe().takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    // Who the character is to the user is the user's own setting and is told even when the dimensions are not tracked.
+                    (if (c.relationshipEnabled) Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel).decay(sinceLast).describe()
+                        else Relationship(label = profile.relationshipLabel).describe().takeIf { profile.relationshipLabel.isNotBlank() }.orEmpty())
+                        .takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
                     // The pause of THIS chat, never the character's last exchange in any chat: a chat reopened after days,
                     // while the two talked elsewhere minutes ago, read «nothing passed» and went on with its old scene. A pause
                     // of hours stands in the history where it happened (gapNote); a shorter one is said here.

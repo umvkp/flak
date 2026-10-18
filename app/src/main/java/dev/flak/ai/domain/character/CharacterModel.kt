@@ -661,6 +661,22 @@ object CharacterTemplateText {
 fun CharacterProfile.effective(): CharacterProfile =
     copy(communicationStyle = CharacterTemplateText.style(communicationStyle), behaviorRules = CharacterTemplateText.behavior(behaviorRules))
 
+/**
+ * The relationship labels the profile offers (the user's choice of who the character is to them). Each is told to the model in
+ * plain words ([forModel]); a label of the user's own goes as written. The user, 2026-10-18: «в пунктах стосунки додай вибір
+ * партнер чи кохання» — the romantic ones were missing, so a loving character's feelings had no ground in the profile.
+ */
+object RelationshipLabels {
+    val keys = listOf("", "acquaintance", "friend", "partner", "beloved", "spouse", "colleague", "mentor", "rival")
+
+    fun forModel(label: String): String = when (label) {
+        "partner" -> "partners (a couple)"
+        "beloved" -> "in love with each other"
+        "spouse" -> "married"
+        else -> label
+    }
+}
+
 /** Internal relationship dimensions (0..1); never shown as numbers by default. */
 data class Relationship(
     val label: String = "",
@@ -691,7 +707,7 @@ data class Relationship(
      */
     fun describe(): String =
         buildList {
-            if (label.isNotBlank()) add("relationship: $label")
+            if (label.isNotBlank()) add("relationship: ${RelationshipLabels.forModel(label)}")
             if (trust != BASE_TRUST) add("trust: ${StateSnapshot.level(trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
             if (closeness != BASE_CLOSENESS) add("closeness: ${StateSnapshot.level(closeness)}")

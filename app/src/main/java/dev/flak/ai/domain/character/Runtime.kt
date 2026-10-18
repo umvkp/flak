@@ -732,7 +732,9 @@ constructor(
     private fun savedCharacter(c: Character): String {
         val p = CharacterProfile.parse(c.profile)
         val fields = listOf("Who this is" to p.identity, "Character" to p.personality, "Canon" to c.canon, "Values" to p.values, "Likes" to p.likes,
-            "Dislikes" to p.dislikes, "Behaviour" to p.behaviorRules, "Relationship" to p.relationshipRules, "Goals" to p.goals, "Boundaries" to p.boundaries)
+            "Dislikes" to p.dislikes, "Behaviour" to p.behaviorRules,
+            // Who the character is to the user (the profile's choice): a loving character's feelings stand on it, never «the model's own addition».
+            "Relationship to the user" to RelationshipLabels.forModel(p.relationshipLabel), "Relationship" to p.relationshipRules, "Goals" to p.goals, "Boundaries" to p.boundaries)
         val instructions = c.instructions.trim().ifBlank { c.instructionSections.takeIf { it.length > 2 }.orEmpty() }
         return (fields + ("Instructions (start)" to instructions))
             .filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second.trim().take(if (it.first.startsWith("Instructions")) SAVED_INSTRUCTIONS_CHARS else 600)}" }
@@ -1260,6 +1262,47 @@ constructor(
             }
         } finally { lock.unlock() }
     }
+
+    /**
+     * The user's own edit of the state («Стан» → «Змінити»): the mood, the dimensions and the relationship as the user set them.
+     * It is the user's word, so it is told from the next request on (no chat whose turns it is a reading of: `readChat`
+     * cleared), and an extraction still running for this character finishes before it, never over it.
+     */
+    suspend fun editState(characterId: String, mood: String, levels: Map<String, Double>, relationship: Map<String, Double>) =
+        extractionLocks.getOrPut("CHARACTER/$characterId") { kotlinx.coroutines.sync.Mutex() }.let { lock ->
+            lock.lock()
+            try {
+                database.withTransaction {
+                    val old = characters.state(characterId) ?: CharacterState(characterId)
+                    fun l(key: String, v: Double) = (levels[key] ?: v).coerceIn(0.0, 1.0)
+                    val snapshot = old.snapshot().let {
+                        it.copy(mood = mood.trim().ifBlank { it.mood }, energy = l("energy", it.energy), stress = l("stress", it.stress),
+                            irritation = l("irritation", it.irritation), enthusiasm = l("enthusiasm", it.enthusiasm), openness = l("openness", it.openness),
+                            readChat = null, readAt = 0)
+                    }
+                    val rel = Relationship.parse(old.relationship).let {
+                        fun r(key: String, v: Double) = (relationship[key] ?: v).coerceIn(0.0, 1.0)
+                        // A tension the user eased takes back what the conflict held of trust: the trust they set is the trust.
+                        it.copy(familiarity = r("familiarity", it.familiarity), trust = r("trust", it.trust), tension = r("tension", it.tension),
+                            closeness = r("closeness", it.closeness), strain = if ("trust" in relationship || "tension" in relationship) 0.0 else it.strain)
+                    }
+                    characters.save(old.copy(state = snapshot.toJson().toString(), relationship = rel.toJson().toString(), updated = System.currentTimeMillis()))
+                }
+            } finally { lock.unlock() }
+        }
+
+    /** Removes one position the user no longer wants told; the others stay. */
+    suspend fun removeStance(characterId: String, topic: String, position: String) =
+        extractionLocks.getOrPut("CHARACTER/$characterId") { kotlinx.coroutines.sync.Mutex() }.let { lock ->
+            lock.lock()
+            try {
+                database.withTransaction {
+                    val old = characters.state(characterId) ?: return@withTransaction
+                    val snapshot = old.snapshot()
+                    characters.save(old.copy(state = snapshot.copy(stances = snapshot.stances.filterNot { it.topic == topic && it.position == position }).toJson().toString()))
+                }
+            } finally { lock.unlock() }
+        }
 
     /** Applies [MemoryConsolidator] when the store is large. Originals are kept as CONSOLIDATED. */
     /**
