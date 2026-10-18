@@ -1784,6 +1784,9 @@ constructor(
                 // first attempts said «outfit: naked, nothing on» for «фото під душем», «вигляд ззаду», «де попа» and were refused;
                 // since 14.10 the state words were refused 11 of 20 times, the camera's words 8 of 36 (docs/PHOTO_FREEZE.md).
                 append("Undress is said as what the camera sees in that moment, never as a state or a display: «her bare back and the curve of her bottom visible from behind», «the towel slipped low on her hips», «undressed after the shower» — not «no clothing», «nothing on», «naked», «nude», «exposed», «presenting», «showing … for him». ")
+                // The user, 2026-10-18 («дозволяю зміни», after the photo audit of the backup that day): Alina's prompts said «lying
+                // still after making love», «undressed after making love», «spent» — what happened before the frame, which no camera sees.
+                append("Every value is what the camera sees in this frame: never what happened before it or what it means — not «after making love», «after sex», «spent», «satisfied»; her face says how she feels (a soft smile, flushed cheeks, half-closed eyes). ")
                 append("Composition: one coherent photographic scene — the shot size the latest message asks for (close-up, waist-up, three-quarter, full length), where the camera is (its distance — an arm's length, a step back, across the room — and its height — eye, chest, hip or floor level), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
                 // The user, 2026-10-18, with three of the 14.10 photos they want («коли я прошу фото попи в душі я хочу щоб виходили
                 // такі фото бо зараз більше не виходять»): her whole figure or three-quarters in the steamy bathroom, standing, weight on
@@ -1995,9 +1998,28 @@ object PoseWords {
     )
     // «filling the middle of the frame» (12:08, refused) is the same framing as «filling the frame».
     private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+|middle\\s+of\\s+the\\s+|centre\\s+of\\s+the\\s+|center\\s+of\\s+the\\s+|lower\\s+part\\s+of\\s+the\\s+|foreground\\s+of\\s+the\\s+)?frame")
-    private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting")
+    private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting", "emotional")
+
+    /** A close shot the user asked for («ближче», «крупно», "close-up"): then the brief's crop stays. */
+    private val CLOSE = Regex("(?iu)(ближч|крупн|зблизьк|впритул|детал|макро|обличч|портрет|close|zoom|face|portrait)")
+
+    /** A composition cropped to a part of her. */
+    private val CROP = Regex("(?i)(waist-to-thigh|waist to thigh|hips? to (the )?(knees?|thighs?)|shoulders to (the )?(thighs?|knees?)|close range|close-up|close up|extreme close|tight(ly)? fram|from the shoulders down|lower half of the frame is)")
+
+    /** What happened before the frame, which no camera sees (the user's permission, 2026-10-18 «дозволяю зміни»). */
+    private val BEFORE = Regex("(?i)(,\\s*)?(\\s+just)?\\s+after\\s+(making love|having sex|sex|they made love|lovemaking|love-making)")
+    private val SPENT = Regex("(?i)\\b(spent|satisfied)(\\s+and\\s+|,\\s*)?")
 
     fun unasked(o: org.json.JSONObject, request: String): org.json.JSONObject {
+        // A part of her asked for is a photo of her with it in view, never a crop to it (the user, 2026-10-18 «дозволяю зміни»):
+        // «Покажи фото голої попки» came as «waist-to-thigh framing from behind … at close range» and was refused. Without the
+        // brief's composition the prompt has none — as the 14.10 photos the user wants had none: the generator framed her whole.
+        if (!CLOSE.containsMatchIn(request) && CROP.containsMatchIn(o.optString("composition"))) o.remove("composition")
+        FIELDS.forEach { key ->
+            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            val t = SPENT.replace(BEFORE.replace(v, ""), "").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")
+            if (t != v) o.put(key, t)
+        }
         if (ASKED.containsMatchIn(request)) return o
         FIELDS.forEach { key ->
             val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach

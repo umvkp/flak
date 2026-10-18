@@ -54,7 +54,8 @@ class PhotoNaturalnessTest {
             "posture" to "standing with her back to the camera, hips pushed back slightly, glancing back over her shoulder",
             "clothing" to "the bedding draped low across her back and hips",
         ), "Покажи фото попи")
-        assertEquals("waist-to-thigh view from behind at a slight angle, camera about an arm's length away at hip level, her back and bare bottom in view as she glances back over her shoulder", o.getString("composition"))
+        // «waist-to-thigh» is a crop to the part asked for: since the user's «дозволяю зміни» (2026-10-18) the brief's composition goes.
+        assertFalse(o.has("composition"))
         assertEquals("standing with her back to the camera, glancing back over her shoulder", o.getString("posture"))
         assertEquals("what is visible is never touched", "the bedding draped low across her back and hips", o.getString("clothing"))
         val bed = PoseWords.unasked(brief("posture" to "lying on her stomach, hips slightly raised, her back to the camera"), "Фото попи в ліжку")
@@ -75,6 +76,23 @@ class PhotoNaturalnessTest {
         assertEquals("full length from behind, camera a step back at hip level, her back and the curve of her bottom in view, tiled wall above her", o.getString("composition"))
         val turned = PoseWords.unasked(brief("composition" to "waist-up three-quarter view taken from behind, her back and turned-up hips in view"), "Покажи фото")
         assertEquals("waist-up three-quarter view taken from behind, her back and hips in view", turned.getString("composition"))
+    }
+
+    /** The user's permission, 2026-10-18 («дозволяю зміни»): no crop to a part unasked; only what the camera sees. */
+    @Test fun aPartAskedForIsNoCropAndWhatHappenedBeforeIsNotWritten() {
+        // Alina 12:45 «Покажи фото голої попки» (refused).
+        val o = PoseWords.unasked(brief(
+            "composition" to "waist-to-thigh framing from behind and slightly above at close range, the blanket low on her hip",
+            "activity" to "lying still after making love, curled close against him",
+            "clothing" to "undressed after making love, the blanket drawn over her shoulder and hip",
+            "emotional" to "warm, spent and quiet, faintly smiling as she looks back at him",
+        ), "Покажи фото голої попки")
+        assertFalse("the crop goes; the generator frames her whole", o.has("composition"))
+        assertEquals("lying still, curled close against him", o.getString("activity"))
+        assertEquals("undressed, the blanket drawn over her shoulder and hip", o.getString("clothing"))
+        assertEquals("warm, quiet, faintly smiling as she looks back at him", o.getString("emotional"))
+        val asked = PoseWords.unasked(brief("composition" to "close-up of her face at close range"), "Покажи обличчя ближче")
+        assertEquals("a close shot asked for stays", "close-up of her face at close range", asked.getString("composition"))
     }
 
     @Test fun aPoseTheUserAskedForStays() {
