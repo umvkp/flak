@@ -54,6 +54,13 @@ class ChatScrollController(
      * ChatGPT's (Pixel 10 rc.38: put at the padding's edge, 118 dp under the bar, the end of the earlier reply showed above it).
      */
     private val topLiftPx: Int = 0,
+    /**
+     * Whether the item with this key is read from its beginning when it comes taller than the screen: a reply's text is.
+     * A photo or video card is not: its live part — «Очікую відповідь генератора… · N с», then the picture's end — is at its
+     * bottom (Pixel 10 rc.47, Ksyusha, keyboard open: the 1 203 px card over 937 px of room stopped at its top and the status
+     * stayed under the composer).
+     */
+    private val readFromStart: (Any) -> Boolean = { true },
 ) {
     var follow by mutableStateOf(initialFollow)
         private set
@@ -204,7 +211,7 @@ class ChatScrollController(
                         // beginning: followed to its end, the list threw the thread by a screen and more in a few frames and the
                         // user started reading from the end (ChatMotionAuditUiTest, rc.33). Its beginning stops at the top.
                         val newest = list.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == list.layoutInfo.totalItemsCount - 1 }
-                        val room = newest?.offset?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+                        val room = newest?.takeIf { readFromStart(it.key) }?.offset?.takeIf { it >= 0 } ?: Int.MAX_VALUE
                         diag("follow: glide gap=$gap room=$room now=$now")
                         list.animateScrollBy(minOf(gap, room).toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
                         if (room < gap) { diag("follow off: shown from its beginning gap=$gap room=$room"); follow = false }

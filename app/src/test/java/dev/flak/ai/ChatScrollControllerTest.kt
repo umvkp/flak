@@ -46,13 +46,13 @@ class ChatScrollControllerTest {
     private val items = mutableStateListOf<ChatItem>()
     private val grown = mutableStateMapOf<Any, androidx.compose.ui.unit.Dp>()
 
-    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false, liftDp: Int = 0) {
+    private fun show(initial: Int = 30, follow: Boolean = true, anchorTurns: Boolean = true, animated: Boolean = false, liftDp: Int = 0, readFromStart: (Any) -> Boolean = { true }) {
         repeat(initial) { items += if (it % 2 == 0) user(old) else assistant() }
         compose.setContent {
             val list = remember { androidx.compose.foundation.lazy.LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4) }
             scope = rememberCoroutineScope()
             val lift = with(androidx.compose.ui.platform.LocalDensity.current) { liftDp.dp.roundToPx() }
-            scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns, topLiftPx = lift) }
+            scroll = remember { ChatScrollController(list, follow, 150, anchorTurns = anchorTurns, topLiftPx = lift, readFromStart = readFromStart) }
             LaunchedEffect(scroll) { scroll.trackUser() }
             LaunchedEffect(scroll) { scroll.followEnd() }
             LaunchedEffect(scroll) { scroll.keepAnchor() }
@@ -394,6 +394,27 @@ class ChatScrollControllerTest {
         assertEquals("its beginning at the top", listTop + 40 * density, top(reply.key), 2f)
         assertFalse("the user reads it from there", scroll.follow)
         assertTrue(scroll.showJump)
+    }
+
+    /**
+     * A photo card taller than the room above the composer (the keyboard open) is followed to its end: its status
+     * («Очікую відповідь генератора… · N с») is at its bottom. Pixel 10 rc.47, Ksyusha: stopped at its top, the status under the composer.
+     */
+    @Test fun aTallPhotoCardIsFollowedToItsEndWhereItsStatusIs() {
+        val card = assistant()
+        show(anchorTurns = false, readFromStart = { it != card.key })
+        grown[card.key] = 1500.dp
+        items += card
+        compose.waitForIdle()
+        assertEquals("its end above the bottom padding", listBottom - 20 * density, bottom(card.key), 2f)
+        assertTrue("it keeps following", scroll.follow && scroll.atEnd)
+        // A text reply after it is still read from its beginning.
+        val reply = assistant()
+        grown[reply.key] = 1500.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals(listTop + 40 * density, top(reply.key), 2f)
+        assertFalse(scroll.follow)
     }
 
     /** «До останнього» during an anchored turn goes to the reply's end and follows it. */

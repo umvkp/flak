@@ -256,11 +256,13 @@ fun ChatScreen(
     val nearEndPx = with(density) { 56.dp.roundToPx() }
     val screenPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     val glideStepPx = with(density) { 40.dp.roundToPx() }
+    val currentItems by rememberUpdatedState(items)
     val scroll = remember(listKey) {
         ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx, glideStepPx,
             anchorTurns = state.conversation?.kind != dev.flak.ai.data.ConversationType.CHARACTER,
             screenPx = screenPx,
-            topLiftPx = with(density) { (ChatSurfaceTokens.topScrollClearance - ChatSurfaceTokens.anchorTopGap).roundToPx() })
+            topLiftPx = with(density) { (ChatSurfaceTokens.topScrollClearance - ChatSurfaceTokens.anchorTopGap).roundToPx() },
+            readFromStart = { key -> !isMediaTurn(currentItems.lastOrNull { it.key == key }) })
     }.also { thread.scroll = it }
     var viewportRestored by remember(conversationId) { mutableStateOf(savedViewport == null || savedViewport.follow) }
     LaunchedEffect(conversationId, composerHeight, items.size) {
@@ -668,3 +670,8 @@ private fun MessageList(
  * the thread pinned when the thread was ALREADY following (checked separately by the caller).
  */
 internal fun shouldForceFollow(newLastItem: ChatItem?): Boolean = newLastItem is ChatItem.User
+
+/** A photo or video turn: its card's live part is at its bottom, so a tall one is followed to its end (ChatScrollController). */
+internal fun isMediaTurn(item: ChatItem?): Boolean =
+    item is ChatItem.Assistant && item.message.meta.contains("\"mode\"") &&
+        runCatching { org.json.JSONObject(item.message.meta).optString("mode") }.getOrNull() in setOf("image", "video")
