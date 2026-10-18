@@ -446,6 +446,30 @@ class ChatScrollControllerTest {
         assertTrue(scroll.follow && scroll.atEnd)
     }
 
+    /**
+     * Pixel 10 rc.57 16:00 (Alina, smooth keyboard, keyboard open): a whole reply that fits the room above the keyboard came with
+     * its end under the composer. In a messenger chat with the keyboard open a reply that fits is followed to its end.
+     */
+    @Test fun withTheSmoothKeyboardOpenAWholeReplyThatFitsEndsAboveTheComposer() {
+        keyboardTarget = 0
+        show(anchorTurns = false)
+        keyboardTarget = 800
+        compose.waitForIdle()
+        val mine = user()
+        items += mine
+        compose.waitForIdle()
+        val reply = assistant()
+        grown[reply.key] = 40.dp
+        items += reply
+        compose.waitForIdle()
+        // The held reply comes whole and grows in (WHOLE_REPLY_GROWTH_MS) to about half of the room left above the keyboard.
+        listOf(120, 200, 280, 330).forEach { grown[reply.key] = it.dp; compose.mainClock.advanceTimeBy(70); }
+        compose.waitForIdle()
+        val end = scroll.list.layoutInfo.let { it.viewportEndOffset - it.afterContentPadding }
+        val replyEnd = scroll.list.layoutInfo.visibleItemsInfo.first { it.key == reply.key }.let { it.offset + it.size }
+        assertEquals("its end above the composer and keyboard (follow=${scroll.follow})", end.toFloat(), replyEnd.toFloat(), 2f)
+    }
+
     /** Reading above the end, the keyboard never moves the text being read (the top stays, as with the old path). */
     @Test fun withTheSmoothKeyboardAReadingPositionStays() {
         keyboardTarget = 0
