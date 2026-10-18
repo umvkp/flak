@@ -498,7 +498,9 @@ object CharacterImagePromptCompiler {
                     append(" — one specific person, always the same individual")
                     if (hasReferences)
                         append("; exactly the person in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age and body build. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
-                    else append("; keep the same face in every photo, as described below")
+                    // Promised only when there is a description: Yulia (2026-10-18 backup) had none, and «as described below» was
+                    // followed by nothing (the user's permission, docs/PHOTO_FREEZE.md).
+                    else if (appearance.isNotBlank()) append("; keep the same face in every photo, as described below")
                     append(". ")
                     // A face reference augments the user's written appearance; it never suppresses
                     // it. Previously a blank structured identity plus references yielded only a name.
@@ -1342,13 +1344,14 @@ internal fun characterPhotoInput(
         // Identity is said once here; the reference legend below only says which image is the face.
         append("Subject: ").append(name.trim().ifBlank { "the character" })
         cast?.person?.takeIf { it.isNotBlank() }?.let { append(", ").append(it.trim().trimEnd('.')) }
-        if (faceReference)
-            append(" — exactly the person in the face reference images: same face, facial proportions, eye colour, skin tone, apparent age and build; outfit, hair, pose, light, background and camera angle may change, the face may not")
-        else append(" — the same person and face in every photo, as described below")
-        append(".\n")
         // A native face reference carries the detailed identity. Without one, use only a bounded
         // description from the dedicated visual profile; do not export Character canon/profile/chat.
         val conciseAppearance = conciseAppearance(identity, if (faceReference) 300 else 900)
+        if (faceReference)
+            append(" — exactly the person in the face reference images: same face, facial proportions, eye colour, skin tone, apparent age and build; outfit, hair, pose, light, background and camera angle may change, the face may not")
+        // «As described below» only when something is (the user's permission, 2026-10-18, docs/PHOTO_FREEZE.md).
+        else if (conciseAppearance.isNotBlank()) append(" — the same person and face in every photo, as described below")
+        append(".\n")
         if (conciseAppearance.isNotBlank()) append("Appearance: ").append(conciseAppearance).append(".\n")
     }
     if (currentRequest.isNotBlank()) append("Current request: ").append(currentRequest.trim()).append('\n')

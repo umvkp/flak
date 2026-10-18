@@ -1,0 +1,86 @@
+package dev.flak.ai
+
+import dev.flak.ai.domain.character.HISTORY_GAP_MS
+import dev.flak.ai.domain.character.PhotoRequest
+import dev.flak.ai.domain.character.VisualIdentity
+import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.character.characterPhotoInput
+import dev.flak.ai.domain.visual.OutfitContinuity
+import dev.flak.ai.domain.visual.PoseWords
+import dev.flak.ai.domain.visual.ShotRelation
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+/**
+ * The user's permission, 2026-10-18 (docs/PHOTO_FREEZE.md): (a) the previous photo's clothing does not carry over a pause of
+ * more than 3 hours or a conversation that changed it; (b) no «as described below» without a description; (c) no pose or
+ * framing the user did not ask for («raised hips», «hips pushed back», «filling the frame»). Backup 2026-10-18 06:26.
+ */
+class PhotoNaturalnessTest {
+    private val photoAt = 1_000_000_000L
+
+    @Test fun aNightBetweenThePhotoAndTheRequestEndsItsClothing() {
+        // Ksyusha: the stairwell selfie at 23:35, the last line at 23:55, «фото попи» at 06:02.
+        val lines = listOf(photoAt + 20 * 60_000L)
+        assertTrue(OutfitContinuity.ended(photoAt, lines, photoAt + 6 * 3_600_000L + 27 * 60_000L, listOf("Надобраніч, любий.")))
+    }
+
+    @Test fun aPauseRightAfterThePhotoCountsToo() {
+        assertTrue(OutfitContinuity.ended(photoAt, listOf(photoAt + HISTORY_GAP_MS + 1), photoAt + HISTORY_GAP_MS + 60_000, listOf("Привіт")))
+    }
+
+    @Test fun herTakingHerClothesOffEndsThem() {
+        val soon = photoAt + 60_000
+        assertTrue(OutfitContinuity.ended(photoAt, listOf(soon), soon + 60_000, listOf("Ну нарешті) Заходжу, знімаю це все з себе — куртка, шарф, все мокре від снігу.")))
+        assertTrue(OutfitContinuity.ended(photoAt, listOf(soon), soon + 60_000, listOf("Я заходжу ти вже роздягнена і розставила ноги")))
+        assertTrue(OutfitContinuity.ended(photoAt, listOf(soon), soon + 60_000, listOf("Скинула футболку і лягла")))
+        assertTrue(OutfitContinuity.ended(photoAt, listOf(soon), soon + 60_000, listOf("I took off my dress")))
+    }
+
+    @Test fun aMomentThatGoesOnKeepsThem() {
+        val soon = photoAt + 60_000
+        // «Скинь фото», «знімаю відео» and ordinary talk are no change of clothes; a minute after the photo.
+        assertFalse(OutfitContinuity.ended(photoAt, listOf(soon, soon + 1), soon + 60_000,
+            listOf("Скинь ще одне фото", "Знімаю відео для тебе", "Кава на столі, сідай.", "Скидаю тобі фото зараз")))
+    }
+
+    private fun brief(vararg pairs: Pair<String, String>) = JSONObject().apply { pairs.forEach { (k, v) -> put(k, v) } }
+
+    @Test fun anUnaskedRaisedPoseAndAFilledFrameAreNotWritten() {
+        // Yulia 05:57 «Покажи фото попи» and 06:16 «Фото попи в ліжку» (Seedream refused both).
+        val o = PoseWords.unasked(brief(
+            "composition" to "waist-to-thigh view from behind at a slight angle, camera about an arm's length away at hip level, her back and bare bottom filling the frame as she glances back over her shoulder",
+            "posture" to "standing with her back to the camera, hips pushed back slightly, glancing back over her shoulder",
+            "clothing" to "the bedding draped low across her back and hips",
+        ), "Покажи фото попи")
+        assertEquals("waist-to-thigh view from behind at a slight angle, camera about an arm's length away at hip level, her back and bare bottom in view as she glances back over her shoulder", o.getString("composition"))
+        assertEquals("standing with her back to the camera, glancing back over her shoulder", o.getString("posture"))
+        assertEquals("what is visible is never touched", "the bedding draped low across her back and hips", o.getString("clothing"))
+        val bed = PoseWords.unasked(brief("posture" to "lying on her stomach, hips slightly raised, her back to the camera"), "Фото попи в ліжку")
+        assertEquals("lying on her stomach, her back to the camera", bed.getString("posture"))
+        val raised = PoseWords.unasked(brief("composition" to "shot from behind, her back and raised hips in view"), "Фото попи в ліжку")
+        assertEquals("shot from behind, her back in view", raised.getString("composition"))
+    }
+
+    @Test fun aPoseTheUserAskedForStays() {
+        val o = PoseWords.unasked(brief("posture" to "on her knees, hips raised, back arched"), "Стань раком і прогнись")
+        assertEquals("on her knees, hips raised, back arched", o.getString("posture"))
+    }
+
+    private fun input(identity: VisualIdentity, labels: List<String>) = characterPhotoInput(
+        name = "Юля", identity = identity, scene = VisualScene(location = "shower"), request = PhotoRequest("PORTRAIT", "", "", null, null, true),
+        currentRequest = "Юля фото під душем.", referenceLabels = labels, freshScene = true, shotRelation = ShotRelation.UNSPECIFIED,
+        style = "RAW_PHONE", natural = true, avoid = emptyList(),
+    )
+
+    @Test fun noDescriptionIsPromisedWhenThereIsNone() {
+        // Yulia: her one face reference off, «Зовнішність» empty.
+        val bare = input(VisualIdentity(), emptyList())
+        assertFalse(bare, bare.contains("as described below"))
+        assertTrue(bare, bare.startsWith("Subject: Юля."))
+        val described = input(VisualIdentity(hair = "long dark-blond hair"), emptyList())
+        assertTrue(described, described.contains("the same person and face in every photo, as described below"))
+        assertTrue(described, described.contains("Appearance: "))
+    }
+}

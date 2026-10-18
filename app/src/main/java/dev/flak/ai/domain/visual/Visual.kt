@@ -1179,7 +1179,7 @@ constructor(
         // route() gives every turn of the user its reading (continuesScene); the rest (her own photo) reads the words alone.
         val continueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
         trace.sceneContinuation = continueScene
-        val stored = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
+        val storedPhoto = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
         else if (continueScene) VisualScene.parse(state.scene).takeUnless { it.isEmpty } ?: photos.scene(character, scope.conversation.id) else VisualScene()
         val priorPhotoType = if (continueScene) selection.primary?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }?.takeIf { it.isNotBlank() } else null
@@ -1195,6 +1195,18 @@ constructor(
         val lastMessageAt = dao.recentHistory(scope.conversation.id, 6).filter { it.id != user?.id && (it.role == "user" || it.role == "assistant") && it.created < (user?.created ?: Long.MAX_VALUE) }
             .maxOfOrNull { it.created } ?: 0L
         val world = CharacterWorld.parse(state.world).now(lastPhotoAt, lastMessageAt, System.currentTimeMillis())
+        // What she wore in the previous photo is what she wears now only while that moment goes on. After a pause of
+        // HISTORY_GAP_MS between that photo and this request (CTX-10), or when the conversation since it changed her clothes, it
+        // is history: 2026-10-18, Ksyusha — her stairwell selfie at 23:35 in a jacket and scarf, «знімаю … куртка, шарф» at 23:37,
+        // undressed at 23:41, six hours of night, and «фото попи» at 06:02 put her in bed in the jacket and scarf. With the user's
+        // permission (docs/PHOTO_FREEZE.md): «одяг попереднього кадру не переходить через паузу понад 3 години і коли розмова його
+        // змінила». Only the clothing: identity, and the place by the scene's own rules, are unchanged.
+        val stored = storedPhoto.takeIf { it.clothing.isNotBlank() && lastPhotoAt > 0 }?.let { s ->
+            val since = dao.recentHistory(scope.conversation.id, 200)
+                .filter { (it.role == "user" || it.role == "assistant") && it.created > lastPhotoAt && it.created < (user?.created ?: Long.MAX_VALUE) }
+            if (OutfitContinuity.ended(lastPhotoAt, since.map { it.created }, user?.created ?: System.currentTimeMillis(), since.map { it.text }))
+                s.copy(clothing = "") else s
+        } ?: storedPhoto
         // The brief reads the Character's latest prose only through the decision's live quote; a
         // Character reply merely existing (true in almost every chat) gave it nothing to add, yet it
         // bought a scene brief for every bare «скинь фото».
@@ -1763,6 +1775,11 @@ constructor(
                 // since 14.10 the state words were refused 11 of 20 times, the camera's words 8 of 36 (docs/PHOTO_FREEZE.md).
                 append("Undress is said as what the camera sees in that moment, never as a state or a display: «her bare back and the curve of her bottom visible from behind», «the towel slipped low on her hips», «undressed after the shower» — not «no clothing», «nothing on», «naked», «nude», «exposed», «presenting», «showing … for him». ")
                 append("Composition: one coherent photographic scene — the shot size the latest message asks for (close-up, waist-up, three-quarter, full length), where the camera is (its distance — an arm's length, a step back, across the room — and its height — eye, chest, hip or floor level), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face. ")
+                // The user, 2026-10-18, with three of the 14.10 photos they want («коли я прошу фото попи в душі я хочу щоб виходили
+                // такі фото бо зараз більше не виходять»): her whole figure or three-quarters in the steamy bathroom, standing, weight on
+                // one hip, glancing back over her shoulder, the room around her. The 14.10 prompts had no composition line; today's
+                // briefs cropped to the part («waist-to-thigh», «close enough to frame her lower back and bottom», «filling the frame»).
+                append("A request to see a part of her («фото попи», «покажи груди», «ніжки») is a photo of her with that part in view — her whole figure or three-quarters in the place, the room around her, seen from the side that shows it, her face glancing back over her shoulder when it is from behind, an everyday standing or lying pose — never a crop to that part, unless the latest message asks for a close-up. ")
                 // 16.10 06:53: «SELFIE — front camera at arm's length» with «shot from behind»; 07:05: «from slightly behind, her bare
                 // breasts visible»; 06:33: «a phone held up for the mirror shot» while the user takes the photo (from an earlier scene).
                 append("The composition, photo_type and taken_by describe one possible shot: a view from behind is never her selfie at arm's length (someone else, a propped phone or a mirror takes it), and what is on her front is seen from the front or the side. ")
@@ -1807,7 +1824,7 @@ constructor(
             catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
             catch (_: Exception) { null }
         if (answer != null && answer.isBlank()) throw ScenePreparationFailed(null)
-        val o = json(answer) ?: return null
+        val o = json(answer)?.let { PoseWords.unasked(it, user?.text.orEmpty()) } ?: return null
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()
@@ -1915,4 +1932,60 @@ object AlternativeText {
             same(text, basis.rejectedPrompt) || same(text, basis.request)
 
     private fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+}
+
+/**
+ * Whether the previous photo's clothing has stopped being what she wears now (the user's permission, 2026-10-18,
+ * docs/PHOTO_FREEZE.md): a pause of [dev.flak.ai.domain.character.HISTORY_GAP_MS] anywhere between that photo and the request,
+ * or a line since it that changes clothes (either of them: «знімаю куртку», «роздягнена», «переодяглась», "took off").
+ * The words only stop carrying a description forward; what she wears is then the brief's reading of the exchange.
+ */
+object OutfitContinuity {
+    /** Words that are a change of clothes on their own. */
+    private val CHANGE = Regex("(?iu)(роздяг|переодяг|раздев|переоде|undress|naked|changed into|getting changed)")
+
+    /** A taking-off or putting-on verb near a garment or «з себе» («знімаю це все з себе — куртка, шарф»; «скинула футболку»). */
+    private val VERB_NEAR_GARMENT = Regex(
+        "(?iu)(зн[іи]ма|зняла|зняв|скинула|скинув|скидаю|скидає|вдяга|вдягну|вдягла|одягну|одягла|наді(ла|ну|ва)|сним|снял|надел|take off|took off|taking off|put on|puts on)" +
+            "[^.!?\\n]{0,40}?(з\\s+себе|с\\s+себя|куртк|шарф|светр|кофт|футболк|сорочк|блуз|сукн|плат|спідниц|юбк|джинс|штан|шорт|ліфчик|лифчик|трусик|білизн|белье|халат|рушник|полотенц|піжам|пижам|колготк|панчох|чулк|туфл|кросівк|jacket|scarf|sweater|shirt|dress|skirt|jeans|pants|trousers|bra|panties|underwear|robe|towel|clothes)"
+    )
+
+    fun ended(photoAt: Long, messagesAt: List<Long>, requestAt: Long, texts: List<String>): Boolean {
+        val times = (listOf(photoAt) + messagesAt.sorted() + requestAt)
+        return times.zipWithNext().any { (a, b) -> b - a >= dev.flak.ai.domain.character.HISTORY_GAP_MS } || texts.any { CHANGE.containsMatchIn(it) || VERB_NEAR_GARMENT.containsMatchIn(it) }
+    }
+}
+
+/**
+ * A pose and a framing the user did not ask for are not written (the user's permission, 2026-10-18, docs/PHOTO_FREEZE.md: «поза
+ * без "raised hips / hips pushed back" і кадр без "filling the frame", коли я цього не просив»). The brief's own rule (rc.19:
+ * an everyday pose, no raised hips) was not kept by DeepSeek: 2026-10-18 «Покажи фото попи», «Фото попи в ліжку» and «Фото
+ * задниці» came with «hips pushed back slightly», «hips slightly raised», «her back and raised hips», «filling the frame» — a
+ * staged frame, not a moment. Removed from the brief's values when the user's words name no such pose or framing; what is
+ * visible (the clothing, the view, the place) is never touched.
+ */
+object PoseWords {
+    /** The user asked for this pose or framing themselves: then it stays as the brief wrote it. */
+    private val ASKED = Regex("(?iu)(прогн|прогин|відкопил|оттопыр|підійм|підніми|підняла|піднімі|задер|задр|раком|догі|hips|arch|прогиб|выгн|вигн|крупн|на весь кадр|весь кадр|fill)")
+
+    private val UNASKED = listOf(
+        // «with her hips slightly raised», «hips pushed back slightly», «one hip slightly shifted» stays (an everyday stance)
+        Regex("(?i),?\\s*(with\\s+)?(her\\s+)?hips\\s+(slightly\\s+|a\\s+little\\s+|gently\\s+)?(raised|lifted|pushed\\s+back|pushed\\s+out|arched|up)(\\s+(slightly|a\\s+little))?"),
+        Regex("(?i)(,|\\s+and)?\\s*(her\\s+)?(slightly\\s+)?(raised|lifted)\\s+hips"),
+        Regex("(?i),?\\s*(her\\s+)?(bottom|buttocks|butt)\\s+(slightly\\s+)?(raised|lifted|pushed\\s+out|pushed\\s+back)"),
+    )
+    private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+)?frame")
+    private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting")
+
+    fun unasked(o: org.json.JSONObject, request: String): org.json.JSONObject {
+        if (ASKED.containsMatchIn(request)) return o
+        FIELDS.forEach { key ->
+            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            var t = UNASKED.fold(v) { acc, r -> r.replace(acc, "") }
+            t = FILLING.replace(t, "in view")
+            t = t.replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")
+            if (t != v) o.put(key, t)
+        }
+        return o
+    }
 }
