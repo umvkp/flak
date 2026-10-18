@@ -166,6 +166,7 @@ class ChatScrollController(
             if (!scrolling && dragged) {
                 withFrameNanos { }
                 follow = atEnd
+                diag("drag settled follow=$follow")
                 dragged = false
             }
         }
@@ -192,22 +193,23 @@ class ChatScrollController(
             // the list was scrolled by something other than a drag (accessibility, a test, a restored position). The reader
             // is elsewhere now; following them back was a fight (AppUiTest: the older history never loaded).
             if (was != null && was.gap < gap && now.count == was.count && now.viewport == was.viewport &&
-                now.padding == was.padding && (now.lastSize == was.lastSize || now.lastSize < 0)) { follow = false; return@collect }
+                now.padding == was.padding && (now.lastSize == was.lastSize || now.lastSize < 0)) { diag("follow off: moved by another scroll was=$was now=$now"); follow = false; return@collect }
             try {
                 when {
                     // Never scrollToItem from here: it measures on the spot, and mid-layout the lazy list reused a node twice
                     // («node attached multiple times», RegenerateUiTest). A request is applied by the next measure.
-                    gap == Int.MAX_VALUE -> list.requestScrollToItem(lastIndex.coerceAtLeast(0), END)
+                    gap == Int.MAX_VALUE -> { diag("follow: end not in view, to the last item now=$now"); list.requestScrollToItem(lastIndex.coerceAtLeast(0), END) }
                     gap > glideStepPx -> {
                         // A step taller than the screen at once — a reply held until it was whole, a long card — is shown from its
                         // beginning: followed to its end, the list threw the thread by a screen and more in a few frames and the
                         // user started reading from the end (ChatMotionAuditUiTest, rc.33). Its beginning stops at the top.
                         val newest = list.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == list.layoutInfo.totalItemsCount - 1 }
                         val room = newest?.offset?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+                        diag("follow: glide gap=$gap room=$room now=$now")
                         list.animateScrollBy(minOf(gap, room).toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
-                        if (room < gap) follow = false
+                        if (room < gap) { diag("follow off: shown from its beginning gap=$gap room=$room"); follow = false }
                     }
-                    else -> list.scrollBy(gap.toFloat())
+                    else -> { diag("follow: step gap=$gap now=$now"); list.scrollBy(gap.toFloat()) }
                 }
             } catch (e: CancellationException) {
                 // The user's drag took the list over; a cancelled screen still ends here.
