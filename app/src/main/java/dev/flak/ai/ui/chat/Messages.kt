@@ -188,6 +188,14 @@ val LocalRoleMark = staticCompositionLocalOf<((Message, Boolean) -> Unit)?> { nu
  */
 val LocalBrandedWaiting = staticCompositionLocalOf { false }
 
+/**
+ * Whether a reply is drawn in a bubble. The user, 2026-10-18: «прибери бульбашки — вони потрібні лише коли код є чи форматування»;
+ * ChatGPT writes its reply on the page too (MessageMarkdownContent, a bubble only for a quote). The main, project and agent
+ * chats write the reply on the page; code, tables and quotes keep their own surfaces. A character chat is a messenger and keeps
+ * its bubble (in the palettes that have one).
+ */
+val LocalReplyBubble = staticCompositionLocalOf { true }
+
 /** In a character chat: the user keeps a reply FlaK held to be the model's own addition as the character's development. */
 val LocalModelOwnMark = staticCompositionLocalOf<((Message) -> Unit)?> { null }
 
@@ -578,7 +586,7 @@ fun AssistantMessage(
                 val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
                 // FlaK Graphite writes the reply on the page (ThemeLayout.assistantBubble off): the same surface and the same
                 // measured bounds, without its colour and inner padding, so the text starts at the chat column's edge.
-                val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble
+                val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble && LocalReplyBubble.current
                 Surface(
                     modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth),
                     // On the page the surface has no shape: its rounded corner clipped the first letter of the first and last
