@@ -782,6 +782,49 @@ class CharacterVisualIsolationTest {
     }
 
     /**
+     * ROUTE-14: a bare «Ще)» after her words asks for more words (Pixel 10, 2026-10-19 17:59 and 18:20: «Ще)» after her description
+     * and «Ще ще ще» after her line each became a photo). The decision owns it and is told so; the request shows what it reads.
+     */
+    @Test
+    fun aBareMoreAfterHerWordsIsToldAsMoreWords() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val decisions = mutableListOf<String>()
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    synchronized(decisions) { decisions += body }
+                    answer(if (body.trimEnd().endsWith("Скинь фото\"}]}") || body.contains("Latest user turn: Скинь фото\"")) JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото").toString()
+                        else JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE").toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "PORTRAIT").put("location", "bed").toString())
+                else -> sse("А далі — повільно, по колу ❤️")
+            }
+        }
+        val c = character("more-words", "Юля", "", refSeed = 43)
+        // As on the device: her photo earlier in the chat, so the word rules read «Ще» as another photo and ask the decision.
+        assertEquals("her earlier photo", 1, JSONArray(send(c, "Скинь фото").images).length())
+        val photos = images
+        decisions.clear()
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Опиши що ти мені зробиш", status = "Completed"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Спочатку пальці, повільно, по колу, і я дивлюсь тобі в обличчя.", status = "Completed"))
+        }
+        val reply = send(c, "Ще)")
+        assertEquals("«Ще» reaches the decision", 1, decisions.size)
+        val asked = decisions.single()
+        assertTrue("the decision is told a bare «ще» asks for more of the line before it",
+            asked.contains("asks for more of what the line right before it gave: after her words (a description, a story, a reply) it asks for more words"))
+        assertTrue("and reads her description as that line", asked.contains("Character prose: Спочатку пальці"))
+        assertEquals("no photo", photos, images)
+        assertEquals("[]", reply.images)
+    }
+
+    /**
      * ROUTE-13: «Так» to her «що саме тобі показати» was talk to the word rules, so the decision was never asked; her model
      * called the photo tool, FlaK held it as her offer and cut «надсилаю» out of her line (Pixel 10, 2026-10-19 16:27, 16:31:
      * «персонаж сам хоче скинути фото а воно не йде»). Her call now asks the decision; only its reading of the user's words
