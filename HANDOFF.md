@@ -2,6 +2,7 @@
 
 - Backup `backups/2026-10-19-rc10-photos/` (21:46, rc.10; `timeline.txt`). Ten photo turns 20:08–21:32: delivered in 21–72 s (decision 1–4 s, 15–17 s at 21:30+ when DeepSeek was slow: 10 s timeout and a retry; the brief unmeasured; Seedream 15–42 s); 21:28 Seedream 5.0 Pro moderation; 21:30 cancelled after 103 s with unknown status; 21:26 «Покажи фото» → Maks's chest in the frame (the brief ignored IMG-47); 21:32 «Покажи свій зад» → words, her line «Слухай, не дійшло. .».
 - Fixed: IMG-51 (with the user's permission, frozen brief, `others_quote` and one re-ask, fingerprint `d5aec52b…`, tag `photo-frozen-6.0.0-rc.11`); ROUTE-15 («свій/твій» after a show/send verb, the reflexive told to the decision; the bare forms made «на свій розсуд» a photo and were narrowed before the release); CHR-12 (cut punctuation); dated backup name; `visual.briefMs` and `route.decision` recorded. IMG-50 Venice (`e11aa1e`).
+- rc.11 (APK `0d1ca73a…c101`, `releases/FlaK-6.0.0-rc.11/`): full suite 2004/2004, lint 0; installed on Pixel 10 over rc.10, data kept, launches without a FATAL. Venice and the photo fixes are not checked on the device (paid).
 - For the user: refresh the Venice provider's model list and choose a Venice edit model (Qwen Edit Uncensored) as Yulia's image model for photos with her face.
 - Not merged: agents block B on `refs/heads/claude/jovial-lalande-7b5a40` (AGT-06, its own session); block E not done (stopped twice by a safety filter).
 
