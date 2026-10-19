@@ -1,3 +1,10 @@
+## 6.0.0-rc.11 (2026-10-19, VERSION_CODE 193): photo chain audit, Venice
+
+- Backup `backups/2026-10-19-rc10-photos/` (21:46, rc.10; `timeline.txt`). Ten photo turns 20:08–21:32: delivered in 21–72 s (decision 1–4 s, 15–17 s at 21:30+ when DeepSeek was slow: 10 s timeout and a retry; the brief unmeasured; Seedream 15–42 s); 21:28 Seedream 5.0 Pro moderation; 21:30 cancelled after 103 s with unknown status; 21:26 «Покажи фото» → Maks's chest in the frame (the brief ignored IMG-47); 21:32 «Покажи свій зад» → words, her line «Слухай, не дійшло. .».
+- Fixed: IMG-51 (with the user's permission, frozen brief, `others_quote` and one re-ask, fingerprint `d5aec52b…`, tag `photo-frozen-6.0.0-rc.11`); ROUTE-15 («свій/твій» after a show/send verb, the reflexive told to the decision; the bare forms made «на свій розсуд» a photo and were narrowed before the release); CHR-12 (cut punctuation); dated backup name; `visual.briefMs` and `route.decision` recorded. IMG-50 Venice (`e11aa1e`).
+- For the user: refresh the Venice provider's model list and choose a Venice edit model (Qwen Edit Uncensored) as Yulia's image model for photos with her face.
+- Not merged: agents block B on `refs/heads/claude/jovial-lalande-7b5a40` (AGT-06, its own session); block E not done (stopped twice by a safety filter).
+
 ## 6.0.0-rc.10 (2026-10-19, VERSION_CODE 192): generated-reference warning, the appearance tab keeps its place
 
 - IMG-49 (cherry-picked `a478763` from `claude/generated-reference-warning`, made by its own session): the profile names a face or body reference that is byte for byte a FlaK-generated image (`SameBytes`, shared with `OwnPhotos`); a warning only.
