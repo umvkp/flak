@@ -984,7 +984,12 @@ constructor(
         val acceptsRefs = support != Support.UNSUPPORTED
         // Identity comes only from the character's own canonical references — never from generated
         // images: a generated shot is at most a scene hint and is never stored as a reference.
-        val selection = ReferenceSelection.forChat(characters.references(character.id), dev.flak.ai.data.ChatConfig.of(scope.conversation))
+        // A photo with no face found is never sent as her face (the user, 2026-10-19): the face comes only from a picture that has one.
+        val profileRefs = characters.references(character.id)
+        val faceless = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            profileRefs.filter { !it.isDocument && it.enabled && IdentityImage.hasFace(it.path) == false }.map { it.id }.toSet()
+        }
+        val selection = ReferenceSelection.forChat(profileRefs, dev.flak.ai.data.ChatConfig.of(scope.conversation), hasFace = { it.id !in faceless })
         val identitySet = selection.identity
         val identityRequired = identitySet.primaryFace != null && request.type != "ENVIRONMENT"
         context.trace?.let {

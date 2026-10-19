@@ -164,13 +164,17 @@ data class IdentitySet(
         const val MAX_FACES = 3
         const val MAX_BODY = 1
 
-        fun of(all: List<CharacterReference>): IdentitySet {
+        /**
+         * [hasFace]: whether a photo shows a face. A photo without one is never the face, tagged «Обличчя» or not (the user,
+         * 2026-10-19: «фото без обличчя не йде як обличчя»); a photo whose face cannot be checked counts as one.
+         */
+        fun of(all: List<CharacterReference>, hasFace: (CharacterReference) -> Boolean = { true }): IdentitySet {
             val photos = all.filter { !it.isDocument && it.enabled }.sortedWith(compareBy<CharacterReference> { it.sortOrder }.thenBy { it.created })
             // Face references from the default set first; if none is in it, any enabled face photo.
             // Deterministic order: the reference the user marked PRIMARY first, then manual order.
-            val tagged = photos.filter { ReferenceTag.FACE in it.tagList }.let { f -> f.filter { it.inDefaultSet }.ifEmpty { f } }.sortedBy { if (it.role == "PRIMARY") 0 else 1 }
+            val tagged = photos.filter { ReferenceTag.FACE in it.tagList && hasFace(it) }.let { f -> f.filter { it.inDefaultSet }.ifEmpty { f } }.sortedBy { if (it.role == "PRIMARY") 0 else 1 }
             val untagged = photos.filter { r -> r.inDefaultSet && r.tagList.all { it == ReferenceTag.OTHER } }
-            val faces = tagged.ifEmpty { untagged.take(1) }
+            val faces = tagged.ifEmpty { listOfNotNull(untagged.firstOrNull { hasFace(it) }) }
             val body = photos.filter { r -> r.tagList.any { it == ReferenceTag.BODY || it == ReferenceTag.ANATOMY } && r !in faces }
             return IdentitySet(faces.firstOrNull(), faces.drop(1).take(MAX_FACES - 1), body.take(MAX_BODY), assumed = tagged.isEmpty() && faces.isNotEmpty())
         }
@@ -185,10 +189,10 @@ data class IdentitySet(
  */
 data class ReferenceSelection(val references: List<CharacterReference>, val explicit: Boolean, val identity: IdentitySet = IdentitySet(null, emptyList(), emptyList())) {
     companion object {
-        fun forChat(all: List<CharacterReference>, config: ChatConfig): ReferenceSelection {
+        fun forChat(all: List<CharacterReference>, config: ChatConfig, hasFace: (CharacterReference) -> Boolean = { true }): ReferenceSelection {
             val photos = all.filter { !it.isDocument && it.enabled }
             val chosen = config.references
-            val identity = IdentitySet.of(all)
+            val identity = IdentitySet.of(all, hasFace)
             return if (chosen != null) ReferenceSelection(photos.filter { it.id in chosen }, explicit = true, identity = identity)
             else ReferenceSelection(photos, explicit = false, identity = identity)
         }

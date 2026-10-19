@@ -87,6 +87,39 @@ object IdentityImage {
         }.getOrDefault(value)
     }
 
+    private val faceSeen = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Whether a decoded picture shows a face; null when it cannot be told. Robolectric has no face detector: there nothing is
+     * decided, as on a device whose detector cannot run. Replaceable in tests.
+     */
+    @Volatile var faceCheck: (Bitmap) -> Boolean? = { b -> if (android.os.Build.FINGERPRINT == "robolectric") null else detector(b) != null }
+
+    /** Forgets what [hasFace] remembered (tests). */
+    fun forgetFaces() = faceSeen.clear()
+
+    /**
+     * Whether the picture at [path] shows a face: false when the detector finds none, null when the file cannot be read (then
+     * nothing is decided by it). Remembered per file version. The user, 2026-10-19 (backup 13:31): Yulia's only enabled photo,
+     * «2340.jpg», had no face in it; FlaK sent it as «Юля's face — the identity to keep exactly», and every photo came with
+     * another woman's face.
+     */
+    fun hasFace(path: String): Boolean? {
+        val file = File(path)
+        if (!file.isFile) return null
+        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        faceSeen[key]?.let { return it }
+        val found = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(path, it) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val sample = Integer.highestOneBit((maxOf(bounds.outWidth, bounds.outHeight) / 1024).coerceAtLeast(1))
+            val small = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            faceCheck(small)
+        }.getOrNull() ?: return null
+        faceSeen[key] = found
+        return found
+    }
+
     private fun detect(bitmap: Bitmap): Face? {
         // android.media.FaceDetector wants RGB_565 and an even width.
         val width = bitmap.width - bitmap.width % 2

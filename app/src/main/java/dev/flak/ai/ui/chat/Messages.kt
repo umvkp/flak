@@ -707,6 +707,12 @@ fun AssistantMessage(
             Text(stringResource(R.string.img_after_refusal), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp).testTag("image-after-refusal"))
+        // A character's photo made with no photo of her face says so (the user, 2026-10-19: «попереджай, якщо в персонажа немає
+        // увімкненого фото обличчя»): the face in it was invented by the image model.
+        if (images.isNotEmpty() && meta.visual?.optBoolean("noFaceReference") == true && meta.visual.optString("resolvedSubject").isNotBlank())
+            Text(stringResource(R.string.img_no_face_reference, meta.visual.optString("resolvedSubject")), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 6.dp).testTag("image-no-face-reference"))
         if (generatingImage)
             ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, rawMeta.optString("imagePhase"), rawMeta.optLong("imagePhaseStartedAt", message.created))
         if (video.isNotBlank()) GeneratedVideo(video)

@@ -363,6 +363,16 @@ constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
     val loops = characters.loopsFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val references = characters.referencesFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Whether an enabled photo of her shows a face — the one the photos take her face from (IdentitySet, IdentityImage.hasFace).
+     * Yulia, 2026-10-19: the only photo on had no face, and every photo came with another woman's face.
+     */
+    val hasFacePhoto = references.map { refs ->
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            dev.flak.ai.domain.character.IdentitySet.of(refs) { dev.flak.ai.domain.character.IdentityImage.hasFace(it.path) != false }.primaryFace != null
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val chats = dao.ownerChats(ConversationType.CHARACTER.name, id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val projects = dao.projects().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val photos = MutableStateFlow<List<CharacterPhoto>>(emptyList())
@@ -1263,6 +1273,7 @@ private fun MemoryEditor(existing: MemoryRecord?, ownerName: String, dismiss: ()
 @Composable
 private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Character) -> Unit) {
     val refs by vm.references.collectAsStateWithLifecycle()
+    val hasFacePhoto by vm.hasFacePhoto.collectAsStateWithLifecycle()
     val v = VisualIdentity.parse(c.visualIdentity)
     fun visual(next: VisualIdentity) = update(c.copy(visualIdentity = next.toJson().toString()))
     var newTags by remember { mutableStateOf(listOf(ReferenceTag.FACE)) }
@@ -1283,6 +1294,8 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     val noIdentity = photos.none { it.enabled } && listOf(v.face, v.body, v.hair, v.eyes, v.skin, v.features, v.visualCanon).all { it.isBlank() }
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (noIdentity) item { SettingsGroup { SettingsNote(stringResource(R.string.char_no_identity_warning), Modifier.testTag("no-identity-warning"), color = MaterialTheme.colorScheme.error) } }
+        // Photos are on, but none shows her face: the image model invents one (the user, 2026-10-19).
+        else if (!hasFacePhoto) item { SettingsGroup { SettingsNote(stringResource(R.string.char_no_face_photo_warning), Modifier.testTag("no-face-photo-warning"), color = MaterialTheme.colorScheme.error) } }
         item {
             SettingsGroup(stringResource(R.string.e9_character_refs_and_files), footer = stringResource(R.string.e9_character_refs_hint)) {
                 refs.forEach { r ->

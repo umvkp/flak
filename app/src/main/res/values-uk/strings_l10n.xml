@@ -425,6 +425,7 @@
     <string name="img_no_image_returned">Провайдер не повернув зображення</string>
     <string name="img_not_created">Зображення не створено</string>
     <string name="img_after_refusal">Найближчий варіант після відмови генератора</string>
+    <string name="img_no_face_reference">Обличчя вигадане: для персонажа «%1$s» не ввімкнено жодного фото з обличчям (профіль → Референси)</string>
     <string name="retry_message_missing">Повідомлення не знайдено</string>
     <string name="retry_no_failed_image">Немає невдалого зображення</string>
     <string name="retry_not_character_chat">Це не чат персонажа</string>
