@@ -1,3 +1,10 @@
+## 6.0.0-rc.2 (2026-10-19, VERSION_CODE 184): model pick in a new chat, «моя/твоя», FlaK G
+
+- **Main chat (UI-13):** in a new chat with no default model, the model picked in the list was kept as pending for the chat that didn't exist yet, but `textModel()` looked only at the global default. Send reopened the picker every time (the user, 07:20; «ау» in a new chat). The pending pick now counts (`ChatViewModel.model`). `NewChatModelChoiceTest#aNewMainChatSendsWithTheModelPickedBeforeItsFirstMessage` fails on the old code.
+- **Yulia's «моя/твоя» (CTX-12):** backup `backups/2026-10-19-rc1-yulia-perspective/` (07:31, 210 messages). The user's «Скажи мамі», «Твоя мама підходить» mean Yulia's mother. The extraction recorded «Максова мама…» in 4 open loops and «У Макса і Юлі спільна мама» in memory (from «Не моєю мамою а твоєю»). Yulia also answered «з твоєю мамою», «твоїй мамі» about her own mother. The legend for the helpers named «я/ти» but not possessives. Now `ownedBy` (extraction and summary: by the owner's name, never «моя/твоя», never «shared») and the short `ownership` line right before the reply. The frozen photo legend `speakerRoles` is unchanged. **The wrong memory «спільна мама» is still on the device:** the fix doesn't remove it; it should be deleted in Юля → Пам'ять.
+- The Gemini-style theme is shown as **«FlaK G»** (id/key `Graphite` kept).
+- Lint once crashed on an internal Kotlin analysis error (`KotlinIllegalArgumentExceptionWithAttachments`); the next lint run passed (0 errors).
+
 ## 6.0.0-rc.1 (2026-10-19, VERSION_CODE 183): smooth text, Gemini Graphite, theme guide
 
 - **APK** `releases/FlaK-6.0.0-rc.1/FlaK-6.0.0-rc.1-release.apk` (GriM v2 `ca144524…f8a4`, apksigner v2 verified, SHA-256 `76b5e71d59fc259b4f441caa77631e7c0c9941924a2446f60330fadd63134613`), with mapping. **Installed** on Pixel 10 over 5.0.0-rc.58 with data at the user's word («встановлюй», 07:17): versionCode 183, launch without FATAL, the open character chat (Юля, Mint) renders. Fade and Graphite not checked on the device yet.
