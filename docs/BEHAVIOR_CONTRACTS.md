@@ -172,6 +172,7 @@ Video consent and replay follow the same barrier: `CharacterVideoTest#consenting
 | UI-07 | The actions under a reply wait until its text is fully revealed, then stay in place. | `ReplyActionsUiTest#actionsWaitForTheLastRevealedLineAndThenStayInPlace` |
 | UI-06 | The writing row shows FlaK's waiting mark in every chat but a character's, no taller than the status text. | `MainChatSmoothStreamingUiTest#theMainChatWaitsWithFlaksMarkAndTheRowKeepsItsHeight`, `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
 | UI-05 | A held character reply grows in instead of jumping. | `MainChatSmoothStreamingUiTest#aHeldCharacterReplyGrowsInInsteadOfJumping` |
+| UI-21 | Switching a character's photo on the «Зовнішність» tab keeps the user at that photo: every block of the tab has its own key, so a warning that comes or goes on top never moves the list one block on. *(the user, 2026-10-19: «якщо я включаю якесь фото мене перекидає на інші налаштування»; the switch moved the screen to «Інше» and the description)* | `AppUiTest#switchingAPhotoKeepsTheTabWhereTheUserIs` |
 
 ## Changes of 2026-10-15 (5.0.0-rc.8): a photographer's wording
 

@@ -1939,6 +1939,39 @@ class AppUiTest {
         waitFor { compose.onAllNodesWithText("biography.md").fetchSemanticsNodes().isEmpty() }
     }
 
+    /**
+     * UI-21: switching a photo keeps the user where they are. A warning on top of the «Зовнішність» tab comes and goes with the
+     * switch, and the list kept the place, not the block: the user was moved on to «Інше» and the description (Pixel 10, 2026-10-19).
+     */
+    @Test
+    fun switchingAPhotoKeepsTheTabWhereTheUserIs() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            characters.save(dev.flak.ai.data.Character(id = "lina2", name = "Ліна"))
+            (1..8).forEach { i ->
+                val ref = referenceStore.add("lina2", "p$i.png", android.util.Base64.decode(pngOf(10 + i, 10 + i), android.util.Base64.DEFAULT), "image/png")
+                if (i < 8) characters.save(ref.copy(enabled = false))
+            }
+        }
+        launch()
+        clickDesc("Відкрити меню")
+        compose.onNodeWithText("Персонажі").performClick()
+        waitFor { compose.onAllNodesWithText("Ліна").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ліна").performClick()
+        waitFor { compose.onAllNodesWithText("Зовнішність").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Зовнішність").performScrollTo().performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Використовувати p8.png").fetchSemanticsNodes().isNotEmpty() }
+        val switch = compose.onNodeWithContentDescription("Використовувати p8.png").performScrollTo()
+        compose.waitForIdle()
+        val before = switch.fetchSemanticsNode().boundsInRoot.top
+        assertTrue("no warning yet: one photo is on", compose.onAllNodesWithTag("no-identity-warning").fetchSemanticsNodes().isEmpty())
+        switch.performClick()
+        waitFor { runBlocking { characters.references("lina2").none { it.enabled } } }
+        compose.waitForIdle()
+        val after = compose.onNodeWithContentDescription("Використовувати p8.png").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertEquals("the switched photo stays where it was", before, after, 4f)
+    }
+
     /** Simulates the on-screen keyboard: IME insets dispatched to the window (Robolectric has no IME). */
     private fun keyboard(heightPx: Int) {
         scenario!!.onActivity { a ->

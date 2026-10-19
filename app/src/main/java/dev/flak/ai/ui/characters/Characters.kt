@@ -1304,18 +1304,20 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
     // Nothing tells the generator who she is: no photo of her is on and the description is empty, so every photo is another woman
     // (Yulia, 2026-10-18 backup: her one face reference was off). Said here, where it is fixed; the photo pipeline is unchanged.
     val noIdentity = photos.none { it.enabled } && listOf(v.face, v.body, v.hair, v.eyes, v.skin, v.features, v.visualCanon).all { it.isBlank() }
+    // Every block has its own key: a warning on top comes and goes when a photo is switched, and with places for keys the list kept
+    // the place, not the block — the switch moved the user one block on, to «Інше» and the description (the user, 2026-10-19).
     LazyColumn(contentPadding = adaptivePadding(ContentWidth.Editor, top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (noIdentity) item { SettingsGroup { SettingsNote(stringResource(R.string.char_no_identity_warning), Modifier.testTag("no-identity-warning"), color = MaterialTheme.colorScheme.error) } }
+        if (noIdentity) item(key = "no-identity-warning") { SettingsGroup { SettingsNote(stringResource(R.string.char_no_identity_warning), Modifier.testTag("no-identity-warning"), color = MaterialTheme.colorScheme.error) } }
         // Photos are on, but none shows her face: the image model invents one (the user, 2026-10-19).
-        else if (!hasFacePhoto) item { SettingsGroup { SettingsNote(stringResource(R.string.char_no_face_photo_warning), Modifier.testTag("no-face-photo-warning"), color = MaterialTheme.colorScheme.error) } }
+        else if (!hasFacePhoto) item(key = "no-face-photo-warning") { SettingsGroup { SettingsNote(stringResource(R.string.char_no_face_photo_warning), Modifier.testTag("no-face-photo-warning"), color = MaterialTheme.colorScheme.error) } }
         // Her face or body comes from a picture FlaK generated: new photos copy that generated look (IMG-49). A warning only.
-        if (generated.isNotEmpty()) item {
+        if (generated.isNotEmpty()) item(key = "generated-reference-warning") {
             val names = generated.map { it.name }.filter { it.isNotBlank() }
             val text = if (names.isEmpty()) stringResource(R.string.char_generated_reference_warning_unnamed)
                 else stringResource(R.string.char_generated_reference_warning, names.joinToString(", "))
             SettingsGroup { SettingsNote(text, Modifier.testTag("generated-reference-warning"), color = MaterialTheme.colorScheme.error) }
         }
-        item {
+        item(key = "references") {
             SettingsGroup(stringResource(R.string.e9_character_refs_and_files), footer = stringResource(R.string.e9_character_refs_hint)) {
                 refs.forEach { r ->
                     androidx.compose.runtime.key(r.id) {
@@ -1327,8 +1329,8 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                 SettingsAction(stringResource(R.string.e9_character_add_files), FlakIcons.files) { replacing = null; runCatching { filePicker.launch(types) } }
             }
         }
-        item { SettingsGroup(stringResource(R.string.e9_character_new_photo_tags)) { TagChecks(newTags) { newTags = it } } }
-        item {
+        item(key = "new-photo-tags") { SettingsGroup(stringResource(R.string.e9_character_new_photo_tags)) { TagChecks(newTags) { newTags = it } } }
+        item(key = "appearance") {
             SettingsGroup(stringResource(R.string.e9_character_appearance_desc)) {
                 SettingsField { Field(stringResource(R.string.e9_character_face), v.face, 2) { visual(v.copy(face = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_body), v.body) { visual(v.copy(body = it)) } }
@@ -1340,7 +1342,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
                 SettingsField { Field(stringResource(R.string.e9_character_visual_canon), v.visualCanon, 2) { visual(v.copy(visualCanon = it)) } }
             }
         }
-        item {
+        item(key = "photo-style") {
             SettingsGroup(stringResource(R.string.e9_character_photo_style)) {
                 Column(Modifier.selectableGroup()) {
                     listOf("RAW_PHONE" to R.string.e9_character_style_phone, "NATURAL" to R.string.e9_character_style_natural, "EDITORIAL" to R.string.e9_character_style_editorial,
