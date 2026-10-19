@@ -2,6 +2,7 @@
 
 - Block D of `docs/AGENT_AUDIT_2026-10-19.md`. `GoogleSheetsTools`: `google_docs_create/append/replace` (`confirmDocs`, own title and button, the result cached by call, a created ID kept before the text fill), `google_drive_import` → `tableFrom` (Drive metadata; a Sheet as an XLSX export, falling back to the Sheets API when the export fails; a Doc is refused) → `AgentDatasets.import` in `LocalTools`. `GoogleApiClient`: `fileMetadata`, `downloadFile` (bytes, 150 MB, 180 s), `createDoc`, `updateDoc`.
 - Scope: Docs is `documents` (write) instead of `documents.readonly`. `GoogleAuth.validAccessToken` asks only for the scopes the account already holds (`authorize(scopes = …)`), so an old connection keeps `google_docs_read` and the rest until the user taps «Підключити»; the help in Connectors says to reconnect for Docs write. The real Google consent screen with the new scope is not checked on the device.
+- **Installed** on Pixel 10 over rc.3 with data (the user: «Так, встанови rc.5 на телефон»): versionCode 187, launch with 0 crashes. APK SHA-256 `8b065078c9aee12862921cf54c9fbd4e88fcf0e5d2b0949fa37e6c936b45ffa6`.
 - Contracts AGT-04, AGT-05; `GoogleSheetsToolsTest` +8 (`specsFollowTheGrantedScopes` now includes `google_drive_import` — the user's request).
 
 ## 6.0.0-rc.4 (2026-10-19, VERSION_CODE 186): agents with large tables, long runs within budget
