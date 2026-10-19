@@ -1,6 +1,6 @@
 ## 6.0.0-rc.1 (2026-10-19, VERSION_CODE 183): smooth text, Gemini Graphite, theme guide
 
-- **APK** `releases/FlaK-6.0.0-rc.1/FlaK-6.0.0-rc.1-release.apk` (GriM v2 `ca144524…f8a4`, apksigner v2 verified, SHA-256 `76b5e71d59fc259b4f441caa77631e7c0c9941924a2446f60330fadd63134613`), with mapping. **Not installed:** adb sees no Pixel.
+- **APK** `releases/FlaK-6.0.0-rc.1/FlaK-6.0.0-rc.1-release.apk` (GriM v2 `ca144524…f8a4`, apksigner v2 verified, SHA-256 `76b5e71d59fc259b4f441caa77631e7c0c9941924a2446f60330fadd63134613`), with mapping. **Installed** on Pixel 10 over 5.0.0-rc.58 with data at the user's word («встановлюй», 07:17): versionCode 183, launch without FATAL, the open character chat (Юля, Mint) renders. Fade and Graphite not checked on the device yet.
 - Main chat text: each portion the even-paced reveal adds fades in over 360 ms (`WordFade` in `ComposeProse.kt`), after Gemini/Claude/Grok. The user's recording 04:47 showed words popping in. «Новий рендер тексту» (COMPOSE_TEXT) is now **on by default** (`ExperimentalFeature.defaultOn`), because only that path fades; a stored «false» still turns it off. UI-08 rewritten. The TextView path is unchanged.
 - FlaK Graphite rebuilt on Mint's structure (colours only), with Gemini's palette from the user's APK `com.google.android.apps.bard` 1.0.995038376 (`aapt2 dump resources`): #1B1C1D / #282A2C / accent #A8C7FA; user bubble #37393B.
 - `docs/THEME_GUIDE.md`: full instructions for making a theme.
