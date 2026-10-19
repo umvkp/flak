@@ -589,6 +589,24 @@ class MediaRecoveryTest {
         assertTrue(imageBodies().last().getString("prompt").contains("the phone in one hand showing in the reflection, her other hand the only free one"))
     }
 
+    /** IMG-48: the reference gives only her face; her body is the profile's, sent in English as the brief wrote it. */
+    @Test
+    fun theReferenceGivesTheFaceAndTheProfileGivesTheBodyInEnglish() {
+        runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("body", "струнка, фігура 90/60/90").put("features", "великі груди").toString())) }
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bedroom","composition":"waist-up from the front","face_in_frame":true,"others_in_frame":"","taken_by":"USER","appearance":"slim, figure 90/60/90, large breasts"}"""
+        assertEquals("Completed", send(c, "Скинь фото").status)
+        val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
+        assertTrue("the brief gets her saved look to write in English", brief.replace("\\/", "/").contains("Saved appearance: струнка, фігура 90/60/90; великі груди"))
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.contains("Appearance: slim, figure 90/60/90, large breasts."))
+        assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
+        assertTrue(prompt, prompt.contains("the reference images give only her face, her body, figure and proportions are as Appearance below says"))
+        assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
+    }
+
     /** IMG-47: another person is in her photo only when the user asks for them; anatomy is said under every style. */
     @Test
     fun nobodyElseUnaskedAndAnatomyUnderEveryStyle() {
@@ -787,4 +805,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "13a9315dfb60040e823c0e4440113aa301abbce96f8e757666b7657c6c46a821"
+private const val FROZEN_PHOTO_FINGERPRINT = "de03a5e8f7ba8d03d6aeb6a448babfdb2df2d312a1bd391a4b8bb0129086a562"

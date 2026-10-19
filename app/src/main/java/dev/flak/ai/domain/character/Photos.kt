@@ -198,9 +198,11 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
      * (5.0.0-rc.9). The image model reads neither Cyrillic names nor the chat: Pixel 10 rc.5 08:37, Ksyusha with an empty visual
      * profile and only a face crop as reference, «no top, close-up centred on her chest» came as her head on a man's torso.
      */
-    val person: String = "") {
+    val person: String = "",
+    /** Her saved appearance in English, as the brief wrote it from the profile (6.0.0-rc.8): the generator reads no Ukrainian. */
+    val appearance: String = "") {
     fun toJson(): JSONObject = JSONObject().put("others", others).put("takenBy", takenBy).put("takenByWho", takenByWho)
-        .put("composition", composition).apply { faceInFrame?.let { put("faceInFrame", it) }; if (person.isNotBlank()) put("person", person) }
+        .put("composition", composition).apply { faceInFrame?.let { put("faceInFrame", it) }; if (person.isNotBlank()) put("person", person); if (appearance.isNotBlank()) put("appearance", appearance) }
 
     companion object {
         private val CAMERAS = setOf("SELF", "USER", "OTHER", "UNSEEN")
@@ -215,9 +217,10 @@ data class PhotoCast(val others: String, val takenBy: String, val takenByWho: St
             val face = when { o.has("face_in_frame") -> o.opt("face_in_frame"); o.has("faceInFrame") -> o.opt("faceInFrame"); else -> null }
                 ?.let { it as? Boolean ?: it.toString().trim().lowercase().takeIf { s -> s == "true" || s == "false" }?.toBoolean() }
             val person = o.optString("person").trim().takeUnless { it.equals("null", true) }.orEmpty().take(120)
-            if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null && person.isBlank()) return null
+            val appearance = o.optString("appearance").trim().takeUnless { it.equals("null", true) }.orEmpty().take(600)
+            if (!hasOthers && taken.isBlank() && composition.isBlank() && face == null && person.isBlank() && appearance.isBlank()) return null
             val who = (o.optString("taken_by_who").ifBlank { o.optString("takenByWho") }).trim()
-            return PhotoCast(behindTheCamera(others, taken, who), taken, who, composition, face, person)
+            return PhotoCast(behindTheCamera(others, taken, who), taken, who, composition, face, person, appearance)
         }
 
         /**
@@ -503,7 +506,7 @@ object CharacterImagePromptCompiler {
                     append(name.ifBlank { "the character" })
                     append(" — one specific person, always the same individual")
                     if (hasReferences)
-                        append("; exactly the person in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age and body build. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
+                        append("; her face exactly as in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age; the reference images give only her face, her body, figure and proportions are as Appearance says. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
                     // Promised only when there is a description: Yulia (2026-10-18 backup) had none, and «as described below» was
                     // followed by nothing (the user's permission, docs/PHOTO_FREEZE.md).
                     else if (appearance.isNotBlank()) append("; keep the same face in every photo, as described below")
@@ -1358,9 +1361,14 @@ internal fun characterPhotoInput(
         cast?.person?.takeIf { it.isNotBlank() }?.let { append(", ").append(it.trim().trimEnd('.')) }
         // A native face reference carries the detailed identity. Without one, use only a bounded
         // description from the dedicated visual profile; do not export Character canon/profile/chat.
-        val conciseAppearance = conciseAppearance(identity, if (faceReference) 300 else 900)
+        // Her saved look in English when the brief gave it, else as typed (the user, 2026-10-19: «опис йде генератору англійською»).
+        val conciseAppearance = cast?.appearance?.takeIf { it.isNotBlank() } ?: conciseAppearance(identity, if (faceReference) 300 else 900)
+        // The reference gives the face only; her body is the profile's (the user, 2026-10-19: «з референсів брати лише обличчя, фігура
+        // й тіло — з мого опису в профілі»): «same … build» copied a slim reference selfie over «великі груди».
         if (faceReference)
-            append(" — exactly the person in the face reference images: same face, facial proportions, eye colour, skin tone, apparent age and build; outfit, hair, pose, light, background and camera angle may change, the face may not")
+            append(" — her face exactly as in the face reference images: same face, facial proportions, eye colour, skin tone and apparent age; the reference images give only her face")
+                .append(if (conciseAppearance.isNotBlank()) ", her body, figure and proportions are as Appearance below says" else "")
+                .append("; outfit, hair, pose, light, background and camera angle may change, the face may not")
         // «As described below» only when something is (the user's permission, 2026-10-18, docs/PHOTO_FREEZE.md).
         else if (conciseAppearance.isNotBlank()) append(" — the same person and face in every photo, as described below")
         append(".\n")

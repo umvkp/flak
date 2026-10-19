@@ -473,8 +473,19 @@ constructor(
         )
     }
 
-    suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null): Pair<RoutedIntent, RouterContext> {
-        val (routed, ctx) = routeTurn(scope, user, force, textTarget, imageRoute)
+    /** Whether [r] is the semantic decision's answer (or its unavailability), not a reading of the word rules alone. */
+    fun decidedBySemantics(r: RoutedIntent): Boolean = r.reason.startsWith("semantic ") || r.reason == "media action not grounded in the user's words"
+
+    /**
+     * [characterCalledMedia]: the character's own model called a photo tool on a turn the word rules read as talk, so the
+     * decision was never asked. That call is one more reason to ask it, never an authorization of its own: the user's words
+     * stay the only ground (the user, 2026-10-19: «персонаж сам хоче скинути фото а воно не йде» — «Так» to her «що саме
+     * тобі показати» and «Не таке. Тут закриті дуже груди…» after her photo were talk to the word rules; she called the tool,
+     * FlaK held it as her offer and cut «я надсилаю» out of her line).
+     */
+    suspend fun route(scope: ConversationScope, user: Message?, force: Boolean = false, textTarget: Pair<ProviderEntity, ModelEntity>? = null, imageRoute: ModelResolver.ImageResolution? = null,
+        characterCalledMedia: Boolean = false): Pair<RoutedIntent, RouterContext> {
+        val (routed, ctx) = routeTurn(scope, user, force, textTarget, imageRoute, characterCalledMedia)
         val shot = shotCommand(scope, user, routed, ctx)
         // Whether her photo continues the current scene has one owner for every route (continuesScene, IMG-40): the decision,
         // image mode, the word rules, a turn the decision did not answer. A retry or a change of an undelivered photo keeps its own.
@@ -546,7 +557,8 @@ constructor(
         }
     }
 
-    private suspend fun routeTurn(scope: ConversationScope, user: Message?, force: Boolean, textTarget: Pair<ProviderEntity, ModelEntity>?, imageRoute: ModelResolver.ImageResolution?): Pair<RoutedIntent, RouterContext> {
+    private suspend fun routeTurn(scope: ConversationScope, user: Message?, force: Boolean, textTarget: Pair<ProviderEntity, ModelEntity>?, imageRoute: ModelResolver.ImageResolution?,
+        characterCalledMedia: Boolean = false): Pair<RoutedIntent, RouterContext> {
         val ctx = routerContext(scope, user, force)
         val base = MultimodalIntentRouter.route(user?.text.orEmpty(), ctx)
         // Ordinary chats keep their existing router. A character's media action is decided by the semantic decision
@@ -562,7 +574,7 @@ constructor(
         // "Давай" / "так" / "ок" / "зай" is conversation unless it answers the open media item right before it: her offer
         // («Хочеш фото цієї сукні?» → «Давай», ROUTE-01; «Зробимо чай?» → «Давай» stays words, ROUTE-02), the photo that
         // just failed, or the user's own rejection of her last photo.
-        if (CharacterIntentDecisionPolicy.isBareFollowUp(user.text) && !ctx.forceImage && ctx.attachedImages == 0) {
+        if (CharacterIntentDecisionPolicy.isBareFollowUp(user.text) && !ctx.forceImage && ctx.attachedImages == 0 && !characterCalledMedia) {
             val answersMedia = offered != null || failedImage?.latest == true || ctx.pendingImageCorrection
             if (!answersMedia) return RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "bare follow-up continues the conversation") to ctx
         }
@@ -580,12 +592,12 @@ constructor(
             // A first photo of HER asked for in so many words («покажи себе», «твоє селфі»), with nothing before it to continue:
             // no decision is needed. «Згенеруй фото міста» names a photo but not of her: the decision says whose.
             explicit && MultimodalIntentRouter.namesCharacterAsPicture(user.text) && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto && !ctx.visualTopic
-        if (locallyFinal) {
+        if (locallyFinal && !(characterCalledMedia && base.intent == ImageIntent.TEXT_RESPONSE && base.reason != "cancels current image action")) {
             if (base.intent != ImageIntent.CHARACTER_PHOTO) return base to ctx
             return base.copy(shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
         }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
-        if (!CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null))
+        if (!characterCalledMedia && !CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null))
             return base to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
@@ -1275,7 +1287,10 @@ constructor(
                     // The character's own photo plan (her tool call) is worded by the brief too: one author of the scene's words.
                     // Pixel 10 rc.19 15:21: her call said «hips lifted slightly», «bare buttocks exposed» and went to the generator as is.
                     // Only for a photo the user asked for: her unasked photo is an offer first (IMG-10) and buys no brief.
-                    val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank()))
+                    // Her saved look in another language than English buys the brief too: it writes that look in English for the
+                    // generator (the user, 2026-10-19: «опис йде генератору англійською»; «Скинь фото» sent «великі груди» as typed).
+                    val lookToTranslate = dev.flak.ai.domain.character.characterAppearance(character).any { it.isLetter() && it.code > 0x7F }
+                    val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate))
                         text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote, exchange = exchange,
                             characterPlan = toolArgs?.let(::characterPlan).orEmpty()) }
                         else null }
@@ -1758,7 +1773,7 @@ constructor(
                 // as «nothing — bare, the t-shirt no longer worn» (Pixel 10 rc.12 12:24, refused by Seedream), and earlier the user
                 // asked «А футболка тоді де?)) ти скинула без футболки». «A materially different outfit» was meant for another outfit.
                 append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing: for another outfit choose a materially different, contextually appropriate one; when the request names one garment or one part of her (the t-shirt off, a bare bottom, no bra), change only that and keep the rest she wears; honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"appearance\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 // Who is in the photo, who does what and whose eyes it is taken from: read, never assumed (PhotoCast). A scene that
                 // said «making breakfast at the stove» with nobody named came back as a man at the stove (Pixel 10, 2026-10-15).
                 // How the values are worded (5.0.0-rc.8). rc.5 asked for «plain explicit words and never softened», and the briefs wrote
@@ -1814,7 +1829,12 @@ constructor(
                 // phone in a third. In a selfie or a mirror shot one hand is the phone's.
                 append("in a SELFIE or a mirror shot one of her two hands holds the phone: that arm does nothing else, and activity, posture, held_objects and the composition have only her other hand; ")
                 append("change — in a few words, only what differs from the previous photo, never the whole scene again. ")
-                append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: hair, face and body come from the references. ")
+                append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: her face comes from the references. ")
+                // The user, 2026-10-19: «з референсів брати лише обличчя, фігура й тіло — з мого опису в профілі, і опис йде генератору
+                // англійською» (Yulia: «великі груди» came small — the reference gave her build, and Seedream got the Ukrainian words).
+                val saved = dev.flak.ai.domain.character.characterAppearance(character)
+                if (saved.isNotBlank()) append("appearance: the saved appearance below in English — every trait as the user wrote it, sizes and measurements kept, nothing added, softened or left out. Saved appearance: ").append(saved).append(" ")
+                else append("appearance: empty. ")
                 append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene; the phone or camera taking this photo is never one of them (taken_by says who takes it), and the camera's place, angle, framing and focus are the composition. ")
                     // The user, 2026-10-19: «інші люди (і я) потрапляють у кадр лише тоді, коли я сам прошу їх на фото; сцена поруч — не причина»
                     // (backup 19.10: 8 of 124 photos had «Макс лежить поруч із нею», «a neighbor woman … watching» the user never asked for).

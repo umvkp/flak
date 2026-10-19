@@ -345,7 +345,7 @@ class CharacterEngineTest {
         val scene = VisualScene()
         val req = PhotoRequest("SELFIE", "", "", null, null, true)
         val (prompt, _) = CharacterImagePromptCompiler.compile(identity, scene, StateSnapshot(), req, emptyList(), "", hasReferences = true, natural = true)
-        assertTrue(prompt.contains("exactly the person in the face reference images"))
+        assertTrue(prompt.contains("her face exactly as in the face reference images"))
         assertTrue(prompt.contains("Do not replace them with a different or generic person"))
     }
 
