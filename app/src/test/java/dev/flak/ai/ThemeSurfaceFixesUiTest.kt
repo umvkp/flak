@@ -107,7 +107,17 @@ class ThemeSurfaceFixesUiTest {
         var text = 0
         for (x in x0 until (x0 + band).coerceAtMost(bitmap.width)) for (y in y0 until (y0 + rows).coerceAtMost(bitmap.height))
             if (lum(bitmap.getPixel(x, y)) > 150) text++
-        assertTrue("$label: the reply's first letter is whole at its left edge ($text bright px in ${band}x$rows)", text >= 20)
+        // The reply's first line as drawn, for the eye: build/theme-fixes/first-letter-<label>.png.
+        runCatching {
+            val w = (120 * density).toInt().coerceAtMost(bitmap.width - x0); val h = (40 * density).toInt().coerceAtMost(bitmap.height - y0)
+            java.io.File("build/theme-fixes").mkdirs()
+            java.io.FileOutputStream("build/theme-fixes/first-letter-${label.replace(Regex("[^0-9a-z.]"), "_")}.png").use {
+                android.graphics.Bitmap.createBitmap(bitmap, (x0 - (8 * density).toInt()).coerceAtLeast(0), y0, w, h).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        // The 22dp corner cut the «К» away from this band (856d156, 2026-10-16). Compose text (the default since 2026-10-19) draws
+        // the stem a pixel further in at ×1.3 and leaves 18 bright px of it here, the letter whole (first-letter-411dp__1.3.png).
+        assertTrue("$label: the reply's first letter is whole at its left edge ($text bright px in ${band}x$rows)", text >= 15)
     }
 
     @Test fun graphitesReplyKeepsItsFirstLetter() {
@@ -124,7 +134,7 @@ class ThemeSurfaceFixesUiTest {
 
     @Test fun graphitesReplyKeepsItsFirstLetterAtALargeFont() {
         RuntimeEnvironment.setFontScale(1.3f)
-        try { open("Graphite"); assertFirstLetterWhole("411dp ×1.3") } finally { RuntimeEnvironment.setFontScale(1f) }
+        try { open("Graphite"); compose.onRoot().captureRoboImage("build/theme-fixes/graphite-chat-large-font.png"); assertFirstLetterWhole("411dp ×1.3") } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     /** The colour an icon is drawn with: the brightest pixel left of its row's label. */

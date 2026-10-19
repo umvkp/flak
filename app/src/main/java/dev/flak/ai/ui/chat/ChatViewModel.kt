@@ -625,7 +625,7 @@ constructor(
 
     /** ExperimentalFeature.COMPOSE_TEXT: the reply's prose drawn by Compose. */
     val composeText: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT.enabled(it) }
-        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT.defaultOn)
 
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values

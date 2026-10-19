@@ -14,6 +14,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.composeProseTexts
 import dev.flak.ai.testing.TestServer
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
@@ -114,7 +115,7 @@ class ChatSwitchFramesUiTest {
             }
             walk(activity.window.decorView)
         }
-        return found
+        return found + compose.composeProseTexts()
     }
 
     /**

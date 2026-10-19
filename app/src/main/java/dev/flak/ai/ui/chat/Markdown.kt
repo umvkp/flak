@@ -448,7 +448,7 @@ fun Markdown(
                         val wasLive = remember { booleanArrayOf(false) }
                         if (live) wasLive[0] = true
                         ComposeProse(linkCitations(if (live) liveTail(part.markdown) else part.markdown, citations.size),
-                            part.kind, onCitation, wasLive[0])
+                            part.kind, onCitation, wasLive[0], live = live)
                     }
                     else {
                         val live = smooth && streaming && last

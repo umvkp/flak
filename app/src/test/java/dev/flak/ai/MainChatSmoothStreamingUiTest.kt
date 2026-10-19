@@ -15,6 +15,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.composeProseTexts
 import dev.flak.ai.testing.TestServer
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -94,6 +95,7 @@ class MainChatSmoothStreamingUiTest {
             }
             walk(a.window.decorView)
         }
+        out += compose.composeProseTexts()
         return out.joinToString(" ").replace("▍", "").replace(Regex("\\s+"), " ").trim()
     }
 

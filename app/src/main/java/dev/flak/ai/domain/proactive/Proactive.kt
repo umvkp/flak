@@ -13,7 +13,9 @@ import org.json.JSONObject
  * «Додаткові можливості (експериментально)»: features that are off unless the user turns them on.
  * A new experiment is one more entry here and one more row in that Settings section.
  */
-enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes val titleRes: Int, @androidx.annotation.StringRes val descriptionRes: Int) {
+enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes val titleRes: Int, @androidx.annotation.StringRes val descriptionRes: Int,
+    /** What the feature is when the user never chose (no stored value). */
+    val defaultOn: Boolean = false) {
     PROACTIVE_MESSAGES("exp.proactive.enabled", R.string.exp_proactive_title, R.string.exp_proactive_description),
 
     /**
@@ -23,10 +25,14 @@ enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes v
      */
     SMOOTH_KEYBOARD("exp.composer.smoothKeyboard", R.string.exp_smooth_keyboard_title, R.string.exp_smooth_keyboard_description),
 
-    /** The reply's prose drawn by Compose and parsed in the frame it shows (ComposeProse), as ChatGPT draws it. */
-    COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description);
+    /**
+     * The reply's prose drawn by Compose and parsed in the frame it shows (ComposeProse), as ChatGPT draws it. On by default since
+     * 2026-10-19: only this path fades each new word in (the user: «плавна поява тексту як у Claude, Grok чи Gemini»); the
+     * TextView path parsed off the main thread and showed the reveal a parse later, in jerks (Pixel 10 recording 04:47).
+     */
+    COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description, defaultOn = true);
 
-    fun enabled(values: Map<String, String>) = values[key] == "true"
+    fun enabled(values: Map<String, String>) = values[key]?.let { it == "true" } ?: defaultOn
 }
 
 /**

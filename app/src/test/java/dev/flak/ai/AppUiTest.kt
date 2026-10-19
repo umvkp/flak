@@ -17,6 +17,7 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.character.snapshot
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.composeProseTexts
 import dev.flak.ai.testing.TestServer
 import dev.flak.ai.ui.chat.ChatViewModel
 import java.io.File
@@ -2124,7 +2125,7 @@ class AppUiTest {
         assertEquals("viewer close must preserve the visible chat anchor", before, after, 2f)
     }
 
-    /** Texts of the Android TextViews (Markdown is rendered by TextView, outside Compose semantics). */
+    /** Texts of the reply's Markdown: Android TextViews (outside Compose semantics) and Compose prose (ComposeProse). */
     private fun markdownTexts(): List<String> {
         val out = mutableListOf<String>()
         scenario!!.onActivity { a ->
@@ -2134,7 +2135,7 @@ class AppUiTest {
             }
             walk(a.window.decorView)
         }
-        return out
+        return out + compose.composeProseTexts()
     }
 
     private fun clipboard(): String =

@@ -14,6 +14,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.composeProseTexts
 import dev.flak.ai.testing.TestServer
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -109,7 +110,7 @@ class RegenerateUiTest {
         compose.waitForIdle()
     }
 
-    /** Reply prose is a TextView, not a Compose Text. */
+    /** Reply prose: a TextView, or Compose text (ComposeProse). */
     private fun shownTexts(): List<String> {
         val out = mutableListOf<String>()
         scenario!!.onActivity { a ->
@@ -119,7 +120,7 @@ class RegenerateUiTest {
             }
             walk(a.window.decorView)
         }
-        return out
+        return out + compose.composeProseTexts()
     }
 
     private fun composerTop() = compose.onNodeWithTag("composer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top

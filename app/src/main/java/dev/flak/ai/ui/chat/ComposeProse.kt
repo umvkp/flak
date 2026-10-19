@@ -198,7 +198,9 @@ private fun Node.literalText(): String = buildString {
  * never moves the earlier ones to another line. A quote has a bar at its start, as Markwon drew it.
  */
 @Composable
-internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -> Unit, wasLive: Boolean, modifier: Modifier = Modifier) {
+internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -> Unit, wasLive: Boolean, modifier: Modifier = Modifier,
+    /** The block is the streamed tail now: the words it gains fade in ([fadedIn]). */
+    live: Boolean = false) {
     val color = LocalContentColor.current
     val scheme = MaterialTheme.colorScheme
     val styles = ProseStyles(scheme.primary, scheme.surfaceVariant.copy(alpha = 0.7f), color.copy(alpha = 0.72f))
@@ -216,12 +218,16 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
             .then(if (quote) Modifier.drawBehind { drawLine(bar, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) }.padding(start = 14.dp) else Modifier),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
-        elements.forEach { e ->
+        elements.forEachIndexed { i, e ->
             val textStyle = if (e.heading > 0) style.copy(fontWeight = FontWeight.SemiBold, fontSize = base.fontSize * when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }) else style
-            if (e.marker == null) BasicText(e.text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle)
-            else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
-                BasicText(e.marker, Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
-                BasicText(e.text, Modifier.weight(1f), style = textStyle)
+            // Each element keeps its own fade by its place: a new element that comes while the reply streams fades in from its first word.
+            androidx.compose.runtime.key(i) {
+                val text = fadedIn(e.text, live, textStyle.color)
+                if (e.marker == null) BasicText(text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle)
+                else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
+                    BasicText(fadedIn(AnnotatedString(e.marker), live, styles.muted), Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
+                    BasicText(text, Modifier.weight(1f), style = textStyle)
+                }
             }
         }
     }
@@ -229,3 +235,73 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
 
 /** The column a list item's marker stands in («•», «12.»), and how much each nesting level moves in. */
 private val MARKER_WIDTH = 24.dp
+
+/** How long a newly shown word takes to become fully opaque (after Gemini and Claude: the text flows in, it does not pop). */
+internal const val WORD_FADE_MS = 360L
+
+/**
+ * [text] with its newest characters fading in: each portion the reveal adds (a word or a few) starts transparent and becomes
+ * opaque over [WORD_FADE_MS], so the reply's front is a soft gradient over its last words instead of whole words popping in
+ * (the user, 2026-10-19: «анімація ривками», Pixel 10 recording 04:47). Only portions added while [live] fade; a reply
+ * opened later is shown as it is.
+ *
+ * Always ends opaque: a portion's alpha depends only on its age on the frame clock, the frames tick while any portion is
+ * still fading, and a portion older than [WORD_FADE_MS] is dropped — then the text is returned unstyled. LetterFade
+ * (rc.13–rc.30, TextView spans) left letters faded after the reply ended; here nothing outlives its fade.
+ */
+@Composable
+internal fun fadedIn(text: AnnotatedString, live: Boolean, color: Color): AnnotatedString {
+    val fade = remember { WordFade(if (live) 0 else text.length) }
+    val clock = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    fade.observe(text.length, live, clock.longValue)
+    val fading = fade.fading
+    androidx.compose.runtime.LaunchedEffect(fading) {
+        if (!fading) return@LaunchedEffect
+        while (fade.fading) androidx.compose.runtime.withFrameNanos { now -> clock.longValue = now / 1_000_000 }
+    }
+    return fade.apply(text, color, clock.longValue)
+}
+
+/** The fading portions of one text: where each starts and ends, and the frame time (ms) it was first shown. */
+internal class WordFade(private var seen: Int) {
+    private val portions = ArrayList<LongArray>()
+    /** A plain field, not state: it is written while composing and read by the frame loop. */
+    @Volatile var fading = false
+        private set
+
+    /** [now] is the latest frame time (ms), 0 before the first frame. */
+    fun observe(length: Int, live: Boolean, now: Long) {
+        if (length < seen) {
+            portions.removeAll { it[0] >= length }
+            portions.forEach { if (it[1] > length) it[1] = length.toLong() }
+            seen = length
+        }
+        if (length > seen) {
+            if (live) portions += longArrayOf(seen.toLong(), length.toLong(), if (now == 0L) STARTED_AT_FIRST_FRAME else now)
+            seen = length
+        }
+        if (portions.isNotEmpty() && !fading) fading = true
+    }
+
+    fun apply(text: AnnotatedString, color: Color, now: Long): AnnotatedString {
+        if (portions.isEmpty()) return text
+        portions.forEach { if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L) it[2] = now }
+        portions.removeAll { it[2] != STARTED_AT_FIRST_FRAME && now - it[2] >= WORD_FADE_MS }
+        if (portions.isEmpty()) { fading = false; return text }
+        val b = AnnotatedString.Builder(text)
+        portions.forEach { p ->
+            val start = p[0].toInt().coerceIn(0, text.length)
+            val end = p[1].toInt().coerceIn(start, text.length)
+            val age = if (p[2] == STARTED_AT_FIRST_FRAME) 0L else now - p[2]
+            val t = (age.toFloat() / WORD_FADE_MS).coerceIn(0f, 1f)
+            // Ease out: most of the way in the first half, the rest settles.
+            val alpha = 1f - (1f - t) * (1f - t) * (1f - t)
+            if (end > start) b.addStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha)), start, end)
+        }
+        return b.toAnnotatedString()
+    }
+
+    private companion object {
+        const val STARTED_AT_FIRST_FRAME = -1L
+    }
+}
