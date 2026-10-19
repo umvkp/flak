@@ -518,6 +518,9 @@ interface LumaDao {
 
     @Query("SELECT * FROM GeneratedImage WHERE id IN (:ids)") suspend fun images(ids: List<String>): List<GeneratedImage>
 
+    /** The files of every image FlaK generated: what a reference is checked against (GeneratedReferences). */
+    @Query("SELECT path FROM GeneratedImage") suspend fun generatedImagePaths(): List<String>
+
     @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"turnId\":\"' || :turnId || '\"' || '%' ")
     suspend fun imagesForTurn(turnId: String): List<GeneratedImage>
 

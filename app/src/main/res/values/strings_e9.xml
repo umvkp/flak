@@ -250,6 +250,8 @@
     <string name="e9_character_rel_rival">Rival</string>
     <string name="char_no_identity_warning">No photo of the character is on and her appearance is empty: every generated photo will show a different person. Turn on a face photo or describe her appearance.</string>
     <string name="char_no_face_photo_warning">No enabled photo shows the character’s face: generated photos will have an invented face. Turn on a photo where her face is visible.</string>
+    <string name="char_generated_reference_warning">Not a real photo, a picture FlaK generated: %1$s. New photos copy its generated look and drift from her description. Add a real photo of her and turn the generated one off.</string>
+    <string name="char_generated_reference_warning_unnamed">One of her photos is a picture FlaK generated, not a real photo: new photos copy its generated look and drift from her description. Add a real photo of her and turn the generated one off.</string>
     <string name="char_state_edit">Change state</string>
     <string name="char_state_edit_title">Character state</string>
     <string name="char_state_edit_hint">Your change is told from the next reply on; then the conversation moves it as before.</string>
