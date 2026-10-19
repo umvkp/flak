@@ -2,7 +2,11 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current state — 2026-10-14
+## Current state — 2026-10-19
+
+**FlaK 6.0.0-rc.11** (code 193) on `main` (the one development branch, pushed to `origin/main`): APK SHA-256 `0d1ca73ad72c5eabd7b3ed4fd5e2b34bd44ebb553df7b6db96e967a8f1efc101` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-6.0.0-rc.11/`, installed on Pixel 10. Full JVM/Robolectric suite 2004/2004, lint 0 errors. 6.0: the main chat's word-by-word fade and «FlaK G» theme, agent datasets in on-device SQLite and Google Docs writing, the character photo fixes (hands, the body from the profile, nobody unasked in the frame) and Venice images for adult photos. Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
+
+## Earlier — 2026-10-14
 
 **FlaK 4.2.0-rc.25** (code 122) on `claude/laughing-mendel-j7bwnn`: APK from `8d73411` (SHA-256 `6b5303f93f4724c54a0806a6a940eee3de8e79e0c8355a81fc12d5c470576316`, GriM v2), installed on Pixel 10. The latest published GitHub Release is the pre-release [`v4.2.0-rc.8`](https://github.com/umvkp/flak/releases/tag/v4.2.0-rc.8); the last stable one is `v4.0.0`. Local suite 1757, lint 0. GitHub Actions has not run since 2026-10-13 (account billing). Changes: `CHANGELOG.md`; open work: `DEVELOPMENT_PLAN.md` → «Open work»; queue: `HANDOFF.md`.
 
