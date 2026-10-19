@@ -431,10 +431,10 @@ object CharacterImagePromptCompiler {
             else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
                 if (natural)
                     "RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; " +
-                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look; correct anatomy and hands."
+                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look; correct anatomy: exactly two arms and two hands."
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
-                        "realistic hair and fabric, correct anatomy and hands, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
+                        "realistic hair and fabric, correct anatomy with exactly two arms and two hands, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
         }
 
     /**
