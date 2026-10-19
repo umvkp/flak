@@ -261,15 +261,16 @@ object MultimodalIntentRouter {
         )
     private val doIt = Regex("$F^\\s*(так,?\\s*)?(зроби|зробиш|зробимо|давай|згенеруй|створи|намалюй|покажи|візуалізуй|do it|make it|go ahead|generate it|draw it|show me|let'?s do it|yes,? do it)(\\s+(його|її|це|їх|цей|цю|це все|таку|такий|it|this|that|one))?[.!\\s]*$")
     private val showExisting = Regex("$F^\\s*(покажи|знайди|відкрий|show|find|open)${B}")
-    private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}свій${B}|${B}своя${B}|${B}свої${B}|${B}свого${B}|${B}твій${B}|${B}твого${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
+    private val self = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}(?:покажи|покажеш|покажіть|скинь|скинеш|надішли|надішлеш|сфоткай|сфотографуй)\\s+(?:свій|своя|свої|свого|твій|твого)${B}|${B}ти${B}|${B}yourself${B}|${B}you${B}|${B}your${B}|селфі|selfie)")
     /**
      * The character as the picture («покажи себе», «твоє селфі»), not as the one who acts. A bare «ти»/"you" is the subject of
      * the sentence: «Зай що ти зробиш?», "can you make me laugh" asked something of her, and with «зробиш»/"make" counted as a
      * command they started a paid character photo (Pixel 10, 4.2.0-rc.15). The bare pronoun counts only with an imperative
      * of its own ([selfCommand]).
      */
-    // «свій/твій» in every form a request uses: «Покажи свій зад» did not name her as the picture (Pixel 10, 2026-10-19 21:32, ROUTE-15).
-    private val selfObject = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}свій${B}|${B}своя${B}|${B}свої${B}|${B}свого${B}|${B}твій${B}|${B}твого${B}|${B}yourself${B}|${B}your${B}|селфі|selfie)")
+    // «свій/твій» after a show/send verb: «Покажи свій зад» did not name her as the picture (Pixel 10, 2026-10-19 21:32, ROUTE-15);
+    // alone it is an idiom too («роби все на свій розсуд»).
+    private val selfObject = Regex("$F(${B}себе${B}|${B}тебе${B}|${B}твоє${B}|${B}твою${B}|${B}твоя${B}|${B}твої${B}|${B}своє${B}|${B}свою${B}|${B}(?:покажи|покажеш|покажіть|скинь|скинеш|надішли|надішлеш|сфоткай|сфотографуй)\\s+(?:свій|своя|свої|свого|твій|твого)${B}|${B}yourself${B}|${B}your${B}|селфі|selfie)")
     /** The user as the one photographed: «сфоткай мене», «намалюй нас», "a photo of me" ("send me a photo" is the recipient). */
     private val photographsUser = Regex("$F(${B}(сфоткай|сфотографуй|зніми|намалюй|зобрази|сфоткаєш|сфотографуєш|сфотографируй|сфоткай-но)\\s+(мене|нас)${B}|" +
         "${B}(photo|picture|pic|portrait|shot|selfie|drawing)\\s+of\\s+(me|us)${B}|${B}photograph\\s+(me|us)${B})")

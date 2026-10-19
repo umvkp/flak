@@ -811,6 +811,8 @@ class CharacterVisualIsolationTest {
         assertTrue(MultimodalIntentRouter.namesCharacterAsPicture("Покажи свій зад"))
         assertTrue(MultimodalIntentRouter.namesCharacterAsPicture("Покажи твій живіт"))
         assertFalse("a question about the user's day names no picture of her", MultimodalIntentRouter.namesCharacterAsPicture("Як минув мій день"))
+        assertFalse("an idiom is no picture", MultimodalIntentRouter.namesCharacterAsPicture("Зай роби все на свій розсуд"))
+        assertFalse("taking clothes off is no picture", MultimodalIntentRouter.namesCharacterAsPicture("Зніми свій светр"))
         val c = character("own-back", "Юля", "", refSeed = 44)
         // As on the device: her photo just before, so the turn goes to the decision.
         assertEquals(1, JSONArray(send(c, "Скинь фото").images).length())
