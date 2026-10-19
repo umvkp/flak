@@ -550,6 +550,25 @@ constructor(
         scopeNow is ConversationScope.CharacterChat &&
             calls.any { !dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, it.name, routed?.intent?.isImage == true) }
 
+    /**
+     * The character's model called a photo tool on a turn the word rules kept from the decision: the decision is asked now,
+     * once, and only its reading of the user's words can make it the user's request (Visual.route `characterCalledMedia`).
+     */
+    private suspend fun Turn.askDecisionForOwnMediaCall(x: TextTurn, calls: List<ToolCall>) {
+        val route = x.route
+        val scopeNow = route.scopeNow as? ConversationScope.CharacterChat ?: return
+        val routed = route.routed ?: return
+        val user = route.lastUser ?: return
+        if (routed.intent != dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE || route.cancelsImage ||
+            visual.decidedBySemantics(routed) || calls.none { imageTool(it.name) }) return
+        val decided = try {
+            visual.route(scopeNow, user, false, activeProvider to activeModel, route.turnImageRoute, characterCalledMedia = true).first
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return }
+        meta.put("ownMediaCallDecision", decided.toJson())
+        dev.flak.ai.domain.background.JobLog.event("OWN_MEDIA_CALL_DECIDED", jobId, "intent=${decided.intent} reason=${decided.reason}")
+        if (decided.intent.isCharacter) { route.routed = decided; meta.put("route", decided.toJson()) }
+    }
+
     private fun autonomousPhotoCall(scopeNow: ConversationScope, enabled: Boolean,
         routed: dev.flak.ai.domain.visual.RoutedIntent?, call: ToolCall): Boolean =
         scopeNow is ConversationScope.CharacterChat && enabled &&
@@ -1470,7 +1489,8 @@ constructor(
         val scopeNow: ConversationScope,
         val turnImageRoute: ModelResolver.ImageResolution,
         val lastUser: Message?,
-        val routed: dev.flak.ai.domain.visual.RoutedIntent?,
+        /** Replaced once by the decision asked after her own media call ([askDecisionForOwnMediaCall]). */
+        var routed: dev.flak.ai.domain.visual.RoutedIntent?,
         val guardCharacterProse: Boolean,
         val cancelsImage: Boolean,
         val imageRequested: Boolean,
@@ -1541,7 +1561,7 @@ constructor(
                 if (videoTarget != null) {
                     t.videoOwnsTurn = true
                     runVideo(route.scopeNow.conversation, videoTarget.first, videoTarget.second,
-                        route.lastUser?.copy(text = route.routed.videoRequest), null,
+                        route.lastUser?.copy(text = route.routed!!.videoRequest), null,
                         initialAnswer = t.answer.copy(model = videoTarget.second.id, provider = videoTarget.first.name, meta = t.meta.toString()),
                         initialJob = jobDao.job(jobId), durationWords = route.lastUser?.text)
                     return
@@ -1875,6 +1895,7 @@ constructor(
         }
         dev.flak.ai.domain.background.JobLog.event("PROVIDER_REQUEST_STARTED", jobId, "chat step=${step + 1} provider=${activeProvider.name} model=${activeModel.id}")
         streamStep(x, step, request, calls, opaque, text)
+        askDecisionForOwnMediaCall(x, calls)
         val blockedAutonomousCall = blockedAutonomousPhoto(route.scopeNow, characterAutonomy, route.routed, calls)
         if (blockedAutonomousCall) {
             dev.flak.ai.domain.background.JobLog.event("MEDIA_ON_REQUEST_BLOCKED", jobId, "tools=${calls.joinToString(",") { it.name }}")

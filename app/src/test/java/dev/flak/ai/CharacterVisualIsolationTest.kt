@@ -780,4 +780,55 @@ class CharacterVisualIsolationTest {
         assertTrue("a new shirt keeps the place: $shirt", shirt.contains("on her bed"))
         assertTrue(shirt.contains("white shirt"))
     }
+
+    /**
+     * ROUTE-13: «Так» to her «що саме тобі показати» was talk to the word rules, so the decision was never asked; her model
+     * called the photo tool, FlaK held it as her offer and cut «надсилаю» out of her line (Pixel 10, 2026-10-19 16:27, 16:31:
+     * «персонаж сам хоче скинути фото а воно не йде»). Her call now asks the decision; only its reading of the user's words
+     * makes the photo, and a «talk» reading still makes none.
+     */
+    @Test
+    fun herOwnPhotoCallAsksTheDecisionAndOnlyItAuthorizes() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        var decisions = 0
+        var images = 0
+        var userAgrees = true
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    decisions++
+                    answer(if (userAgrees) JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Так").put("scene_continuation", false).toString()
+                        else JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE").toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").toString())
+                body.contains("\"role\":\"tool\"") -> sse("Лови ❤️")
+                body.contains("\"tools\"") -> TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_character_image").put("arguments", "{\"scene\":\"in bed\"}"))))))).toString(),
+                    Fixtures.finish("tool_calls"), "[DONE]")
+                else -> sse("Лови ❤️")
+            }
+        }
+        // As Yulia on the device: NATURAL photos, so her model is offered the photo tool on a turn of talk.
+        fun natural(c: Conversation) = runBlocking { characters.save(characters.character(c.ownerId!!)!!.copy(photoAutonomy = "NATURAL")); c }
+        val c = natural(character("own-call", "Юля", "", refSeed = 41))
+        val hint = "Мм, це ти так натякаєш, що хочеш побачити? 😏 Тільки скажи прямо, що саме тобі показати — і я зроблю ❤️"
+        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = hint, status = "Completed")) }
+        val photo = send(c, "Так")
+        assertEquals("her call asked the decision once", 1, decisions)
+        assertEquals("the decision read the user's agreement: one photo: ${photo.meta}", 1, JSONArray(photo.images).length())
+        assertFalse("nothing was held as her offer", JSONObject(photo.meta).optBoolean("mediaOffer"))
+        val talk = natural(character("own-call-talk", "Юля", "", refSeed = 42))
+        runBlocking { dao.save(Message(conversationId = talk.id, role = "assistant", text = hint, status = "Completed")) }
+        userAgrees = false
+        val before = images
+        val words = send(talk, "Так")
+        assertEquals("a «talk» decision", 2, decisions)
+        assertEquals("makes no photo", before, images)
+        assertEquals("[]", words.images)
+    }
 }
