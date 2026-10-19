@@ -1,3 +1,10 @@
+## 2026-10-19 (source after 5.0.0-rc.58): notifications collapsed and only for a real reply; a long reply starts under the top bar; Git audit
+
+- Notifications: results moved to a quiet channel `ai_results_quiet` (IMPORTANCE_LOW, the old `ai_results` is deleted), because SystemUI auto-expands the first alerting notification in the shade; quiet ones stay one collapsed line you can expand. Side effect: no sound for results; the user can turn it back on in the channel's Android settings. A notification is posted only for the job's own completed assistant message with visible text (or media); the group summary no longer alerts when it is rebuilt after a chat is opened (`GROUP_ALERT_CHILDREN`, `onlyAlertOnce`).
+- Keyboard (Pixel 10 rc.58, 16:00, Alina): a whole reply taller than the room stopped at the edge of the list's top padding (118 dp under the bar), so with the keyboard open its second half was under the composer. Its start now stands just under the top bar (`topLiftPx`, as for an anchored message). Robolectric only; not checked on the device (adb sees no device).
+- Git audit: `docs/GIT_AUDIT_2026-10-19.md`. **From now on the only active branch is `main`** (fast-forwarded to this HEAD in its own clean worktree); `claude/sleepy-engelbart-e5229e` and all other branches/worktrees are archived/frozen and not deleted. Other worktrees' uncommitted work is integrated, superseded or duplicated; the one exception, § 6 of `PHOTO_REFUSALS_2026-10-16.md`, is in commit `56feac9` on `claude/silly-bartik-7e511d` and is not in `main` (cherry-pick only by the user's decision).
+- No APK built; `version.properties` unchanged (5.0.0-rc.58/182).
+
 ## 5.0.0-rc.46 (2026-10-17): character memory model, installed on Pixel 10
 
 - `56acf73`, APK `releases/FlaK-5.0.0-rc.46/` (SHA-256 `629b73af52128aa29b8d95cf739c70ca44e568c5265b9d124cd430558c929fad`, GriM v2), installed over rc.45 with data at the user's word («встановлюй»); launch without FATAL. 1896/1896, lint 0/102.
