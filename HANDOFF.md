@@ -1,3 +1,13 @@
+## 6.0.0-rc.1 (2026-10-19, VERSION_CODE 183): smooth text, Gemini Graphite, theme guide
+
+- **APK** `releases/FlaK-6.0.0-rc.1/FlaK-6.0.0-rc.1-release.apk` (GriM v2 `ca144524…f8a4`, apksigner v2 verified, SHA-256 `76b5e71d59fc259b4f441caa77631e7c0c9941924a2446f60330fadd63134613`), with mapping. **Not installed:** adb sees no Pixel.
+- Main chat text: each portion the even-paced reveal adds fades in over 360 ms (`WordFade` in `ComposeProse.kt`), after Gemini/Claude/Grok. The user's recording 04:47 showed words popping in. «Новий рендер тексту» (COMPOSE_TEXT) is now **on by default** (`ExperimentalFeature.defaultOn`), because only that path fades; a stored «false» still turns it off. UI-08 rewritten. The TextView path is unchanged.
+- FlaK Graphite rebuilt on Mint's structure (colours only), with Gemini's palette from the user's APK `com.google.android.apps.bard` 1.0.995038376 (`aapt2 dump resources`): #1B1C1D / #282A2C / accent #A8C7FA; user bubble #37393B.
+- `docs/THEME_GUIDE.md`: full instructions for making a theme.
+- Tests: chat classes (main/render 213, characters 347, agents 57, projects 1) 618/618. Full run 1949: 1947 passed; `AppUiTest#whatsNewIsShownOnceAfterAnUpdate` (RELEASE_NOTES edited during that run) and `MainChatSmoothStreamingUiTest#aReadingPositionAboveTheEnd…` (chat-list not found under load) failed there and pass when re-run. lintDebug 0 errors.
+- Text readers in tests now see Compose prose too (`testing/ProseTexts.kt`); the ×1.3 first-letter threshold is 15 px with a saved crop as evidence.
+- On the device, check: the fade on a long reply, that text stays fully opaque after the end and after Stop, Graphite across all screens, and the keyboard.
+
 ## 2026-10-19 (source after 5.0.0-rc.58): notifications collapsed and only for a real reply; a long reply starts under the top bar; Git audit
 
 - Notifications: results moved to a quiet channel `ai_results_quiet` (IMPORTANCE_LOW, the old `ai_results` is deleted), because SystemUI auto-expands the first alerting notification in the shade; quiet ones stay one collapsed line you can expand. Side effect: no sound for results; the user can turn it back on in the channel's Android settings. A notification is posted only for the job's own completed assistant message with visible text (or media); the group summary no longer alerts when it is rebuilt after a chat is opened (`GROUP_ALERT_CHILDREN`, `onlyAlertOnce`).

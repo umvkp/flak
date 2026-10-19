@@ -220,6 +220,7 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 ## 11. UI/UX & Performance — IN PROGRESS
 
 - **Objective:** Stable navigation, responsive layouts and smooth accessible interactions.
+- **State (2026-10-19, 6.0.0-rc.1):** the main chat's reply flows in word by word with a 360 ms fade on Compose text, now the default (UI-08 changed at the user's request, `WordFadeTest`); FlaK Graphite rebuilt on Mint's structure with Gemini's palette; theme guide `docs/THEME_GUIDE.md`. Not checked on Pixel 10.
 - **State (2026-10-19, source after rc.58):** with the keyboard open, a long reply in a character chat starts under the top bar (`ChatScrollControllerTest`); result notifications are collapsed and posted only for a real reply (`BackgroundExecutionTest`). Neither is checked on Pixel 10.
 - **State (2026-10-15, 5.0.0-rc.22):** FlaK's waiting mark outside character chats, FlaK's colours (UI-06, Pixel 10 checked on rc.11). Open: the Main Chat device audit as below.
 - **State (2026-10-14, 4.2.0-rc.23):** The sent message glides (rc.17); the rc.17 held-prose reveal looped on the device and was reverted (rc.19): it comes back only with a frame count on Pixel 10 with the keyboard open. U9/U12 (a frame of the previous chat or the greeting on a switch) not reproduced, guarded by `ChatSwitchFramesUiTest`. Open: the Main Chat device audit (keyboard and composer, attachments and media, model and provider picker, long-chat performance) with the user.
