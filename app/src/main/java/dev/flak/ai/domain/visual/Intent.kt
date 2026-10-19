@@ -418,6 +418,9 @@ object MultimodalIntentRouter {
     private val LEAD_WORDS = setOf("а", "і", "й", "и", "ну", "тепер", "теперь", "ось", "от", "вот", "ще", "ещё", "еще", "так", "ок", "окей", "ok", "okay", "now", "and", "so", "then", "also", "та", "також", "тоже")
 
     /** Words that make a sentence ask for something (uk/ru/en), besides an imperative verb. */
+    /** A photo already taken, asked about: the verb in the past («фоткав», «сфотографувала», «знімав») or «хто/хтось … фот». */
+    private val aboutTakenPhoto = Regex("(?iu)(?<![\\p{L}])(?:с?фотк(?:ав|ала|али|ало)|с?фотографув(?:ав|ала|али|ало)|зніма(?:в|ла|ли)|зня(?:в|ла|ли)|фотографировал\\p{L}*|снимал\\p{L}*)(?![\\p{L}])|(?<![\\p{L}])(?:хто|хтось|кто|who)(?![\\p{L}])[^.!?]*фот")
+
     private val requestMarker = Regex("(?iu)(?<![\\p{L}])(хочу|хочеш|хотів би|хотіла б|хотілося б|можна|можеш|можете|зможеш|давай|будь ласка|прошу|хочется|можно|можешь|пожалуйста|please|i want|i'd like|can you|could you|would you|let me see)(?![\\p{L}])")
 
     fun route(text: String, ctx: RouterContext): RoutedIntent {
@@ -537,6 +540,10 @@ object MultimodalIntentRouter {
             // Leading connectives and the address do not count: «а тепер фото на кухні», «Юль, ну фото з моря».
             val lead = words.dropWhile { w -> w.lowercase().let { it in LEAD_WORDS || name.isNotBlank() && it.startsWith(name.take(3)) } }
             val opensWithNoun = lead.firstOrNull()?.let { visualNoun.containsMatchIn(it) } == true
+            // A question about a photo already taken — who took it, did someone take it — is talk about that photo: «Тебе хтось
+            // фоткав» (three words, «фоткав» read as the picture noun) started a new paid photo (Pixel 10, 6.0.0-rc.2, 10:55).
+            if (!imperative && !discretionary && aboutTakenPhoto.containsMatchIn(t))
+                return r(ImageIntent.TEXT_RESPONSE, 0.9, "a question about a photo already taken")
             val nounAsks = noun && (words.size <= 3 || opensWithNoun || requestMarker.containsMatchIn(t) || style != null || isStrongContinue)
             if (wantsCharacter && (imperative && (noun || selfCommand(t)) || nounAsks || discretionary)) return r(ImageIntent.CHARACTER_PHOTO, if (imperative || style != null || isStrongContinue || discretionary) 0.95 else 0.85, if (discretionary) "the user leaves scene/pose/outfit to the character's own discretion" else "photo of the current character")
             if (!generic && isStrongContinue && ctx.activeImageIsCharacter) return r(ImageIntent.CHARACTER_PHOTO, 0.9, "another photo continuing the character's scene")

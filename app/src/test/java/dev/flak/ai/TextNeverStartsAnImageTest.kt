@@ -46,6 +46,16 @@ class TextNeverStartsAnImageTest {
         listOf("покажи себе", "зроби своє селфі", "скинь де ти зараз", "зробиш селфі?", "Зай, скинь фото", "show me yourself").forEach { assertTrue(it, starts(it, character)) }
     }
 
+    /** Pixel 10, 6.0.0-rc.2, 10:55: «Тебе хтось фоткав» after her photo started a new paid one. A question about a photo taken is talk. */
+    @Test fun aQuestionAboutAPhotoAlreadyTakenIsNoPhoto() {
+        listOf("Тебе хтось фоткав", "Тебе хтось фоткав?", "А хто це тебе фоткав?", "хто тебе сфотографував", "Кто тебя фотографировал?", "who took this photo?", "ти сама фоткала?")
+            .flatMap { listOf(it to afterPhoto, it to character) }
+            .filter { (text, ctx) -> starts(text, ctx) }
+            .let { wrong -> assertTrue(wrong.joinToString("\n") { (t, c) -> "$t -> ${MultimodalIntentRouter.route(t, c)}" }, wrong.isEmpty()) }
+        // A request with an imperative stays a request.
+        listOf("скинь фото", "Юля, фото на кухні з кавою", "зробиш селфі?").forEach { assertTrue(it, starts(it, character)) }
+    }
+
     @Test fun realPhotoRequestsStillRoute() {
         listOf("Юля зроби фото в бікіні на пляжі", "скинь селфі", "покажи себе", "send me a selfie", "фото в парку", "Юля, фото на кухні з кавою", "хочу твоє фото з моря").forEach {
             assertTrue(it, starts(it, character))
