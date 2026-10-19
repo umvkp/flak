@@ -16,6 +16,7 @@ import dev.flak.ai.ui.components.SettingsAction
 import dev.flak.ai.ui.theme.ClearIconColor
 import dev.flak.ai.ui.theme.FlakTheme
 import dev.flak.ai.ui.theme.LocalUserBubbleColors
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -62,13 +63,17 @@ class ThemeColorFixesTest {
         return g!!
     }
 
-    /** «Сині кольори занадто яскраві»: noticeably less saturated and darker than the old #1A88FF, text on and with it readable. */
+    /**
+     * «Сині кольори занадто яскраві» (2026-10-16): far less saturated than the old #1A88FF. Since 2026-10-19 Graphite is Gemini's
+     * (the user: «графіт тему зроби як в додатку джеміні»): its soft pastel blue #A8C7FA is light rather than dark, so only the
+     * saturation is held. Text on and with it stays readable.
+     */
     @Test fun graphitesBlueIsMutedAndItsTextStaysReadable() {
         val g = graphite()
         val old = hsv(Color(0xFF1A88FF))
         val now = hsv(g.primary)
-        assertTrue("saturation ${now[1]} well under ${old[1]}", now[1] <= old[1] - 0.3f)
-        assertTrue("brightness ${now[2]} under ${old[2]}", now[2] <= old[2] - 0.15f)
+        assertTrue("saturation ${now[1]} well under ${old[1]}", now[1] <= old[1] - 0.5f)
+        assertEquals("Gemini's accent", Color(0xFFA8C7FA), g.primary)
         for (bg in listOf(g.surface, Color(0xFF1F1F1F), Color(0xFF292929)))
             assertTrue("the accent reads on $bg: ${contrast(g.primary, bg)}", contrast(g.primary, bg) >= 4.5f)
         assertTrue("text on the accent: ${contrast(g.onPrimary, g.primary)}", contrast(g.onPrimary, g.primary) >= 4.5f)

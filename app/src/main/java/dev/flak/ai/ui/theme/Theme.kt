@@ -127,36 +127,31 @@ private val BuiltinMint = ThemeSpec(
 )
 
 /**
- * FlaK Graphite (2026-10-15): the deep graphite of the Kimi screenshots the user gave (docs/screenshots/kimi): the page
- * #111111, sections and the table #1F1F1F, controls and the composer #292929, hairlines #272727, text
- * #D9D9D9, muted labels #757575. The accent is a muted steel blue #6A93C4 (Kimi's #1A88FF was too bright on the graphite,
- * the user, 2026-10-16) and the user's bubble a clearly filled #333333. The assistant writes on the page, without a bubble;
- * settings are large rounded sections of spacious rows divided by hairlines under muted titles.
+ * FlaK Graphite (rebuilt 2026-10-19 at the user's word: «візьми за основу тему мінт … графіт зроби як в додатку джеміні»).
+ * Built exactly as [BuiltinMint] — colours only, FlaK's own layout, shapes, type and composer — because Mint is the theme
+ * that works well; the old Graphite's own metrics (a one-row composer, no assistant bubble, divided rows, its own type
+ * sizes) were where it broke. The colours are Gemini's dark palette, read from the Gemini app the user gave
+ * (com.google.android.apps.bard 1.0.995038376, `aapt2 dump resources`): the page `assistant_gem_sys_color_surface`
+ * #1B1C1D, raised surfaces `…surface_container` #282A2C, the accent `bard_button_tint_color` #A8C7FA, the green tertiary
+ * #0F5223/#C4EED0, errors from its Material palette. The user's bubble is Gemini's query bubble one tone up, #37393B (#333537 stood out from the page by only 1.39:1, under
+ * the filled bubble the user asked for on 2026-10-16), and the text
+ * Gemini's #E3E3E3 on the page (Google Material 3 dark tones, which the app's surfaces follow).
  */
 private val BuiltinGraphite = ThemeSpec(
-    id = "flak.graphite", name = "FlaK Graphite", author = "FlaK", version = "1", description = "",
-    themeMode = "dark", capabilities = setOf("colors", "shapes", "metrics", "typography"),
+    id = "flak.graphite", name = "FlaK Graphite", author = "FlaK", version = "2", description = "",
+    themeMode = "dark", capabilities = setOf("colors"),
     colors = mapOf(
-        "primary" to "#6A93C4", "onPrimary" to "#0F1722", "primaryContainer" to "#222A34", "onPrimaryContainer" to "#C9D5E3",
-        "secondary" to "#9A9A9A", "onSecondary" to "#111111", "secondaryContainer" to "#292929", "onSecondaryContainer" to "#E2E2E2",
-        "tertiary" to "#8E8E93", "onTertiary" to "#111111", "tertiaryContainer" to "#2B2B2E", "onTertiaryContainer" to "#E2E2E2",
-        "background" to "#111111", "onBackground" to "#D9D9D9", "surface" to "#111111", "onSurface" to "#D9D9D9",
-        "surfaceVariant" to "#1F1F1F", "textSecondary" to "#7D7D7D", "surfaceLowest" to "#0B0B0B",
-        "surfaceLow" to "#1F1F1F", "surfaceContainer" to "#1F1F1F", "surfaceElevated" to "#292929", "surfaceHighest" to "#333333",
-        "border" to "#3A3A3A", "borderSubtle" to "#272727", "destructive" to "#FF8A80", "errorContainer" to "#3A1C1C",
-        "onErrorContainer" to "#FFDAD6", "userMessage" to "#333333", "assistantMessage" to "#111111",
-        "noticeBackground" to "#292929", "noticeText" to "#D9D9D9", "selected" to "#6A93C4", "generationAccent" to "#6A93C4",
-    ),
-    typography = mapOf(
-        "body" to dev.flak.ai.domain.theme.ThemeTextToken(16.5f, 26f, 400),
-        "label" to dev.flak.ai.domain.theme.ThemeTextToken(14.5f, 20f, 400),
-        "title" to dev.flak.ai.domain.theme.ThemeTextToken(20f, 26f, 500),
-    ),
-    shapes = mapOf("card" to 22f, "button" to 22f, "input" to 30f, "sheet" to 26f, "messageBubble" to 22f, "row" to 0f, "panel" to 22f),
-    // The composer is Mint's (a field above its row of buttons), the user's stable reference (2026-10-16): in one row the
-    // microphone that appears after Send changed the field's width every frame, and the text and the list moved with it.
-    metrics = mapOf("rowHeightDp" to 56f, "elevationDp" to 0f, "chatSideInsetDp" to 16f, "assistantBubble" to 0f, "dividedRows" to 1f, "mutedGroupTitles" to 1f),
-    icons = emptyMap(), preview = mapOf("primary" to "#292929"),
+        "primary" to "#A8C7FA", "onPrimary" to "#062E6F", "primaryContainer" to "#0842A0", "onPrimaryContainer" to "#D3E3FD",
+        "secondary" to "#C4C7C5", "onSecondary" to "#2D312F", "secondaryContainer" to "#333537", "onSecondaryContainer" to "#E3E3E3",
+        "tertiary" to "#6DD58C", "onTertiary" to "#0A3818", "tertiaryContainer" to "#0F5223", "onTertiaryContainer" to "#C4EED0",
+        "background" to "#1B1C1D", "onBackground" to "#E3E3E3", "surface" to "#1B1C1D", "onSurface" to "#E3E3E3",
+        "surfaceVariant" to "#282A2C", "textSecondary" to "#C4C7C5", "surfaceLowest" to "#131314",
+        "surfaceLow" to "#1E1F20", "surfaceContainer" to "#282A2C", "surfaceElevated" to "#333537", "surfaceHighest" to "#37393B",
+        "border" to "#8E918F", "borderSubtle" to "#444746", "destructive" to "#F2B8B5", "errorContainer" to "#8C1D18",
+        "onErrorContainer" to "#F9DEDC", "userMessage" to "#37393B", "assistantMessage" to "#282A2C",
+        "selected" to "#A8C7FA", "generationAccent" to "#A8C7FA",
+    ), typography = emptyMap(), shapes = emptyMap(),
+    metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
 )
 
 /**

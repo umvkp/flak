@@ -431,7 +431,7 @@
     <string name="settings_check_failed">ні</string>
     <string name="settings_check_skipped">не перевірено: немає моделі</string>
     <string name="settings_check_add_manually">Список моделей для цього ключа недоступний: додайте модель кнопкою «Додати модель вручну».</string>
-    <string name="settings_theme_graphite_hint">FlaK Graphite має лише темну палітру: графітові поверхні, відповіді на сторінці без бульбашки, налаштування в заокруглених секціях.</string>
+    <string name="settings_theme_graphite_hint">FlaK Graphite має лише темну палітру, як у Gemini: глибокі графітові поверхні й м’який синій акцент. У світлій темі або з динамічними кольорами діє типова палітра.</string>
     <string name="e9_character_dialogue_examples">Приклади діалогів</string>
     <string name="e9_character_dialogue_examples_hint">Два-три короткі обміни репліками голосом персонажа (Ти: … / Ім\'я: …). Вони показують, як персонаж говорить, але не є подіями, що відбулися.</string>
     <string name="e9_character_superseded">замінено</string>
