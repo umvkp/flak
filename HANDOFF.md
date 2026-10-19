@@ -1,3 +1,9 @@
+## 6.0.0-rc.10 (2026-10-19, VERSION_CODE 192): generated-reference warning, the appearance tab keeps its place
+
+- IMG-49 (cherry-picked `a478763` from `claude/generated-reference-warning`, made by its own session): the profile names a face or body reference that is byte for byte a FlaK-generated image (`SameBytes`, shared with `OwnPhotos`); a warning only.
+- UI-21: the «Зовнішність» tab's blocks have keys; a warning coming or going on top moved the user one block on when a photo was switched (the user's screenshots, 20:00).
+- `DEVELOPMENT_PLAN.md` brought to 6.0; `SendScrollUiTest` (60 paused frames ran out before the send reached the list) and `MemoryTabUiTest` (scrolled before the record loaded) wait for their background work: three full runs green before the UI-21 change.
+
 ## 6.0.0-rc.9 (2026-10-19, VERSION_CODE 191): a bare «ще» after her words is more words
 
 - The user: «коли пишу слово ще то фото йде». Backup `backups/2026-10-19-rc7-sche/` (18:49, rc.7): 17:59 «Ще)» after her description («Опиши що ти мені в зад засунеш»), 18:20 «Ще ще ще» after her words — both photos. Her earlier photo made the word rules read «Ще» as another photo, which only sends the turn to the decision; the decision had no rule for a bare «more» and read it by the photos earlier on. The decision is told: a bare «ще» asks for more of the line right before it — words after her words, a photo only right after a delivered photo (ROUTE-14). 18:00 «Ще ще)» and 18:05 «Ще» came right after a delivered photo and stay photos under the same rule. rc.8 (APK `3c7f72e2…d75f`) was built and committed, not installed. rc.9 (APK `9b173ad1…6ce3`, `releases/FlaK-6.0.0-rc.9/`) installed on Pixel 10 over rc.7, data kept; launches clean, no FATAL. Full suite 1991: `SendScrollUiTest` failed under load and passes alone; lint 0. Photos not checked on the device (paid).
