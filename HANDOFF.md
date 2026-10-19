@@ -3,6 +3,7 @@
 - IMG-49 (cherry-picked `a478763` from `claude/generated-reference-warning`, made by its own session): the profile names a face or body reference that is byte for byte a FlaK-generated image (`SameBytes`, shared with `OwnPhotos`); a warning only.
 - UI-21: the «Зовнішність» tab's blocks have keys; a warning coming or going on top moved the user one block on when a photo was switched (the user's screenshots, 20:00).
 - `DEVELOPMENT_PLAN.md` brought to 6.0; `SendScrollUiTest` (60 paused frames ran out before the send reached the list) and `MemoryTabUiTest` (scrolled before the record loaded) wait for their background work: three full runs green before the UI-21 change.
+- rc.10 (APK `39833178…3150`, `releases/FlaK-6.0.0-rc.10/`): full suite 1996/1996, lint 0; installed on Pixel 10 over rc.9, data kept, launches without a FATAL. The warning and the tab's place are not checked on the device by hand.
 
 ## 6.0.0-rc.9 (2026-10-19, VERSION_CODE 191): a bare «ще» after her words is more words
 
