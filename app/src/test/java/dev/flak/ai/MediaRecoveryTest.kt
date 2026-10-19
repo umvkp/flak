@@ -62,6 +62,8 @@ class MediaRecoveryTest {
     /** No network for the helper calls (the decision and the scene brief): the connection drops before any answer. */
     @Volatile private var helpersOffline = false
     /** What the scene brief answers. */
+    /** The brief's second answer, when FlaK asks it again without someone the user did not ask for (IMG-51). */
+    @Volatile private var briefAgain: String? = null
     @Volatile private var briefAnswer = """{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}"""
     private var revisions = 0
 
@@ -95,7 +97,7 @@ class MediaRecoveryTest {
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                body.contains("CHARACTER_SCENE_BRIEF") -> plain(briefAnswer)
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(if (body.contains("Correction: the user's messages ask for no one else")) briefAgain ?: briefAnswer else briefAnswer)
                 body.contains("CHARACTER_TURN_DECISION") -> plain(if (decisionUnreadable) "Гаразд." else decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
                 body.contains("An image provider refused") -> { revisions++; plain("Ксюша лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
@@ -527,7 +529,7 @@ class MediaRecoveryTest {
         assertTrue(alone, alone.contains("the user takes this photo of Ксюша; the user is behind the camera, not in the frame"))
         // Another person the scene places there is in the photo, with what they do: no fixed rule on how many people.
         // A selfie is the shot's own type (5.0.0-rc.5: «she takes it» alone is no front-camera selfie).
-        briefAnswer = """{"photo_type":"SELFIE","location":"home kitchen","activity":"hugging him from behind","clothing":"a t-shirt","others_in_frame":"the user, a young man in a grey t-shirt, frying eggs at the stove","taken_by":"SELF"}"""
+        briefAnswer = """{"photo_type":"SELFIE","location":"home kitchen","activity":"hugging him from behind","clothing":"a t-shirt","others_in_frame":"the user, a young man in a grey t-shirt, frying eggs at the stove","others_quote":"як ти мене обіймаєш","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь фото, як ти мене обіймаєш на кухні").status)
         val together = imageBodies().last().getString("prompt")
         assertTrue(together, together.contains("also in the frame: the user, a young man in a grey t-shirt, frying eggs at the stove"))
@@ -605,6 +607,30 @@ class MediaRecoveryTest {
         assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
         assertTrue(prompt, prompt.contains("the reference images give only her face, her body, figure and proportions are as Appearance below says"))
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
+    }
+
+    /** IMG-51: someone else is in her photo only with the user's words that ask for them; otherwise the brief is asked once more. */
+    @Test
+    fun someoneElseInHerPhotoNeedsTheUsersWordsOrTheBriefIsAskedAgain() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        // Pixel 10, 21:26: «Покажи фото» and the brief put Maks in from the scene.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"from the side, Maks's chest and her hand in the near foreground","face_in_frame":true,"others_in_frame":"Maks beside her, his chest under her hand","others_quote":"","taken_by":"UNSEEN"}"""
+        briefAgain = """{"photo_type":"PORTRAIT","location":"bed","composition":"from the side at bed level, her face and shoulders","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
+        val briefsBefore = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
+        assertEquals("Completed", send(c, "Покажи фото").status)
+        assertEquals("the brief was asked once more", 2, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") } - briefsBefore)
+        val alone = imageBodies().last().getString("prompt")
+        assertFalse("nobody the user did not ask for: $alone", alone.contains("Maks"))
+        assertTrue(alone, alone.contains("no one else is in the frame"))
+        // The user asks for them: they stay, with no second question.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"both of them from above","face_in_frame":true,"others_in_frame":"Maks lying beside her","others_quote":"Сфоткай нас разом","taken_by":"SELF"}"""
+        briefAgain = null
+        val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
+        assertEquals("Completed", send(c, "Сфоткай нас разом у ліжку").status)
+        assertEquals(1, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") } - before)
+        assertTrue(imageBodies().last().getString("prompt").contains("also in the frame: Maks lying beside her"))
     }
 
     /** IMG-47: another person is in her photo only when the user asks for them; anatomy is said under every style. */
@@ -805,4 +831,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "de03a5e8f7ba8d03d6aeb6a448babfdb2df2d312a1bd391a4b8bb0129086a562"
+private const val FROZEN_PHOTO_FINGERPRINT = "d5aec52b0ec06c0d03493d00dc16b3295ee39443b39933d9f3b12f2dab365828"

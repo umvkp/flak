@@ -1788,7 +1788,7 @@ constructor(
                 // as «nothing — bare, the t-shirt no longer worn» (Pixel 10 rc.12 12:24, refused by Seedream), and earlier the user
                 // asked «А футболка тоді де?)) ти скинула без футболки». «A materially different outfit» was meant for another outfit.
                 append("Wardrobe semantics: KEEP only if the user asks for the same clothing or this is a local edit without wardrobe change. CHANGE if the user requests different clothing: for another outfit choose a materially different, contextually appropriate one; when the request names one garment or one part of her (the t-shirt off, a bare bottom, no bra), change only that and keep the rest she wears; honor any specified garment without adding coverage. FLEXIBLE only for a photo of a new moment without wardrobe instruction: clothing may vary, and the previous outfit is not a preserve constraint. When the user continues the current scene (another frame of the same moment) and neither the latest message nor the recent exchange changes the clothes, KEEP: what the character wears now stays. Sensual or romantic direction does not imply more coverage or generic beauty posing.\n")
-                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"appearance\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
+                append("Return JSON only: {\"photo_type\":\"SELFIE|PORTRAIT|FULL_BODY|MIRROR|CANDID|ENVIRONMENT|OUTFIT|ACTIVITY\",\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"wardrobe_relation\":\"KEEP|CHANGE|FLEXIBLE\",\"location\":\"\",\"activity\":\"\",\"posture\":\"\",\"clothing\":\"\",\"hair\":\"\",\"accessories\":\"\",\"held_objects\":\"\",\"nearby_objects\":\"\",\"time\":\"\",\"lighting\":\"\",\"emotional\":\"\",\"physical\":\"\",\"composition\":\"\",\"face_in_frame\":true|false,\"others_in_frame\":\"\",\"others_quote\":\"\",\"taken_by\":\"SELF|USER|OTHER|UNSEEN\",\"taken_by_who\":\"\",\"person\":\"\",\"appearance\":\"\",\"change\":\"what the latest request changes, if anything\"}\n")
                 // Who is in the photo, who does what and whose eyes it is taken from: read, never assumed (PhotoCast). A scene that
                 // said «making breakfast at the stove» with nobody named came back as a man at the stove (Pixel 10, 2026-10-15).
                 // How the values are worded (5.0.0-rc.8). rc.5 asked for «plain explicit words and never softened», and the briefs wrote
@@ -1854,7 +1854,7 @@ constructor(
                     // The user, 2026-10-19: «інші люди (і я) потрапляють у кадр лише тоді, коли я сам прошу їх на фото; сцена поруч — не причина»
                     // (backup 19.10: 8 of 124 photos had «Макс лежить поруч із нею», «a neighbor woman … watching» the user never asked for).
                     .append("others_in_frame: anyone else in the photo with what each of them does, ONLY when the user's own words ask for them in this photo («сфоткай нас», «фото з тобою», «щоб я теж був у кадрі», «разом із подругою»); the user is in it only when the user asks to be. Someone being beside her in the scene, in the same bed or room, is no reason: the photo is of ")
-                    .append(character.name).append(" alone and others_in_frame is empty; never invent bystanders. taken_by: whose eyes the photo is taken from (the one who takes it is behind the camera and never also in others_in_frame) — SELF (").append(character.name)
+                    .append(character.name).append(" alone and others_in_frame is empty; never invent bystanders. others_quote: the user's exact words that ask for them in this photo; empty when others_in_frame is empty. taken_by: whose eyes the photo is taken from (the one who takes it is behind the camera and never also in others_in_frame) — SELF (").append(character.name)
                     .append(" takes it: a selfie or a mirror shot), USER (the user takes it: behind the camera, not in the frame), OTHER (someone else present; name them in taken_by_who), UNSEEN (an unseen photographer). Read it from the request and the scene: who is where, who holds the phone.\n")
                 if (continueScene) {
                     append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')
@@ -1884,7 +1884,25 @@ constructor(
             catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
             catch (_: Exception) { null }
         if (answer != null && answer.isBlank()) throw ScenePreparationFailed(null)
-        val o = json(answer)?.let { PoseWords.unasked(it, user?.text.orEmpty()) } ?: return null
+        var o = json(answer)?.let { PoseWords.unasked(it, user?.text.orEmpty()) } ?: return null
+        // Someone else is in her photo only with the user's words that ask for them (the user, 2026-10-19: «інші люди в кадрі лише
+        // тоді, коли бриф називає мої слова, де я їх прошу; інакше FlaK один раз перепитує бриф без них»). The rule alone did not
+        // hold: 21:26 «Покажи фото» came with «Maks's chest … in the near foreground» because the scene had him beside her.
+        val asked = listOf(user?.text.orEmpty()) + exchange.lines().filter { it.startsWith("User: ") }.map { it.removePrefix("User: ") }
+        fun unasked(j: JSONObject): Boolean {
+            if (dev.flak.ai.domain.character.PhotoCast.from(j)?.others.isNullOrBlank()) return false
+            val quote = j.optString("others_quote").trim()
+            return quote.isBlank() || asked.none { MediaAuthorization.grounded(quote, it, character.name) }
+        }
+        if (unasked(o)) {
+            dev.flak.ai.domain.background.JobLog.event("BRIEF_OTHERS_UNASKED", detail = "character=${character.id}")
+            val again = try { complete(target, prompt + "\n" + NO_ONE_ELSE, character = true, required = true) }
+                catch (e: CancellationException) { throw e }
+                catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
+                catch (_: Exception) { null }
+            // Asked once; an answer that still puts someone in keeps its scene with nobody else named.
+            o = json(again)?.let { PoseWords.unasked(it, user?.text.orEmpty()) }?.takeUnless(::unasked) ?: o.put("others_in_frame", "").put("others_quote", "")
+        }
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()
@@ -1974,6 +1992,9 @@ private const val SCENE_EXCHANGE_MESSAGES = 6
 
 /** How much of the latest line before the user's turn the action decision reads: its start and, above all, its end. */
 private const val LATEST_LINE_CHARS = 1200
+/** The brief asked again when it put someone in her photo the user did not ask for (IMG-51). */
+private const val NO_ONE_ELSE = "Correction: the user's messages ask for no one else in this photo. others_in_frame and others_quote are empty, and nobody else — no other person, hand, body part or silhouette — appears in the composition or any other field; she is alone in the frame."
+
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
