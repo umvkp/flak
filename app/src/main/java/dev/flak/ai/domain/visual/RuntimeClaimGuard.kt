@@ -42,6 +42,18 @@ internal object RuntimeClaimGuard {
         spans.distinct().sortedByDescending(String::length).forEach { span ->
             result = result.replaceFirst(span, replacement)
         }
-        return result
+        return if (replacement.isEmpty()) tidyCut(result) else result
     }
+
+    /**
+     * The punctuation a cut leaves behind: «не дійшло. . Так», «і не зі мною щось — .», «камера від грудей... .» (Pixel 10,
+     * 2026-10-19, her lines after a cut claim). Only marks the cut stranded; her words stay as she wrote them.
+     */
+    fun tidyCut(text: String): String = text
+        .replace(Regex("\\.\\.\\.[ \\t]+\\.(?!\\.)"), "...")
+        .replace(Regex("[ \\t][—–-][ \\t]*(?=[.,!?…])"), "")
+        .replace(Regex("[ \\t]+(?=[.,!?…])"), "")
+        .replace(Regex("(?<!\\.)\\.\\.(?!\\.)"), ".")
+        .replace(Regex(",(?=[.!?])"), "")
+        .replace(Regex("[ \\t]{2,}"), " ")
 }

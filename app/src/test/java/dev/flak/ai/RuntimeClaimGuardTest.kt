@@ -48,4 +48,15 @@ class RuntimeClaimGuardTest {
         val prose = "Це фото виглядає як RAW: м’яке світло й природна текстура."
         assertEquals(prose, RuntimeClaimGuard.suppress(prose, RuntimeClaimGuard.unsupportedSpans(prose, null)))
     }
+
+    /** CHR-12: a cut claim leaves no stranded marks (Pixel 10, 2026-10-19: «не дійшло. .», «щось — .», «грудей... .»). */
+    @Test fun aCutLeavesNoStrandedPunctuation() {
+        assertEquals("Слухай, не дійшло. Так шо не вигадую тобі нічого",
+            RuntimeClaimGuard.suppress("Слухай, не дійшло. Фото вже в тебе. Так шо не вигадую тобі нічого", listOf("Фото вже в тебе."), ""))
+        assertEquals("Це не ти щось не так зробив, і не зі мною щось.",
+            RuntimeClaimGuard.suppress("Це не ти щось не так зробив, і не зі мною щось — я надсилаю тобі фото.", listOf("я надсилаю тобі фото"), ""))
+        assertEquals("під душем, обличчям до тебе, камера від грудей... Скажи ще раз",
+            RuntimeClaimGuard.suppress("під душем, обличчям до тебе, камера від грудей... Лови фото. Скажи ще раз", listOf("Лови фото"), ""))
+        assertEquals("her own «...» and «Що?» stay", "Ну... Що?", RuntimeClaimGuard.tidyCut("Ну... Що?"))
+    }
 }

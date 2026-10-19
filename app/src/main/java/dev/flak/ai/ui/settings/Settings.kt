@@ -1128,7 +1128,11 @@ private fun StorageSection(vm: SettingsViewModel) {
             SettingsAction(stringResource(R.string.e9_settings_clear_cache), FlakIcons.trash, onClick = vm::clearCache)
         }
         SettingsGroup(stringResource(R.string.settings_backup), footer = stringResource(R.string.e9_settings_backup_hint)) {
-            SettingsAction(stringResource(R.string.e9_settings_export_backup), FlakIcons.upload) { backup.launch("FlaK-backup.zip") }
+            SettingsAction(stringResource(R.string.e9_settings_export_backup), FlakIcons.upload) {
+                // A name of its own for every copy: Android's picker numbers a repeated name up to «(32)» and then fails to save, and
+                // the export silently did nothing (Pixel 10, 2026-10-19: «FlaK-backup (1…32).zip» in Download).
+                backup.launch("FlaK-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss", java.util.Locale.ROOT).format(java.util.Date()) + ".zip")
+            }
             SettingsAction(stringResource(R.string.e9_settings_import_backup), FlakIcons.download) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
         }
     }

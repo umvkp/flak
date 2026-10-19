@@ -21,6 +21,7 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -779,6 +780,47 @@ class CharacterVisualIsolationTest {
         val shirt = JSONObject(fourth.meta).getJSONObject("visual").getString("prompt")
         assertTrue("a new shirt keeps the place: $shirt", shirt.contains("on her bed"))
         assertTrue(shirt.contains("white shirt"))
+    }
+
+    /**
+     * ROUTE-15: «Покажи свій зад» names her as the picture. The word rules knew «своє/свою» but not «свій/твій», so a decision
+     * that took the reflexive for the user's (depicts USER) stood, and the request became words (Pixel 10, 2026-10-19 21:32).
+     * The decision is told whose a reflexive is, its answer is kept with the turn, and her own request is not read as the user.
+     */
+    @Test
+    fun showYourOwnBackIsHerPhotoWhateverTheDecisionTookTheReflexiveFor() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val decisions = mutableListOf<String>()
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    synchronized(decisions) { decisions += body }
+                    // The misreading: «свій» taken for the user's own.
+                    answer(if (body.contains("Latest user turn: Покажи свій зад")) JSONObject().put("action", "GENERATE_NEW").put("depicts", "USER").put("user_quote", "Покажи свій зад").toString()
+                        else JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото").toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "FULL_BODY").put("composition", "from behind").toString())
+                else -> sse("Лови 😏")
+            }
+        }
+        assertTrue(MultimodalIntentRouter.namesCharacterAsPicture("Покажи свій зад"))
+        assertTrue(MultimodalIntentRouter.namesCharacterAsPicture("Покажи твій живіт"))
+        assertFalse("a question about the user's day names no picture of her", MultimodalIntentRouter.namesCharacterAsPicture("Як минув мій день"))
+        val c = character("own-back", "Юля", "", refSeed = 44)
+        // As on the device: her photo just before, so the turn goes to the decision.
+        assertEquals(1, JSONArray(send(c, "Скинь фото").images).length())
+        decisions.clear()
+        val reply = send(c, "Покажи свій зад")
+        assertEquals("the turn reached the decision", 1, decisions.size)
+        assertTrue("the decision is told whose a reflexive is", decisions.single().contains("is the Character's own"))
+        val route = JSONObject(reply.meta).getJSONObject("route")
+        assertTrue("the decision's answer is kept: $route", route.optString("decision").startsWith("GENERATE_NEW/USER"))
+        assertEquals("her photo: ${reply.meta}", 1, JSONArray(reply.images).length())
     }
 
     /**

@@ -630,7 +630,7 @@ constructor(
             append("Return JSON only: {\"action\":\"GENERATE_NEW|EDIT_EXISTING|GENERATE_GENERIC|EDIT_GENERIC|GENERATE_VIDEO|IMAGE_LOOKUP|RETRY_FAILED|CONTINUE_FAILED|TEXT_RESPONSE|CLARIFY\",\"user_quote\":\"the exact words of the latest user turn that ask for or agree to the image or video; empty for TEXT_RESPONSE\",\"depicts\":\"CHARACTER|USER|OTHER|NONE\",\"scene_continuation\":true|false,\"shot_relation\":\"ANOTHER_FRAME|SAME_SHOT|EDIT|UNSPECIFIED\",\"requested_count\":1,\"photo_style\":\"RAW_PHONE|CINEMATIC|EDITORIAL|\",\"current_state_quote\":\"exact phrase from latest Character prose, only if the user asks to depict how the Character is now; otherwise empty\",\"video_request\":\"for GENERATE_VIDEO only: a compact visual description of the scene and action\",\"web_lookup\":true|false,\"world_update\":null|{\"subject\":\"USER|CHARACTER|BOTH\",\"location\":\"current physical place\",\"owner\":\"USER|CHARACTER|SHARED|OTHER|UNKNOWN\",\"source_quote\":\"exact span from latest user turn\"}}. ")
             // Who is shown was never asked: «Увімкни в мене камеру» after a photo fell under «camera» in this very definition,
             // and «Сфоткай мене» (the user to be photographed) under the word rules' «photo of the character».
-            append("depicts is who or what the image the user asks for in the latest turn would show: CHARACTER (this Character), USER (the user), OTHER (another subject, a place, an object), NONE (no image is asked for: conversation, a question, an action in the scene, or something about the user's own phone, camera or other device). The latest turn is the user's own words: the first person is the user, the second person is the Character. ")
+            append("depicts is who or what the image the user asks for in the latest turn would show: CHARACTER (this Character), USER (the user), OTHER (another subject, a place, an object), NONE (no image is asked for: conversation, a question, an action in the scene, or something about the user's own phone, camera or other device). The latest turn is the user's own words: the first person is the user, the second person is the Character; a reflexive «свій», «своя», «своє», «свої», «себе» in the user's request to the Character («покажи свій зад», «сфоткай себе») is the Character's own. ")
             append("An image or a video is made only when the latest user turn asks for it or agrees to the Character's offer of it; user_quote is those words. Addressing the Character by name or with a pet name, a remark, a feeling, a question or general permission to act in the scene asks for no media and is TEXT_RESPONSE. ")
             // The user, 2026-10-19: «коли пишу слово ще то фото йде». 17:59 «Ще)» after «Опиши що ти мені в зад засунеш» and her
             // description, 18:20 «Ще ще ще» after her words: each became a photo; the decision read «more» by the photos earlier on.
@@ -728,7 +728,12 @@ constructor(
                     // say which one (a new photo «Нове фото звісно!»).
                     base.copy(shotRelation = if (base.intent == ImageIntent.CHARACTER_PHOTO) ShotRelation.ANOTHER_FRAME else base.shotRelation)
                 else RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "unrequested media lookup ignored")
-            "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, if (grounded) "semantic ordinary conversation" else "media action not grounded in the user's words")
+            // A photo answer turned into words because of whom it would show is said as such, not as «ordinary conversation».
+            "TEXT_RESPONSE" -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, when {
+                !grounded -> "media action not grounded in the user's words"
+                requested in MEDIA_ACTIONS -> "semantic $requested read as a picture of ${depicts ?: "no one named"}"
+                else -> "semantic ordinary conversation"
+            })
             "CLARIFY" -> if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
             else -> clarify("visual action decision unavailable")
         }
@@ -743,7 +748,7 @@ constructor(
         else semantic
         val webLookup = decision.opt("web_lookup") as? Boolean
         return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable)
-            .copy(webLookup = webLookup) to ctx
+            .copy(webLookup = webLookup, decision = "$requested/${depicts ?: "-"} «${quote.take(120)}»") to ctx
     }
 
     /** Read-only retrieval from successful artifacts in this conversation/Character scope. */
@@ -1272,6 +1277,9 @@ constructor(
         val roles = if (attached.isNotEmpty()) ReferenceModes.of(userText, characterHasOwnReferences = canonical.isNotEmpty()) else emptyList()
         var referenceBrief: ReferenceBrief? = null
         var cast: dev.flak.ai.domain.character.PhotoCast? = null
+        // How long the scene brief took: with the decision (the turn's timings) and the generator (its latencyMs) it says where a
+        // slow photo spent its time (the user, 2026-10-19: «генерація фото часто йде не зразу»).
+        var briefMs = 0L
         if (fromSnapshot && replay != null) {
             cast = dev.flak.ai.domain.character.PhotoCast.from(replay.optJSONObject("cast"))
             // Retry of THIS request: its own snapshot, not a new brief from newer chat context.
@@ -1294,8 +1302,11 @@ constructor(
                     // generator (the user, 2026-10-19: «опис йде генератору англійською»; «Скинь фото» sent «великі груди» as typed).
                     val lookToTranslate = dev.flak.ai.domain.character.characterAppearance(character).any { it.isLetter() && it.code > 0x7F }
                     val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate))
-                        text?.let { compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote, exchange = exchange,
-                            characterPlan = toolArgs?.let(::characterPlan).orEmpty()) }
+                        text?.let {
+                            val started = System.currentTimeMillis()
+                            compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote, exchange = exchange,
+                                characterPlan = toolArgs?.let(::characterPlan).orEmpty()).also { briefMs = System.currentTimeMillis() - started }
+                        }
                         else null }
                     b.await() to c.await()
                 }
@@ -1525,6 +1536,7 @@ constructor(
                 .apply { cast?.let { put("othersInFrame", it.others).put("takenBy", it.takenBy).put("takenByWho", it.takenByWho).put("composition", it.composition).put("person", it.person) } }
                 .put("photoStyle", outcome.style)
                 .put("briefSource", source)
+                .put("briefMs", briefMs)
                 .put("requestKind", requestKind)
                 .put("continuity", SceneContinuity.of(character).name)
                 .put("imageModel", outcome.model)
