@@ -293,6 +293,16 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
     private suspend fun execute(p: ProviderEntity, req: Request, bodyText: String, model: String = "",
         networkStage: ((String, Long) -> Unit)? = null,
         responseMetadata: ((String, String) -> Unit)? = null): String =
+        String(executeBytes(p, req, bodyText, model, networkStage, responseMetadata).bytes, Charsets.UTF_8)
+
+    /** A response body as it came, with its type: an image API that answers with the picture itself (Venice multi-edit). */
+    class RawResponse(val bytes: ByteArray, val contentType: String, val headers: Headers)
+
+    /** One request; the body is read as bytes, so a binary image survives. Errors and the inspector still get text. */
+    @OptIn(InternalCoroutinesApi::class)
+    private suspend fun executeBytes(p: ProviderEntity, req: Request, bodyText: String, model: String = "",
+        networkStage: ((String, Long) -> Unit)? = null,
+        responseMetadata: ((String, String) -> Unit)? = null): RawResponse =
         withContext(Dispatchers.IO) {
             val start = System.currentTimeMillis()
             var uploadStart = 0L
@@ -328,11 +338,18 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     networkStage?.invoke("httpStatus", res.code.toLong())
                     responseMetadata?.invoke("contentType", res.header("Content-Type").orEmpty().take(120))
                     responseMetadata?.invoke("requestId", (res.header("x-request-id") ?: res.header("request-id") ?: res.header("cf-ray")).orEmpty().take(120))
-                    val raw = res.body?.string().orEmpty()
-                    networkStage?.invoke("responseBytes", raw.length.toLong())
+                    val bytes = res.body?.bytes() ?: ByteArray(0)
+                    val type = res.header("Content-Type").orEmpty()
+                    val binary = type.startsWith("image/")
+                    val raw = if (binary) "[image ${bytes.size} bytes, $type]" else String(bytes, Charsets.UTF_8)
+                    networkStage?.invoke("responseBytes", if (binary) bytes.size.toLong() else raw.length.toLong())
+                    // Venice says whether it blurred the picture or found it against its terms; kept for the diagnostics.
+                    listOf("x-venice-is-blurred" to "blurred", "x-venice-is-content-violation" to "contentViolation").forEach { (name, key) ->
+                        res.header(name)?.let { responseMetadata?.invoke(key, it.take(10)) }
+                    }
                     inspect(p, req, bodyText, res.code, res.headers, raw, start, model)
                     if (!res.isSuccessful) throw failure(p, req, res, raw)
-                    raw
+                    RawResponse(bytes, type, res.headers)
                 }
             } catch (e: IOException) {
                 if (!currentCoroutineContext().isActive) throw CancellationException("Cancelled")
@@ -500,6 +517,15 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             models += speech.filter { s -> models.none { it.id == s.id } }
             models.removeAll { existing -> videos.any { it.id == existing.id } }
             models += videos
+        }
+        if (VeniceImages.isVenice(config.baseUrl) && config.modelsPath == "models") {
+            listOf("image", "inpaint").forEach { type ->
+                val arr = runCatching { get(config, "models?type=$type").optJSONArray("data") ?: JSONArray() }
+                    .getOrElse { if (it is CancellationException) throw it else JSONArray() }
+                val entries = (0 until arr.length()).map { VeniceImages.catalogEntry(arr.getJSONObject(it)) }.map { normalizeModel(it, true) }
+                models.removeAll { m -> entries.any { it.id == m.id } }
+                models += entries
+            }
         }
         return models.distinctBy { it.id }
     }
@@ -733,6 +759,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             references == 0 -> "none"
             info.api == ModelApi.CHAT -> "image_url"
             config.baseUrl.contains("openrouter.ai") -> "input_references"
+            VeniceImages.isVenice(config.baseUrl) -> "venice_multi_edit"
             else -> "multipart"
         }
 
@@ -758,6 +785,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 observeImageResponse(response, request)
                 parseImages(response, config.name)
             }
+            VeniceImages.isVenice(config.baseUrl) -> veniceImages(config, request, params)
             request.references.isNotEmpty() -> editImages(config, request, params)
             else -> {
                 val body = JSONObject().put("model", info.id).put("prompt", request.prompt)
@@ -824,6 +852,36 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             "Successful provider response contained no image payload (dataItems=${data.length()}, fields=${result.keys().asSequence().joinToString(",")})",
             provider = provider)
         return ImageResult(images, result.optJSONObject("usage"))
+    }
+
+    /**
+     * Venice's native image endpoints (VeniceImages): an edit model takes the references and answers with the picture itself; a
+     * generation model takes text only. A reference sent to a generation model would be dropped by Venice: it is refused here.
+     */
+    private suspend fun veniceImages(config: ProviderEntity, request: ImageRequest, params: JSONObject): ImageResult {
+        val raw = request.model.raw
+        if (VeniceImages.isEdit(raw)) {
+            if (request.references.isEmpty())
+                throw ApiFailure("UnsupportedFeature", "Venice edit model ${request.model.id} needs at least one image; choose a Venice image model for a picture without a reference.", provider = config.name)
+            val body = VeniceImages.editBody(request.model.id, request.prompt, request.references, params)
+            val summary = "json: prompt + ${request.references.size} image(s)"
+            val response = executeBytes(config, this.request(config, VeniceImages.MULTI_EDIT, body), summary, request.model.id, request.networkStage, request.responseMetadata)
+            if (!response.contentType.startsWith("image/")) {
+                val json = jsonBody(String(response.bytes, Charsets.UTF_8), config, VeniceImages.MULTI_EDIT)
+                observeImageResponse(json, request)
+                return parseImages(json, config.name)
+            }
+            val mime = response.contentType.substringBefore(';').trim()
+            return ImageResult(listOf(mime to "data:$mime;base64," + android.util.Base64.encodeToString(response.bytes, android.util.Base64.NO_WRAP)), null)
+        }
+        if (request.references.isNotEmpty())
+            throw ApiFailure("UnsupportedFeature", "Venice image model ${request.model.id} takes no reference image; choose a Venice edit model (for example qwen-edit-uncensored).", provider = config.name)
+        val body = VeniceImages.generateBody(request.model.id, request.prompt, params)
+        val response = post(config, VeniceImages.GENERATE, body, request.model.id, request.networkStage, request.responseMetadata)
+        observeImageResponse(response, request)
+        val images = VeniceImages.generated(response, body.optString("format"))
+        if (images.isEmpty()) return parseImages(response, config.name)
+        return ImageResult(images, null)
     }
 
     /** OpenAI-style multipart edits for providers whose image API takes files. */

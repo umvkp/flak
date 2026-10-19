@@ -38,7 +38,7 @@ class FakeCredentials(context: Context) : Credentials(context) {
 
 /** A local HTTPS provider endpoint; the app requires HTTPS so tests use a real TLS handshake. */
 object TestServer {
-    private val localhost = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName(NAMED_HOST).addSubjectAlternativeName(IMAGES_HOST).addSubjectAlternativeName(OPENROUTER_HOST).addSubjectAlternativeName(CLOUDFLARE_HOST).build()
+    private val localhost = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName(NAMED_HOST).addSubjectAlternativeName(VENICE_HOST).addSubjectAlternativeName(IMAGES_HOST).addSubjectAlternativeName(OPENROUTER_HOST).addSubjectAlternativeName(CLOUDFLARE_HOST).build()
     val serverCerts: HandshakeCertificates = HandshakeCertificates.Builder().heldCertificate(localhost).build()
     val clientCerts: HandshakeCertificates = HandshakeCertificates.Builder().addTrustedCertificate(localhost.certificate).build()
 
@@ -91,6 +91,8 @@ object TestServer {
     const val OPENROUTER_HOST = "openrouter.ai.test"
     /** Cloudflare's API host, resolved to this local server only by the test client. */
     const val CLOUDFLARE_HOST = "api.cloudflare.com"
+    /** Venice's API host, resolved to this local server only by the test client. */
+    const val VENICE_HOST = "api.venice.ai"
 
     fun namedBaseUrl(host: String = NAMED_HOST): String = "https://$host:${server.port}/v1"
 
@@ -133,7 +135,7 @@ object TestServer {
                 object : okhttp3.Dns {
                     override fun lookup(hostname: String): List<java.net.InetAddress> {
                         if (networkDown || hostname in downHosts || lookupFailures.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) throw java.net.UnknownHostException("Unable to resolve host \"$hostname\": No address associated with hostname")
-                        return if (hostname == NAMED_HOST || hostname == IMAGES_HOST || hostname == OPENROUTER_HOST || hostname == CLOUDFLARE_HOST) listOf(java.net.InetAddress.getByName("localhost")) else okhttp3.Dns.SYSTEM.lookup(hostname)
+                        return if (hostname == NAMED_HOST || hostname == IMAGES_HOST || hostname == OPENROUTER_HOST || hostname == CLOUDFLARE_HOST || hostname == VENICE_HOST) listOf(java.net.InetAddress.getByName("localhost")) else okhttp3.Dns.SYSTEM.lookup(hostname)
                     }
                 }
             )
