@@ -64,7 +64,12 @@ class LumaApplication : Application(), Configuration.Provider {
         // Summaries of chats deleted with their character, agent or project (and by older
         // versions) are removed; nothing of a deleted conversation stays stored.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { preferences.pruneConversations(dao.conversations().first().map { it.id }.toSet()) }
+            runCatching {
+                val live = dao.conversations().first().map { it.id }.toSet()
+                preferences.pruneConversations(live)
+                // An agent chat's tables (dataset_import) go with the chat.
+                dev.flak.ai.domain.agent.AgentDatasets.prune(this@LumaApplication, live)
+            }
         }
     }
 }

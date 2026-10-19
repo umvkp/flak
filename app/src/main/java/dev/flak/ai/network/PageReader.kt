@@ -33,6 +33,9 @@ class PageReader {
             .dns(Ssrf.guardedDns())
             .build()
 
+    /** A data file may be tens of megabytes on a phone's network: the same guards, a longer deadline. */
+    private val files by lazy { http.newBuilder().callTimeout(180, TimeUnit.SECONDS).build() }
+
     /** Downloads provider-returned media without forwarding the provider's credentials. */
     suspend fun image(url: String): Pair<String, ByteArray> =
         withContext(Dispatchers.IO) {
@@ -94,6 +97,28 @@ class PageReader {
                             return@withContext page.slice(offset).put("url", current.toString()).put("retrieved", System.currentTimeMillis())
                         }
                     }
+            }
+            error("Too many redirects")
+        }
+
+    /**
+     * A public file as it is (a CSV, JSON or XLSX for an agent's dataset), at most [limit] bytes, through the same guarded
+     * DNS and redirect checks as [read]: an address a page planted never reaches the device's own network.
+     */
+    suspend fun file(url: String, limit: Int): Triple<ByteArray, MediaType?, String> =
+        withContext(Dispatchers.IO) {
+            var current = url.toHttpUrl()
+            repeat(5) {
+                require(current.isHttps) { "Only HTTPS web sources are supported" }
+                files.newCall(Request.Builder().url(current).header("User-Agent", "FlaK/0.1").build()).awaitResponse().use { response ->
+                    if (response.code in 300..399) {
+                        current = current.resolve(response.header("Location") ?: error("Redirect has no location")) ?: error("Invalid redirect")
+                    } else {
+                        require(response.isSuccessful) { "File returned HTTP ${response.code}" }
+                        val body = response.body ?: error("Empty response")
+                        return@withContext Triple(body.byteStream().readBounded(limit), body.contentType(), current.pathSegments.lastOrNull().orEmpty())
+                    }
+                }
             }
             error("Too many redirects")
         }

@@ -143,6 +143,12 @@
     <string name="agent_tool_http_request_hint">Запити лише до базового URL, заданого в агенті</string>
     <string name="agent_tool_current_datetime">Дата і час</string>
     <string name="agent_tool_current_datetime_hint">Поточні дата, час і часовий пояс пристрою</string>
+    <string name="agent_tool_dataset_import">Дані: імпорт таблиці</string>
+    <string name="agent_tool_dataset_import_hint">CSV, JSON або XLSX у власну базу чату на пристрої — будь-яка кількість рядків</string>
+    <string name="agent_tool_dataset_query">Дані: SQL-запит</string>
+    <string name="agent_tool_dataset_query_hint">Фільтри, підсумки, групування й об’єднання таблиць чату без читання всіх рядків</string>
+    <string name="agent_tool_dataset_describe">Дані: огляд таблиць</string>
+    <string name="agent_tool_dataset_describe_hint">Таблиці чату, стовпці, кількість рядків і найчастіші значення</string>
     <string name="agent_tool_google_drive_search">Google Drive: пошук</string>
     <string name="agent_tool_google_drive_search_hint">Пошук файлів у Google Drive за назвою (лише читання)</string>
     <string name="agent_tool_google_docs_read">Google Docs: читати</string>

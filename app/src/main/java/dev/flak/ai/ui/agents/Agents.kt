@@ -573,6 +573,9 @@ private fun toolText(name: String, hint: Boolean): Int? = when (name) {
     "generate_image" -> if (hint) R.string.agent_tool_generate_image_hint else R.string.agent_tool_generate_image
     "http_request" -> if (hint) R.string.agent_tool_http_request_hint else R.string.agent_tool_http_request
     "current_datetime" -> if (hint) R.string.agent_tool_current_datetime_hint else R.string.agent_tool_current_datetime
+    "dataset_import" -> if (hint) R.string.agent_tool_dataset_import_hint else R.string.agent_tool_dataset_import
+    "dataset_query" -> if (hint) R.string.agent_tool_dataset_query_hint else R.string.agent_tool_dataset_query
+    "dataset_describe" -> if (hint) R.string.agent_tool_dataset_describe_hint else R.string.agent_tool_dataset_describe
     "google_drive_search" -> if (hint) R.string.agent_tool_google_drive_search_hint else R.string.agent_tool_google_drive_search
     "google_docs_read" -> if (hint) R.string.agent_tool_google_docs_read_hint else R.string.agent_tool_google_docs_read
     "google_sheets_read" -> if (hint) R.string.agent_tool_google_sheets_read_hint else R.string.agent_tool_google_sheets_read

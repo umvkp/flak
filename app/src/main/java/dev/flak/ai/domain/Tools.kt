@@ -51,6 +51,9 @@ object ToolCatalog {
             Entry("generate_image", "Генерація зображень", "Вибрана image model; результат з’являється в чаті та галереї"),
             Entry("http_request", "HTTP/API конектор", "Запити лише до базового URL, заданого в агенті"),
             Entry("current_datetime", "Дата і час", "Поточні дата, час і часовий пояс пристрою"),
+            Entry("dataset_import", "Дані: імпорт таблиці", "CSV, JSON або XLSX у власну базу чату (SQLite) — будь-яка кількість рядків"),
+            Entry("dataset_query", "Дані: SQL-запит", "Фільтри, підсумки, групування й об’єднання таблиць чату без читання всіх рядків"),
+            Entry("dataset_describe", "Дані: огляд таблиць", "Таблиці чату, стовпці, кількість рядків, найчастіші значення"),
             Entry("google_drive_search", "Google Drive: пошук", "Пошук файлів у Google Drive за назвою (лише читання)"),
             Entry("google_docs_read", "Google Docs: читати", "Текст документа Google Docs за ID (лише читання)"),
             Entry("google_sheets_read", "Google Sheets: читати", "Значення клітинок таблиці за ID (лише читання)"),
@@ -89,6 +92,7 @@ constructor(
     private val httpClient: OkHttpClient,
     private val sheets: dev.flak.ai.domain.connectors.GoogleSheetsTools,
     private val characters: CharacterDao,
+    private val datasets: dev.flak.ai.domain.agent.AgentDatasets,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -118,6 +122,20 @@ constructor(
         )
         add(ToolSpec("current_datetime", "Current local date, time and time zone of the user's device.", schema("""{"type":"object","properties":{}}""")))
         add(USAGE_SPEC)
+        // Block A of docs/AGENT_AUDIT_2026-10-19.md: big tables live in the chat's SQLite file, the model asks SQL.
+        add(ToolSpec("dataset_import",
+            "Load a table into this chat's own database (SQLite) for analysis: a CSV/TSV, JSON or XLSX from a public HTTPS url, a file attached in this chat (file: its name), or text you already have (text). Rows of any number are stored on the device; numbers stay numbers, IDs and phone numbers with leading zeros stay text. Then use dataset_query instead of reading the rows yourself.",
+            schema("""{"type":"object","properties":{
+              "table":{"type":"string","description":"name for the table"},
+              "url":{"type":"string"},"file":{"type":"string","description":"name of a file attached in this chat"},"text":{"type":"string","description":"CSV or JSON text"},
+              "sheet":{"type":"string","description":"XLSX sheet name; default the first"},"json_path":{"type":"string","description":"dot path to the array of rows inside a JSON object"},
+              "mode":{"type":"string","enum":["replace","append"],"description":"replace (default) or append rows with the same columns"}},"required":["table"]}""")))
+        add(ToolSpec("dataset_query",
+            "Run one read-only SQLite query (SELECT or WITH) over this chat's tables: filters, GROUP BY, COUNT/SUM/AVG, JOIN between tables, window functions, LIKE and instr for text. Returns up to limit rows and row_count of everything the query returns. Aggregate in SQL rather than reading rows.",
+            schema("""{"type":"object","properties":{"sql":{"type":"string"},"limit":{"type":"integer","description":"rows to return, 1–1000, default 100"}},"required":["sql"]}""")))
+        add(ToolSpec("dataset_describe",
+            "List this chat's tables with columns, row counts and sample rows; with table and column, that column's statistics and most frequent values.",
+            schema("""{"type":"object","properties":{"table":{"type":"string"},"column":{"type":"string"}}}""")))
         add(
             ToolSpec(
                 "generate_image",
@@ -201,6 +219,35 @@ constructor(
         UsageReport.json(rows, group, chats, label, days, price).toString()
     }
 
+    /** The chat the running turn belongs to (its [CallCost]); a dataset belongs to that chat. */
+    private suspend fun chatOfCall(): String =
+        kotlinx.coroutines.currentCoroutineContext()[CallCost]?.conversationId?.takeIf { it.isNotBlank() } ?: error("Datasets need a chat")
+
+    /** `dataset_import`: the bytes from a public URL, a file attached in this chat (its original when kept) or the given text. */
+    private suspend fun datasetImport(a: JSONObject): String {
+        val chat = chatOfCall()
+        val limit = dev.flak.ai.domain.agent.AgentDatasets.MAX_FILE_BYTES
+        val (name, bytes) = when {
+            a.optString("url").isNotBlank() -> PageReader().file(a.getString("url"), limit).let { (b, _, n) -> n.ifBlank { "data" } to b }
+            a.optString("file").isNotBlank() -> withContext(Dispatchers.IO) {
+                val wanted = a.getString("file").trim()
+                val refs = dao.history(chat).asReversed().asSequence().mapNotNull { m -> runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("files") }.getOrNull() }
+                    .flatMap { arr -> (0 until arr.length()).asSequence().map { arr.getJSONObject(it) } }.toList()
+                val ref = refs.firstOrNull { it.optString("name").equals(wanted, true) }
+                    ?: error("No file «$wanted» in this chat. Attached: " + refs.joinToString { it.optString("name") }.ifBlank { "none" })
+                // The document as the user picked it; a message from before originals were kept has only the text FlaK read.
+                val source = listOf(ref.optString("originalPath"), ref.optString("path").substringAfter('|')).map(::File).firstOrNull { it.path.isNotBlank() && it.isFile }
+                    ?: error("The file «$wanted» is no longer on this device")
+                require(source.length() <= limit) { "File exceeds $limit bytes" }
+                ref.optString("name") to source.readBytes()
+            }
+            a.optString("text").isNotBlank() -> "data.txt" to a.getString("text").toByteArray()
+            else -> error("Give url, file or text")
+        }
+        val rows = dev.flak.ai.domain.agent.DatasetParser.rows(name, bytes, a.optString("sheet").ifBlank { null }, a.optString("json_path").ifBlank { null })
+        return datasets.import(chat, a.getString("table"), rows, replace = a.optString("mode") != "append").put("source", name).toString()
+    }
+
     suspend fun run(call: ToolCall, projectId: String?, config: JSONObject = JSONObject()): String {
         val a = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         return when (call.name) {
@@ -231,6 +278,9 @@ constructor(
                 }
             }
             USAGE_TOOL -> usage(a)
+            "dataset_import" -> datasetImport(a)
+            "dataset_query" -> datasets.query(chatOfCall(), a.getString("sql"), a.optInt("limit", 100)).toString()
+            "dataset_describe" -> datasets.describe(chatOfCall(), a.optString("table").ifBlank { null }, a.optString("column").ifBlank { null }).toString()
             "calculator" -> {
                 val expression = a.optString("expression").ifBlank {
                     // Legacy schema: {a, b, operation}

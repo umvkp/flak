@@ -72,10 +72,11 @@ object Templates {
                         "4. Cross-check key claims against independent sources; note contradictions and which source is more reliable and why.\n" +
                         "5. Connect entities (people, organisations, accounts, places, events) and build a dated timeline; give coordinates or addresses when sources state them.\n" +
                         "6. Rate confidence per finding: confirmed by independent sources, single source, or unverified.\n" +
-                        "7. Continue until the questions are answered or the open sources are exhausted; for a long multi-source investigation use start_research.",
+                        "7. A table, export or list larger than a page (CSV, JSON, XLSX, an API answer): load it with dataset_import and count, filter, deduplicate and join with dataset_query instead of reading the rows.\n" +
+                        "8. Continue until the questions are answered or the open sources are exhausted; for a long multi-source investigation use start_research.",
                     "OUTPUT_STYLE" to "Report: summary; findings with confidence and source links; entity links; timeline; contradictions and open questions; sources. Keep facts and inferences apart.",
                 ),
-                listOf("web_search", "url_reader", "calculator", "current_datetime", "start_research", "check_research_status", "read_research_report"),
+                listOf("web_search", "url_reader", "calculator", "current_datetime", "dataset_import", "dataset_query", "dataset_describe", "start_research", "check_research_status", "read_research_report"),
             ),
             AgentTemplate(
                 "programmer",
@@ -91,8 +92,8 @@ object Templates {
                 "Аналітик",
                 "📈",
                 "Числа, порівняння, висновки",
-                mapOf("ROLE" to "Data analyst.", "WORKFLOW" to "Check numbers with the calculator before stating results.", "OUTPUT_STYLE" to "Tables where useful; state uncertainty."),
-                listOf("calculator", "project_search", "file_reader"),
+                mapOf("ROLE" to "Data analyst.", "WORKFLOW" to "Load tables with dataset_import and compute with dataset_query (SQL); check other numbers with the calculator before stating results.", "OUTPUT_STYLE" to "Tables where useful; state uncertainty."),
+                listOf("calculator", "dataset_import", "dataset_query", "dataset_describe", "project_search", "file_reader"),
             ),
         )
 

@@ -139,6 +139,12 @@
     <string name="agent_tool_http_request_hint">Requests only to the base URL set in the agent</string>
     <string name="agent_tool_current_datetime">Date and time</string>
     <string name="agent_tool_current_datetime_hint">The device’s current date, time and time zone</string>
+    <string name="agent_tool_dataset_import">Data: import a table</string>
+    <string name="agent_tool_dataset_import_hint">CSV, JSON or XLSX into the chat’s own database on the device — any number of rows</string>
+    <string name="agent_tool_dataset_query">Data: SQL query</string>
+    <string name="agent_tool_dataset_query_hint">Filters, totals, grouping and joins over the chat’s tables without reading every row</string>
+    <string name="agent_tool_dataset_describe">Data: table overview</string>
+    <string name="agent_tool_dataset_describe_hint">The chat’s tables, columns, row counts and most frequent values</string>
     <string name="agent_tool_google_drive_search">Google Drive: search</string>
     <string name="agent_tool_google_drive_search_hint">Find files in Google Drive by name (read only)</string>
     <string name="agent_tool_google_docs_read">Google Docs: read</string>

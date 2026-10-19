@@ -1,0 +1,338 @@
+package dev.flak.ai.domain.agent
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.os.CancellationSignal
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.Reader
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * An agent chat's own tables (docs/AGENT_AUDIT_2026-10-19.md, block A). A tool result reaches the model cut at 12 000
+ * characters, so a table of tens of thousands of rows was read in pieces and summed «by eye». The rows live in a SQLite
+ * file of the chat; the model asks SQL and gets the answer, never the whole table.
+ *
+ * One file per chat (`files/datasets/<chat>.db`); a query runs on a read-only connection, one statement, SELECT/WITH only,
+ * without ATTACH, so a chat never reads another chat's tables.
+ */
+@Singleton
+class AgentDatasets @Inject constructor(@ApplicationContext private val context: Context) {
+
+    private fun file(conversationId: String): File {
+        require(conversationId.isNotBlank()) { "Datasets need a chat" }
+        return File(File(context.filesDir, DIR).apply { mkdirs() }, fileName(conversationId))
+    }
+
+    /** The chat's tables are gone with the chat. */
+    fun forget(conversationId: String) {
+        runCatching { val f = file(conversationId); listOf(f, File(f.path + "-journal"), File(f.path + "-wal"), File(f.path + "-shm")).forEach { it.delete() } }
+    }
+
+    /** Rows of [table] into the chat's file: [replace] drops the table first, otherwise rows are appended (same columns by name). */
+    suspend fun import(conversationId: String, table: String, rows: Iterator<List<String>>, replace: Boolean = true): JSONObject = withContext(Dispatchers.IO) {
+        val name = tableName(table)
+        require(rows.hasNext()) { "The source has no rows" }
+        val header = columnNames(rows.next())
+        require(header.isNotEmpty()) { "The source has no columns" }
+        val db = SQLiteDatabase.openOrCreateDatabase(file(conversationId), null)
+        try {
+            var count = 0L
+            db.beginTransaction()
+            try {
+                val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(name)).use { it.moveToFirst() }
+                if (replace || !exists) {
+                    db.execSQL("DROP TABLE IF EXISTS ${quote(name)}")
+                    // No declared type: each value keeps the type it is stored with (a number as a number, «0501234567» as text).
+                    db.execSQL("CREATE TABLE ${quote(name)} (" + header.joinToString(", ") { quote(it) } + ")")
+                } else {
+                    val existing = db.rawQuery("PRAGMA table_info(${quote(name)})", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1)) } }
+                    val missing = header.filter { it !in existing }
+                    require(missing.isEmpty()) { "Columns not in ${name}: ${missing.joinToString()}" }
+                }
+                val insert = db.compileStatement("INSERT INTO ${quote(name)} (" + header.joinToString(", ") { quote(it) } + ") VALUES (" + header.joinToString(", ") { "?" } + ")")
+                while (rows.hasNext()) {
+                    val row = rows.next()
+                    if (row.all { it.isBlank() }) continue
+                    insert.clearBindings()
+                    header.indices.forEach { i -> bind(insert, i + 1, row.getOrNull(i)) }
+                    insert.executeInsert()
+                    count++
+                    require(count <= MAX_ROWS) { "More than $MAX_ROWS rows" }
+                    // A long import commits in batches: the journal stays small and a phone never holds it all in one transaction.
+                    if (count % BATCH == 0L) { db.setTransactionSuccessful(); db.endTransaction(); db.beginTransaction() }
+                }
+                insert.close()
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            val total = db.rawQuery("SELECT COUNT(*) FROM ${quote(name)}", null).use { it.moveToFirst(); it.getLong(0) }
+            JSONObject().put("table", name).put("imported_rows", count).put("total_rows", total).put("columns", JSONArray(header))
+                .put("sample", rowsOf(db, "SELECT * FROM ${quote(name)} LIMIT 3", 3).optJSONArray("rows"))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** One read-only SQL statement over the chat's tables: at most [limit] rows, the count of all the statement returns. */
+    suspend fun query(conversationId: String, sql: String, limit: Int = 100): JSONObject = withContext(Dispatchers.IO) {
+        val statement = readOnlyStatement(sql)
+        val f = file(conversationId)
+        require(f.isFile) { "This chat has no tables yet: import one with dataset_import" }
+        val db = SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY)
+        try { rowsOf(db, statement, limit.coerceIn(1, MAX_LIMIT)) } finally { db.close() }
+    }
+
+    /** The chat's tables with their columns, row counts and a few rows; with [table] and [column], that column's values. */
+    suspend fun describe(conversationId: String, table: String? = null, column: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val f = file(conversationId)
+        if (!f.isFile) return@withContext JSONObject().put("tables", JSONArray())
+        val db = SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            // Android adds its own «android_metadata» to every database; it is no table of the agent's.
+            val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('android_metadata') AND name NOT LIKE 'sqlite_%' ORDER BY name", null)
+                .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            if (table != null && column != null) {
+                val t = tables.firstOrNull { it.equals(table, true) } ?: error("No table $table")
+                val columns = db.rawQuery("PRAGMA table_info(${quote(t)})", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1)) } }
+                // A quoted name SQLite does not know is read as a string; only a real column is asked about.
+                val col = columns.firstOrNull { it.equals(column, true) } ?: error("No column $column in $t: ${columns.joinToString()}")
+                val q = "${quote(t)}.${quote(col)}"
+                val stats = db.rawQuery("SELECT COUNT(*), COUNT($q), COUNT(DISTINCT $q), MIN($q), MAX($q) FROM ${quote(t)}", null).use { c ->
+                    c.moveToFirst(); JSONObject().put("rows", c.getLong(0)).put("non_empty", c.getLong(1)).put("distinct", c.getLong(2)).put("min", c.getString(3)).put("max", c.getString(4))
+                }
+                return@withContext stats.put("table", t).put("column", column)
+                    .put("top_values", rowsOf(db, "SELECT $q AS value, COUNT(*) AS n FROM ${quote(t)} GROUP BY $q ORDER BY n DESC LIMIT 20", 20).optJSONArray("rows"))
+            }
+            JSONObject().put("tables", JSONArray(tables.filter { table == null || it.equals(table, true) }.map { t ->
+                val columns = db.rawQuery("PRAGMA table_info(${quote(t)})", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1)) } }
+                val rows = db.rawQuery("SELECT COUNT(*) FROM ${quote(t)}", null).use { it.moveToFirst(); it.getLong(0) }
+                JSONObject().put("table", t).put("rows", rows).put("columns", JSONArray(columns))
+                    .put("sample", rowsOf(db, "SELECT * FROM ${quote(t)} LIMIT 3", 3).optJSONArray("rows"))
+            }))
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun rowsOf(db: SQLiteDatabase, sql: String, limit: Int): JSONObject {
+        val cancel = CancellationSignal()
+        val timer = java.util.Timer(true).apply { schedule(object : java.util.TimerTask() { override fun run() = cancel.cancel() }, QUERY_MS) }
+        try {
+            db.rawQuery(sql, null, cancel).use { c ->
+                val columns = c.columnNames.toList()
+                val rows = JSONArray()
+                var chars = 0
+                var truncated = false
+                while (c.moveToNext()) {
+                    if (rows.length() >= limit || chars > MAX_RESULT_CHARS) { truncated = true; break }
+                    val row = JSONArray()
+                    for (i in columns.indices) {
+                        val v: Any? = when (c.getType(i)) {
+                            android.database.Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                            android.database.Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                            android.database.Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                            else -> c.getString(i)?.let { if (it.length > MAX_CELL) it.take(MAX_CELL) + "…" else it }
+                        }
+                        row.put(v)
+                    }
+                    chars += row.toString().length
+                    rows.put(row)
+                }
+                // The count of everything the statement returns, read on from where the rows stopped.
+                var total = rows.length().toLong()
+                if (truncated) { total++; while (c.moveToNext()) total++ }
+                return JSONObject().put("columns", JSONArray(columns)).put("rows", rows).put("row_count", total).put("truncated", truncated)
+            }
+        } catch (e: android.os.OperationCanceledException) {
+            throw IllegalStateException("The query ran longer than ${QUERY_MS / 1000} s: narrow it (WHERE, LIMIT) or aggregate")
+        } finally {
+            timer.cancel()
+        }
+    }
+
+    companion object {
+        const val DIR = "datasets"
+        const val MAX_ROWS = 5_000_000L
+        const val BATCH = 5_000L
+        const val MAX_LIMIT = 1_000
+        const val MAX_CELL = 300
+        const val MAX_RESULT_CHARS = 10_000
+        const val QUERY_MS = 30_000L
+        /** A file an agent imports from the web or a chat: at most this many bytes. */
+        const val MAX_FILE_BYTES = 150 * 1024 * 1024
+
+        private fun quote(name: String) = "\"" + name.replace("\"", "\"\"") + "\""
+
+        private fun fileName(conversationId: String) = conversationId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80) + ".db"
+
+        /** Tables of chats that no longer exist are deleted (at app start). Returns how many files went. */
+        fun prune(context: Context, live: Set<String>): Int {
+            val keep = live.map(::fileName).toSet()
+            val dir = File(context.filesDir, DIR)
+            val gone = dir.listFiles().orEmpty().filter { f -> f.name.substringBefore(".db") + ".db" !in keep }
+            gone.forEach { it.delete() }
+            return gone.count { it.name.endsWith(".db") }
+        }
+
+        /** A table's name as SQL names it: letters, digits and «_», starting with a letter. */
+        internal fun tableName(raw: String): String {
+            val n = raw.trim().replace(Regex("[^\\p{L}\\p{N}_]+"), "_").trim('_').take(60)
+            require(n.isNotEmpty()) { "Give the table a name" }
+            require(!n.startsWith("sqlite", true) && !n.equals("android_metadata", true)) { "Reserved table name" }
+            return if (n.first().isDigit()) "t_$n" else n
+        }
+
+        /** Header cells as column names: trimmed, never empty, never repeated («name», «name_2»). */
+        internal fun columnNames(header: List<String>): List<String> {
+            val seen = mutableMapOf<String, Int>()
+            return header.mapIndexed { i, raw ->
+                val base = raw.trim().ifBlank { "column_${i + 1}" }.take(80)
+                val n = (seen[base.lowercase()] ?: 0) + 1
+                seen[base.lowercase()] = n
+                if (n == 1) base else "${base}_$n"
+            }
+        }
+
+        private val INTEGER = Regex("-?(0|[1-9][0-9]{0,17})")
+        private val REAL = Regex("-?(0|[1-9][0-9]*)\\.[0-9]+([eE][-+]?[0-9]+)?")
+
+        /** A number is stored as a number; a phone number, an ID with a leading zero or anything else as the text it is. */
+        internal fun typed(value: String?): Any? {
+            val v = value?.trim() ?: return null
+            if (v.isEmpty()) return null
+            if (INTEGER.matches(v)) return v.toLongOrNull() ?: v
+            if (REAL.matches(v)) return v.toDoubleOrNull()?.takeIf { it.isFinite() } ?: v
+            return value
+        }
+
+        private fun bind(s: android.database.sqlite.SQLiteStatement, index: Int, value: String?) {
+            when (val t = typed(value)) {
+                null -> s.bindNull(index)
+                is Long -> s.bindLong(index, t)
+                is Double -> s.bindDouble(index, t)
+                else -> s.bindString(index, t.toString())
+            }
+        }
+
+        // The connection is read-only, so nothing can write; these reach another file or the engine itself.
+        private val FORBIDDEN = Regex("(?i)\\b(attach|detach|pragma|load_extension|vacuum)\\b")
+
+        /** One statement that only reads: SELECT or WITH, no second statement, nothing that writes or reaches another file. */
+        internal fun readOnlyStatement(sql: String): String {
+            val s = sql.trim().trimEnd(';').trim()
+            require(s.isNotEmpty()) { "Empty query" }
+            val code = s.replace(Regex("'([^']|'')*'"), "''").replace(Regex("\"([^\"]|\"\")*\""), "\"\"")
+            require(!code.contains(';')) { "One statement at a time" }
+            require(Regex("(?i)^(select|with)\\b").containsMatchIn(code)) { "Only SELECT or WITH queries" }
+            require(!FORBIDDEN.containsMatchIn(code)) { "Only reading queries: ${FORBIDDEN.find(code)!!.value.uppercase()} is not allowed" }
+            return s
+        }
+    }
+}
+
+/** What a data file holds as rows (the first row is the header): CSV/TSV/«;»-separated text, JSON, or an XLSX sheet. */
+object DatasetParser {
+    /** The byte-order mark Excel puts before a UTF-8 CSV. */
+    private val BOM = Char(0xFEFF).toString()
+
+    /** [sheet]: an XLSX sheet by name (the first one when null). [jsonPath]: dot path to the array inside a JSON object. */
+    fun rows(name: String, bytes: ByteArray, sheet: String? = null, jsonPath: String? = null): Iterator<List<String>> {
+        val kind = dev.flak.ai.domain.kindOf(name, bytes)
+        if (kind == "xlsx") return delimited(xlsxSheet(dev.flak.ai.domain.officeText("xlsx", bytes), sheet).reader(), '\t')
+        val text = decode(bytes).removePrefix(BOM)
+        val start = text.trimStart().firstOrNull()
+        return if (start == '[' || start == '{') json(text, jsonPath) else delimited(text.reader(), delimiterOf(text))
+    }
+
+    /** UTF-8 when the bytes are valid UTF-8; otherwise windows-1251, the encoding of Excel's CSV on Ukrainian and Russian systems. */
+    internal fun decode(bytes: ByteArray): String =
+        runCatching {
+            Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        }.getOrElse { String(bytes, java.nio.charset.Charset.forName("windows-1251")) }
+
+    /** The sheet [name] of `officeText`'s output («## Sheet» per sheet), or the first one. */
+    internal fun xlsxSheet(text: String, name: String?): String {
+        val sheets = Regex("(?m)^## (.*)$").findAll(text).toList()
+        if (sheets.isEmpty()) return text
+        val pick = name?.let { n -> sheets.firstOrNull { it.groupValues[1].trim().equals(n.trim(), true) } ?: error("No sheet «$n»: " + sheets.joinToString { it.groupValues[1] }) } ?: sheets.first()
+        val from = pick.range.last + 1
+        val to = sheets.firstOrNull { it.range.first > pick.range.first }?.range?.first ?: text.length
+        return text.substring(from, to).trim('\n', '\r')
+    }
+
+    /** The separator of the first line outside quotes: tab, «;», «|» or «,». */
+    internal fun delimiterOf(text: String): Char {
+        val line = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+        var quoted = false
+        val counts = mutableMapOf('\t' to 0, ';' to 0, '|' to 0, ',' to 0)
+        for (ch in line) {
+            if (ch == '"') quoted = !quoted
+            else if (!quoted && ch in counts) counts[ch] = counts.getValue(ch) + 1
+        }
+        return counts.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: ','
+    }
+
+    /** RFC 4180 rows: quoted cells with separators, line breaks and «""» inside; read as they are needed. */
+    internal fun delimited(reader: Reader, separator: Char): Iterator<List<String>> = object : Iterator<List<String>> {
+        private val input = reader.buffered()
+        private var next: List<String>? = read()
+
+        private fun read(): List<String>? {
+            val cells = mutableListOf<String>()
+            val cell = StringBuilder()
+            var quoted = false
+            var any = false
+            while (true) {
+                val c = input.read()
+                if (c < 0) return if (any || cell.isNotEmpty()) cells.apply { add(cell.toString()) } else null
+                any = true
+                val ch = c.toChar()
+                when {
+                    quoted && ch == '"' -> {
+                        input.mark(1)
+                        if (input.read() == '"'.code) cell.append('"') else { input.reset(); quoted = false }
+                    }
+                    quoted -> cell.append(ch)
+                    ch == '"' && cell.isEmpty() -> quoted = true
+                    ch == separator -> { cells += cell.toString(); cell.setLength(0) }
+                    ch == '\r' -> Unit
+                    ch == '\n' -> { cells += cell.toString(); return cells }
+                    else -> cell.append(ch)
+                }
+            }
+        }
+
+        override fun hasNext() = next != null
+        override fun next(): List<String> = (next ?: throw NoSuchElementException()).also { next = read() }
+    }
+
+    /** An array of objects (the columns: every key met, in order) or of arrays (the first is the header). */
+    internal fun json(text: String, path: String?): Iterator<List<String>> {
+        var root: Any = JSONTokener(text).nextValue()
+        path?.split('.')?.filter { it.isNotBlank() }?.forEach { key -> root = (root as? JSONObject)?.opt(key) ?: error("No «$key» in the JSON") }
+        // An object with one array inside (an API's {"data":[…]}): that array.
+        if (root is JSONObject) root = (root as JSONObject).let { o -> o.keys().asSequence().map { o.opt(it) }.firstOrNull { it is JSONArray } } ?: error("The JSON has no array of rows; give json_path")
+        val array = root as JSONArray
+        if (array.length() == 0) return emptyList<List<String>>().iterator()
+        if (array.opt(0) is JSONArray) return (0 until array.length()).asSequence().map { i -> array.getJSONArray(i).let { r -> (0 until r.length()).map { cell(r.opt(it)) } } }.iterator()
+        val columns = LinkedHashSet<String>()
+        for (i in 0 until array.length()) (array.opt(i) as? JSONObject)?.keys()?.forEach { columns += it }
+        val header = columns.toList()
+        return (sequenceOf(header) + (0 until array.length()).asSequence().mapNotNull { array.opt(it) as? JSONObject }.map { o -> header.map { cell(o.opt(it)) } }).iterator()
+    }
+
+    private fun cell(v: Any?): String = when (v) {
+        null, JSONObject.NULL -> ""
+        is JSONObject, is JSONArray -> v.toString()
+        else -> v.toString()
+    }
+}
