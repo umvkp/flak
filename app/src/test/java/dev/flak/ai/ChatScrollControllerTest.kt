@@ -399,6 +399,22 @@ class ChatScrollControllerTest {
     }
 
     /**
+     * Pixel 10 rc.58 16:00 (Alina, keyboard open): a whole reply taller than the room stopped at the edge of the list's top
+     * padding, far under the top bar, and half of it was under the composer. Its beginning stands just under the bar.
+     */
+    @Test fun aWholeReplyTallerThanTheRoomStartsJustUnderTheTopBar() {
+        show(anchorTurns = false, liftDp = 30)
+        keyboardTarget = 800
+        compose.waitForIdle()
+        val reply = assistant()
+        grown[reply.key] = 1500.dp
+        items += reply
+        compose.waitForIdle()
+        assertEquals("its beginning lifted into the top padding", listTop + 10 * density, top(reply.key), 2f)
+        assertFalse(scroll.follow)
+    }
+
+    /**
      * A photo card taller than the room above the composer (the keyboard open) is followed to its end: its status
      * («Очікую відповідь генератора… · N с») is at its bottom. Pixel 10 rc.47, Ksyusha: stopped at its top, the status under the composer.
      */

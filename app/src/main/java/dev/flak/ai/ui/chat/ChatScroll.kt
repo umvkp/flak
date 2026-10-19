@@ -248,7 +248,10 @@ class ChatScrollController(
                         // beginning: followed to its end, the list threw the thread by a screen and more in a few frames and the
                         // user started reading from the end (ChatMotionAuditUiTest, rc.33). Its beginning stops at the top.
                         val newest = list.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == list.layoutInfo.totalItemsCount - 1 }
-                        val room = newest?.takeIf { readFromStart(it.key) }?.offset?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+                        // Its beginning stops just under the top bar, as an anchored message does ([topLiftPx]): at the edge of the
+                        // list's top padding it stood 118 dp lower, and with the keyboard open half of a reply that would have fit
+                        // was under the composer (Pixel 10 rc.58, 16:00, Alina).
+                        val room = newest?.takeIf { readFromStart(it.key) }?.offset?.takeIf { it >= 0 }?.plus(topLiftPx) ?: Int.MAX_VALUE
                         diag("follow: glide gap=$gap room=$room now=$now")
                         list.animateScrollBy(minOf(gap, room).toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
                         if (room < gap) { diag("follow off: shown from its beginning gap=$gap room=$room"); follow = false }
