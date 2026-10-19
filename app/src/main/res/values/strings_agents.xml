@@ -155,6 +155,10 @@
     <string name="agent_tool_dataset_describe_hint">The chat’s tables, columns, row counts and most frequent values</string>
     <string name="agent_tool_telegram">Telegram: public channels</string>
     <string name="agent_tool_telegram_hint">Posts of a public channel (t.me/s), search inside it, saving for monitoring without duplicates</string>
+    <string name="agent_tool_osint_note">Investigation: record</string>
+    <string name="agent_tool_osint_note_hint">Entities, sources and links into the chat’s investigation memory</string>
+    <string name="agent_tool_osint_graph">Investigation: graph</string>
+    <string name="agent_tool_osint_graph_hint">What was found so far, or one entity’s links with their sources</string>
     <string name="agent_tool_google_drive_search">Google Drive: search</string>
     <string name="agent_tool_google_drive_search_hint">Find files in Google Drive by name (read only)</string>
     <string name="agent_tool_google_docs_read">Google Docs: read</string>

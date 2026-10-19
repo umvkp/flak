@@ -55,6 +55,8 @@ object ToolCatalog {
             Entry("dataset_import", "Дані: імпорт таблиці", "CSV, JSON або XLSX у власну базу чату (SQLite) — будь-яка кількість рядків"),
             Entry("dataset_query", "Дані: SQL-запит", "Фільтри, підсумки, групування й об’єднання таблиць чату без читання всіх рядків"),
             Entry("dataset_describe", "Дані: огляд таблиць", "Таблиці чату, стовпці, кількість рядків, найчастіші значення"),
+            Entry("osint_note", "Розслідування: записати", "Сутності, джерела й зв'язки — у робочу пам'ять розслідування чату"),
+            Entry("osint_graph", "Розслідування: граф", "Огляд знайденого або зв'язки однієї сутності з джерелами"),
             Entry("google_drive_search", "Google Drive: пошук", "Пошук файлів у Google Drive за назвою (лише читання)"),
             Entry("google_docs_read", "Google Docs: читати", "Текст документа Google Docs за ID (лише читання)"),
             Entry("google_docs_create", "Google Docs: створити", "Новий документ із текстом після підтвердження"),
@@ -126,6 +128,7 @@ constructor(
     private val characters: CharacterDao,
     private val datasets: dev.flak.ai.domain.agent.AgentDatasets,
     private val telegram: dev.flak.ai.domain.osint.TelegramReader,
+    private val investigation: dev.flak.ai.domain.agent.InvestigationGraph,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -179,6 +182,22 @@ constructor(
         add(ToolSpec("dataset_query",
             "Run one read-only SQLite query (SELECT or WITH) over this chat's tables: filters, GROUP BY, COUNT/SUM/AVG, JOIN between tables, window functions, LIKE and instr for text. Returns up to limit rows and row_count of everything the query returns. Aggregate in SQL rather than reading rows.",
             schema("""{"type":"object","properties":{"sql":{"type":"string"},"limit":{"type":"integer","description":"rows to return, 1–1000, default 100"}},"required":["sql"]}""")))
+        // Block B of docs/AGENT_AUDIT_2026-10-19.md: what an investigation found, with sources and links, outside the chat text.
+        add(ToolSpec("osint_note",
+            "Record findings in this chat's investigation memory: entities (people, organisations, accounts, domains, addresses, phones, emails, places, events, documents, vehicles), the sources they come from and the links between them. The same type and name is one entity: noting it again adds aliases and attributes. A link names its ends by name (or type:name); an end not noted yet is created. Record each finding as you confirm it, with its source url, so the report and the graph are built from the record, not from memory.",
+            schema("""{"type":"object","properties":{
+              "entities":{"type":"array","items":{"type":"object","properties":{
+                "type":{"type":"string","enum":["person","organization","account","domain","address","phone","email","place","event","document","vehicle","other"]},
+                "name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},
+                "attributes":{"type":"object","description":"facts about it, e.g. born, role, platform, registered"},
+                "source":{"type":"string","description":"url the finding comes from"},"quote":{"type":"string","description":"the words of the source"}},"required":["name"]}},
+              "links":{"type":"array","items":{"type":"object","properties":{
+                "from":{"type":"string"},"to":{"type":"string"},"relation":{"type":"string","description":"e.g. owns, works_at, uses_account, registered_to, met, related_to"},
+                "source":{"type":"string"},"date":{"type":"string"},"confidence":{"type":"string","enum":["confirmed","single_source","unverified"]},"note":{"type":"string"}},"required":["from","to","relation"]}},
+              "sources":{"type":"array","items":{"type":"object","properties":{"url":{"type":"string"},"title":{"type":"string"},"published":{"type":"string"},"note":{"type":"string"}},"required":["url"]}}}}""")))
+        add(ToolSpec("osint_graph",
+            "Read this chat's investigation memory: without entity, totals, counts by type, the most connected entities and the latest links; with entity (a name or id), that entity with its attributes, aliases and sources and its links to depth 1 or 2. The tables (_osint_entities, _osint_links, _osint_sources, _osint_mentions) can also be counted with dataset_query.",
+            schema("""{"type":"object","properties":{"entity":{"type":"string"},"depth":{"type":"integer","description":"1 or 2, default 1"},"type":{"type":"string","description":"only entities of this type in the overview"}}}""")))
         add(ToolSpec("dataset_describe",
             "List this chat's tables with columns, row counts and sample rows; with table and column, that column's statistics and most frequent values.",
             schema("""{"type":"object","properties":{"table":{"type":"string"},"column":{"type":"string"}}}""")))
@@ -354,6 +373,8 @@ constructor(
             "telegram_channel" -> telegramChannel(a)
             "dataset_import" -> datasetImport(a)
             "dataset_query" -> datasets.query(chatOfCall(), a.getString("sql"), a.optInt("limit", 100)).toString()
+            "osint_note" -> investigation.note(chatOfCall(), a).toString()
+            "osint_graph" -> investigation.graph(chatOfCall(), a.optString("entity").ifBlank { null }, a.optInt("depth", 1), a.optString("type").ifBlank { null }).toString()
             "dataset_describe" -> datasets.describe(chatOfCall(), a.optString("table").ifBlank { null }, a.optString("column").ifBlank { null }).toString()
             "calculator" -> {
                 val expression = a.optString("expression").ifBlank {

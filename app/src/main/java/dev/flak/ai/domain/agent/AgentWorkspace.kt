@@ -53,6 +53,7 @@ class AgentWorkspace @Inject constructor(
     private val runs: RunDao,
     private val memory: MemoryDao,
     private val owners: OwnerRepository,
+    private val investigation: InvestigationGraph,
 ) {
     private val text = UiText.of(context)
 
@@ -74,7 +75,10 @@ class AgentWorkspace @Inject constructor(
         val records = runs.runsOf(chat.id).map { RunRecord(it, runs.steps(it.id)) }
         val memories = agent?.let { a -> memory.active("AGENT", a.id).map { it.content } }.orEmpty()
         val agentJson = agent?.let { runCatching { JSONObject(owners.exportAgent(it.id)) }.getOrNull() }
-        render(chat, agent, agentJson, messages, records, memories, Date(), text)
+        val snapshot = render(chat, agent, agentJson, messages, records, memories, Date(), text)
+        // The investigation's record (block B): graph.json and its tables as CSV, next to the Markdown parts.
+        val graph = investigation.export(chat.id, File(context.cacheDir, "workspace-graph/" + chat.id.replace(Regex("[^A-Za-z0-9_-]"), "_")))
+        snapshot.copy(files = snapshot.files + graph.map { (path, file) -> WorkspaceFile(path, file) })
     }
 
     /** The whole workspace as a ZIP: the five Markdown files, workspace.json, artifacts/ and attachments/. */

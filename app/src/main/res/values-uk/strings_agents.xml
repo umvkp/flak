@@ -159,6 +159,10 @@
     <string name="agent_tool_dataset_describe_hint">Таблиці чату, стовпці, кількість рядків і найчастіші значення</string>
     <string name="agent_tool_telegram">Telegram: публічні канали</string>
     <string name="agent_tool_telegram_hint">Пости публічного каналу (t.me/s), пошук у каналі, збереження для моніторингу без дублів</string>
+    <string name="agent_tool_osint_note">Розслідування: записати</string>
+    <string name="agent_tool_osint_note_hint">Сутності, джерела й зв’язки — у робочу пам’ять розслідування чату</string>
+    <string name="agent_tool_osint_graph">Розслідування: граф</string>
+    <string name="agent_tool_osint_graph_hint">Огляд знайденого або зв’язки однієї сутності з джерелами</string>
     <string name="agent_tool_google_drive_search">Google Drive: пошук</string>
     <string name="agent_tool_google_drive_search_hint">Пошук файлів у Google Drive за назвою (лише читання)</string>
     <string name="agent_tool_google_docs_read">Google Docs: читати</string>

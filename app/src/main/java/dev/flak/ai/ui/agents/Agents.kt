@@ -591,6 +591,8 @@ private fun toolText(name: String, hint: Boolean): Int? = when (name) {
     "dataset_query" -> if (hint) R.string.agent_tool_dataset_query_hint else R.string.agent_tool_dataset_query
     "dataset_describe" -> if (hint) R.string.agent_tool_dataset_describe_hint else R.string.agent_tool_dataset_describe
     "telegram_channel" -> if (hint) R.string.agent_tool_telegram_hint else R.string.agent_tool_telegram
+    "osint_note" -> if (hint) R.string.agent_tool_osint_note_hint else R.string.agent_tool_osint_note
+    "osint_graph" -> if (hint) R.string.agent_tool_osint_graph_hint else R.string.agent_tool_osint_graph
     "google_drive_search" -> if (hint) R.string.agent_tool_google_drive_search_hint else R.string.agent_tool_google_drive_search
     "google_docs_read" -> if (hint) R.string.agent_tool_google_docs_read_hint else R.string.agent_tool_google_docs_read
     "google_docs_create" -> if (hint) R.string.agent_tool_google_docs_create_hint else R.string.agent_tool_google_docs_create

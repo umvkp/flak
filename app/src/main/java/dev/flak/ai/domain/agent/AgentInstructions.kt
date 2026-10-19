@@ -73,10 +73,11 @@ object Templates {
                         "5. Connect entities (people, organisations, accounts, places, events) and build a dated timeline; give coordinates or addresses when sources state them.\n" +
                         "6. Rate confidence per finding: confirmed by independent sources, single source, or unverified.\n" +
                         "7. A table, export or list larger than a page (CSV, JSON, XLSX, an API answer): load it with dataset_import and count, filter, deduplicate and join with dataset_query instead of reading the rows.\n" +
-                        "8. Continue until the questions are answered or the open sources are exhausted; for a long multi-source investigation use start_research.",
+                        "8. Record every entity, source and link you confirm with osint_note as you go (its source url, the confidence); before the report read the record back with osint_graph and build the entity links, the timeline and the sources from it, not from memory.\n" +
+                        "9. Continue until the questions are answered or the open sources are exhausted; for a long multi-source investigation use start_research.",
                     "OUTPUT_STYLE" to "Report: summary; findings with confidence and source links; entity links; timeline; contradictions and open questions; sources. Keep facts and inferences apart.",
                 ),
-                listOf("web_search", "url_reader", "calculator", "current_datetime", "dataset_import", "dataset_query", "dataset_describe", "start_research", "check_research_status", "read_research_report"),
+                listOf("web_search", "url_reader", "calculator", "current_datetime", "dataset_import", "dataset_query", "dataset_describe", "osint_note", "osint_graph", "start_research", "check_research_status", "read_research_report"),
             ),
             AgentTemplate(
                 "programmer",

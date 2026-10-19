@@ -25,7 +25,7 @@ import org.json.JSONTokener
 @Singleton
 class AgentDatasets @Inject constructor(@ApplicationContext private val context: Context) {
 
-    private fun file(conversationId: String): File {
+    internal fun file(conversationId: String): File {
         require(conversationId.isNotBlank()) { "Datasets need a chat" }
         return File(File(context.filesDir, DIR).apply { mkdirs() }, fileName(conversationId))
     }
