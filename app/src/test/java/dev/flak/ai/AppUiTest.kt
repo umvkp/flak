@@ -537,6 +537,23 @@ class AppUiTest {
     }
 
     @Test
+    fun createCharacterIsActiveAndWithoutANameAsksForOne() {
+        // The user, 2026-10-19: «зломана кнопка створити персонажа. була неактивна» — greyed out until a name was typed, with no reason.
+        runBlocking { Fixtures.seedProvider(dao, prefs) }
+        launch()
+        clickDesc("Відкрити меню")
+        compose.onNodeWithText("Персонажі").performClick()
+        seen("Персонажів ще немає")
+        compose.onNodeWithText("Новий персонаж", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("character-create").assertIsEnabled().performClick()
+        seen("Вкажіть ім’я персонажа")
+        assertTrue("nothing is created without a name", runBlocking { characters() }.isEmpty())
+        compose.onNodeWithTag("character-name").performTextInput("Оля")
+        compose.onNodeWithTag("character-create").performClick()
+        waitFor { runBlocking { characters() }.any { it.name == "Оля" } }
+    }
+
+    @Test
     fun characterCreatedInUiChatsWithOwnCanonOnly() {
         runBlocking {
             Fixtures.seedProvider(dao, prefs)

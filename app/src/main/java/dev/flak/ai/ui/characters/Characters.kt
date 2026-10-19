@@ -5,6 +5,7 @@ package dev.flak.ai.ui.characters
 import dev.flak.ai.ui.models.displayName
 import dev.flak.ai.domain.readBounded
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -223,6 +224,8 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
 @Composable
 private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, create: (Templates.CharacterTemplate, String, String?) -> Unit) {
     var name by remember { mutableStateOf("") }
+    var nameNeeded by remember { mutableStateOf(false) }
+    val nameFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var template by remember { mutableStateOf(Templates.characters[1]) }
     var project by remember { mutableStateOf<String?>(null) }
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss) {
@@ -235,7 +238,9 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.char_new_character), style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.char_name)) }, singleLine = true)
+            OutlinedTextField(name, { name = it; if (it.isNotBlank()) nameNeeded = false }, Modifier.fillMaxWidth().focusRequester(nameFocus).testTag("character-name"),
+                label = { Text(stringResource(R.string.char_name)) }, singleLine = true, isError = nameNeeded,
+                supportingText = if (nameNeeded) { { Text(stringResource(R.string.char_name_needed)) } } else null)
             Text(stringResource(R.string.char_template_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Templates.characters.forEach { t ->
                 ListItem(
@@ -250,7 +255,11 @@ private fun CreateCharacterSheet(projects: List<Project>, dismiss: () -> Unit, c
                     FilterChip(project == null, { project = null }, { Text(stringResource(R.string.char_no_project)) })
                     projects.forEach { p -> FilterChip(project == p.id, { project = p.id }, { Text(p.name) }) }
                 }
-            Button({ create(template, name, project) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.char_create)) }
+            // Always active (the user, 2026-10-19: «зломана кнопка створити персонажа. була неактивна»): greyed out until a name was typed,
+            // it said nothing about why. Without a name it points at the field instead.
+            Button({
+                if (name.isBlank()) { nameNeeded = true; runCatching { nameFocus.requestFocus() } } else create(template, name, project)
+            }, Modifier.fillMaxWidth().testTag("character-create")) { Text(stringResource(R.string.char_create)) }
         }
     }
 }
