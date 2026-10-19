@@ -138,7 +138,9 @@ private val BuiltinMint = ThemeSpec(
  * Gemini's #E3E3E3 on the page (Google Material 3 dark tones, which the app's surfaces follow).
  */
 private val BuiltinGraphite = ThemeSpec(
-    id = "flak.graphite", name = "FlaK Graphite", author = "FlaK", version = "2", description = "",
+    // Shown as «FlaK G» (the user, 2026-10-19: «де тема джеміні? … назви її flak g»); the id and the stored palette key stay
+    // «Graphite», so a chosen theme is kept.
+    id = "flak.graphite", name = "FlaK G", author = "FlaK", version = "2", description = "",
     themeMode = "dark", capabilities = setOf("colors"),
     colors = mapOf(
         "primary" to "#A8C7FA", "onPrimary" to "#062E6F", "primaryContainer" to "#0842A0", "onPrimaryContainer" to "#D3E3FD",
