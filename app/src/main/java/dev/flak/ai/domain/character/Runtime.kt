@@ -596,7 +596,21 @@ object ExtractionParser {
  * back to the character as a fact; a short command or an action without a pronoun was taken for the other one's. Helpers
  * only: the character reads the lines under their own roles.
  */
-fun speakerPronouns(name: String): String = speakerRoles(name) + " Write about them by name, never with «я» or «ти»."
+fun speakerPronouns(name: String): String = speakerRoles(name) + " Write about them by name, never with «я» or «ти». " + ownedBy(name)
+
+/**
+ * Whose a relative, a home or a thing is, for a reader of the transcript (the extraction and the summary). The legend above
+ * names «я» and «ти» but not «моя»/«твоя», and the helper wrote the user's «Твоя мама підходить» as «Максова мама» four times
+ * and his correction «Не моєю мамою а твоєю» as «у Макса і Юлі спільна мама» (Pixel 10, 6.0.0-rc.1, Юля). Not in [speakerRoles]:
+ * that legend is also in the frozen photo brief (docs/PHOTO_FREEZE.md).
+ */
+fun ownedBy(name: String): String =
+    "Possessives follow the same rule in every case form: in a User line «мій», «моя», «моє», «мої» (мою, моєю, моїй…) are the user's and " +
+        "«твій», «твоя», «твоє», «твої» (твою, твоєю, твоїй…) are $name's; in a $name line it is the other way round. Write whose a relative, a home or " +
+        "a thing is by naming its owner (\"$name's mother\", \"the user's flat\", in the exchange's language), never as «моя»/«твоя», and never as shared unless both say it is."
+
+/** The same for the character answering: what the user calls «твоя» is hers, and she says it from her side. */
+fun ownership(name: String): String = "The user's «твоя/твій…» is yours ($name's), «моя/мій…» the user's: say it from your side."
 
 /** Whose «я» and «ти» a line of the dialogue has, for any model that reads a transcript (dev.flak.ai.domain.visual.Speakers). */
 fun speakerRoles(name: String): String =

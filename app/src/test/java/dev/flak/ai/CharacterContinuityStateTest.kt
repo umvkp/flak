@@ -195,4 +195,18 @@ class CharacterContinuityStateTest {
         assertTrue("the examples are in the request", everything(body).contains("Ксюша: та норм) а в тебе?"))
         assertTrue("told as her voice, not as events", everything(body).contains("Dialogue examples (the character's voice; not events that happened)"))
     }
+
+    /**
+     * Pixel 10, 6.0.0-rc.1, Юля: the user's «Твоя мама підходить» is her mother, yet she answered «з твоєю мамою» about her own,
+     * and the extraction kept «Максова мама» and «спільна мама». The reply is told whose «твоя» is right before the message it answers.
+     */
+    @Test fun theReplyIsToldWhoseTheUsersYoursIs() {
+        val ch = character("ownership")
+        val c = Conversation.character(ch)
+        runBlocking { characters.save(ch); dao.save(c) }
+        val body = send(c, "Твоя мама підходить")
+        val messages = body.getJSONArray("messages")
+        val beforeLast = messages.getJSONObject(messages.length() - 2).getString("content")
+        assertTrue("next to the message: ${beforeLast.take(300)}", beforeLast.contains("«твоя/твій…» is yours (Ксюша's)"))
+    }
 }

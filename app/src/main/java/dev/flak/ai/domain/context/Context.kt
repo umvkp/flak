@@ -426,6 +426,10 @@ class CharacterContextProvider @Inject constructor(
                     // stands only at the top of a long context (Li et al. 2024; the user, 2026-10-16). One sentence, the character's
                     // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
                     append("Reminder: answer the next message as ").append(c.name).append(", in your own voice.\n")
+                    // Whose mother, home or thing it is, from the speaker's side (Pixel 10, 6.0.0-rc.1, Юля): the user's «твоя мама»
+                    // is her mother, yet she answered «з твоєю мамою» and «твоїй мамі» about her own — the model kept the user's words
+                    // instead of turning them to her side.
+                    append(dev.flak.ai.domain.character.ownership(c.name)).append('\n')
                     append("Earlier inferred character state, not a standing instruction. Saved character instructions and newer user turns take precedence.")
                     // The scene now has one owner, CharacterWorld (CTX-05, CTX-10): the extraction's focus, a second store of the same
                     // thing kept for 24 hours whatever the pause, is no longer told (the memory model of the character audit, 2026-10-17).

@@ -49,6 +49,17 @@ class SpeakerRolesTest {
         assertTrue(legend.contains("Ксюша"))
     }
 
+    /**
+     * The extraction and the summary read possessives too (Pixel 10, 6.0.0-rc.1, Юля: «Твоя мама» in the user's line became
+     * «Максова мама», his correction «у Макса і Юлі спільна мама»). The photo brief's legend stays as frozen (docs/PHOTO_FREEZE.md).
+     */
+    @Test fun theTranscriptReadersAreToldWhosePossessivesAre() {
+        val forHelpers = dev.flak.ai.domain.character.speakerPronouns("Юля")
+        assertTrue(forHelpers.contains("«твоя»") && forHelpers.contains("are Юля's"))
+        assertTrue("never shared unless both say so", forHelpers.contains("never as shared"))
+        assertFalse("the frozen photo legend is unchanged", Speakers.legend("Юля").contains("Possessives"))
+    }
+
     @Test fun whatIsKeptStaysExactlyAsTyped() {
         assertEquals("скинь, бля, охуенне фото, сука", Speakers.aboutCharacter("скинь, бля, охуенне фото, сука", Speakers.Speaker.USER))
         assertEquals("Скинь фото, як ти лежиш у ліжку", Speakers.aboutCharacter("Я зараз на кухні в червоній сорочці. Скинь фото, як ти лежиш у ліжку", Speakers.Speaker.USER))
