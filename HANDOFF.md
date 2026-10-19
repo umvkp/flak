@@ -1,3 +1,10 @@
+## 6.0.0-rc.4 (2026-10-19, VERSION_CODE 186): agents with large tables, long runs within budget
+
+- Blocks A and C of `docs/AGENT_AUDIT_2026-10-19.md`. `domain/agent/Datasets.kt`: `AgentDatasets` (one SQLite file per chat in `files/datasets/`, streaming import in batches of 5 000, no declared types — numbers as numbers, «0501234567» as text; the query on a read-only connection, one SELECT/WITH, no ATTACH/PRAGMA, 30 s, up to 1 000 rows plus the full `row_count`) and `DatasetParser` (RFC 4180 with auto-detected separator, JSON with `json_path`, an XLSX sheet via `officeText`, windows-1251). `PageReader.file` — a raw file through the same guarded DNS, 150 MB, 180 s. The tools are in the catalog (en/uk/ru) and in the «OSINT-аналітик» / «Аналітик» templates; tables of deleted chats are removed at start (`AgentDatasets.prune`).
+- `compactToolResults` (ChatProtocol): agent steps after the first shrink the oldest tool results once the request passes `agentRunBudgetChars` (half of the window, ≤ 180 000 characters), keeping the last 4. `dataset_query`/`describe` are in `PARALLEL_SAFE`.
+- Contracts AGT-01…03. Tests: `AgentDatasetsTest` (13), `AgentDatasetToolsTest`, `AgentRunCompactionTest` (5).
+- Not done: tables are not in backups (they can be large); Drive/Sheets as a source is block D.
+
 ## 6.0.0-rc.3 (2026-10-19, VERSION_CODE 185): selfie by default, one action per arm, photo questions, «Створити»
 
 - **APK** `releases/FlaK-6.0.0-rc.3/` (GriM v2 `ca144524…f8a4`, SHA-256 `58fbbee44752f5c18080bea65fa34f1fbfb3a38ada940af6608575ad3d4a5774`), **installed** on Pixel 10 over rc.2 with data; launches, 0 crashes. Full suite 1954/1954, lintDebug 0 errors.

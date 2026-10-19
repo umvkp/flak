@@ -80,6 +80,9 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | ID | Contract | Tests |
 |---|---|---|
 | NET-01 | After the default network changes, a new request never reuses an idle connection of the old network. *(failed on 5.0.0-rc.16: Pixel 10 14:30, Seedream request over the old mobile connection, cut at linger end)* | `NetworkSwitchTest#aNewDefaultNetworkDropsTheIdleConnectionsOfTheOldOne` |
+| AGT-01 | An agent's table (CSV/TSV/JSON/XLSX from a public URL, a file of its chat or text) lives in its chat's SQLite file, any number of rows; the model asks one read-only SQL statement and gets the answer and the full row count, never the table. Numbers are numbers; a phone number or an ID with a leading zero is text. *(the user, 2026-10-19: OSINT and analysis of large data sets; tool results are cut at 12 000 characters)* | `AgentDatasetsTest`, `AgentDatasetToolsTest#anAgentLoadsATableAndCountsItWithSql` |
+| AGT-02 | A chat's tables are its own: a query runs on a read-only connection, one SELECT/WITH statement, no ATTACH/PRAGMA/load_extension, 30 s at most; tables of a deleted chat are deleted. | `AgentDatasetsTest#onlyOneReadingStatementRuns`, `#aChatNeverSeesAnotherChatsTables`, `#tablesOfDeletedChatsAreRemoved` |
+| AGT-03 | A long agent run stays within half of the model's window (at most 180 000 characters): the oldest tool results, never the last four, keep their start and a note that the tool can be called again; a result is shortened once. | `AgentRunCompactionTest` |
 
 ## RTE — Routing
 
