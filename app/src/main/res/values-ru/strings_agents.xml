@@ -153,6 +153,14 @@
     <string name="agent_tool_google_drive_search_hint">Поиск файлов в Google Drive по названию (только чтение)</string>
     <string name="agent_tool_google_docs_read">Google Docs: читать</string>
     <string name="agent_tool_google_docs_read_hint">Текст документа Google Docs по ID (только чтение)</string>
+    <string name="agent_tool_google_docs_create">Google Docs: создать</string>
+    <string name="agent_tool_google_docs_create_hint">Новый документ с текстом — после вашего подтверждения</string>
+    <string name="agent_tool_google_docs_append">Google Docs: дописать</string>
+    <string name="agent_tool_google_docs_append_hint">Текст в конец документа — после вашего подтверждения</string>
+    <string name="agent_tool_google_docs_replace">Google Docs: заменить текст</string>
+    <string name="agent_tool_google_docs_replace_hint">Найти и заменить в документе — после вашего подтверждения</string>
+    <string name="agent_tool_google_drive_import">Google Drive: таблица в данные</string>
+    <string name="agent_tool_google_drive_import_hint">Файл CSV, XLSX или JSON с Drive или Google Таблица — в таблицу чата, все строки</string>
     <string name="agent_tool_google_sheets_read">Google Sheets: читать</string>
     <string name="agent_tool_google_sheets_read_hint">Значения ячеек таблицы по ID (только чтение)</string>
     <string name="agent_tool_google_sheets_create">Google Sheets: создать</string>

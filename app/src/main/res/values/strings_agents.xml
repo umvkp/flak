@@ -149,6 +149,14 @@
     <string name="agent_tool_google_drive_search_hint">Find files in Google Drive by name (read only)</string>
     <string name="agent_tool_google_docs_read">Google Docs: read</string>
     <string name="agent_tool_google_docs_read_hint">A Google Docs document’s text by ID (read only)</string>
+    <string name="agent_tool_google_docs_create">Google Docs: create</string>
+    <string name="agent_tool_google_docs_create_hint">A new document with text — after you confirm</string>
+    <string name="agent_tool_google_docs_append">Google Docs: append</string>
+    <string name="agent_tool_google_docs_append_hint">Text at the end of a document — after you confirm</string>
+    <string name="agent_tool_google_docs_replace">Google Docs: replace text</string>
+    <string name="agent_tool_google_docs_replace_hint">Find and replace in a document — after you confirm</string>
+    <string name="agent_tool_google_drive_import">Google Drive: table into data</string>
+    <string name="agent_tool_google_drive_import_hint">A CSV, XLSX or JSON file from Drive or a Google Sheet — into the chat’s table, every row</string>
     <string name="agent_tool_google_sheets_read">Google Sheets: read</string>
     <string name="agent_tool_google_sheets_read_hint">A spreadsheet’s cell values by ID (read only)</string>
     <string name="agent_tool_google_sheets_create">Google Sheets: create</string>

@@ -29,8 +29,9 @@ class GoogleSheetsToolsTest {
 
     private fun call(name: String, args: JSONObject, id: String = "c1") = ToolCall(id, name, args.toString())
 
+    // Drive read also loads a Drive file into the chat's tables (block D, the user, 2026-10-19).
     @Test fun specsFollowTheGrantedScopes() = test(granted = setOf(GoogleSheetsTools.DRIVE_READ)) { _, tools, _ ->
-        assertEquals(listOf("google_drive_search"), tools.specs().map { it.name })
+        assertEquals(listOf("google_drive_search", GoogleSheetsTools.DRIVE_IMPORT), tools.specs().map { it.name })
     }
 
     @Test fun noGrantNoTools() = test(granted = emptySet()) { _, tools, _ ->
@@ -101,6 +102,86 @@ class GoogleSheetsToolsTest {
         server.takeRequest()
         val values = server.takeRequest().requestUrl!!
         assertEquals(listOf("v4", "spreadsheets", "sheet_1", "values", "'Q1 ''26'"), values.pathSegments)
+    }
+
+    // --- Block D (docs/AGENT_AUDIT_2026-10-19.md): Docs write, a Drive file or a Sheet as the chat's table ---
+
+    private val withDocsWrite = setOf(GoogleConnectorConfig.SHEETS_WRITE, GoogleSheetsTools.DRIVE_READ, GoogleSheetsTools.DOCS_WRITE)
+
+    @Test fun docsWriteToolsNeedTheWriteScopeAndReadingStaysWithTheOldOne() {
+        test(granted = setOf(GoogleSheetsTools.DOCS_READ)) { _, tools, _ ->
+            assertEquals(listOf("google_docs_read"), tools.specs().map { it.name })
+        }
+        test(granted = setOf(GoogleSheetsTools.DOCS_WRITE)) { _, tools, _ ->
+            assertEquals(listOf("google_docs_read", "google_docs_create", "google_docs_append", "google_docs_replace"), tools.specs().map { it.name })
+        }
+    }
+
+    @Test fun aNewDocIsCreatedOnceWithItsTextAfterConfirmation() = test(granted = withDocsWrite) { server, tools, previews ->
+        server.enqueue(MockResponse().setBody("""{"documentId":"doc_9"}"""))
+        server.enqueue(MockResponse().setBody("""{"replies":[{}]}"""))
+        val args = JSONObject().put("title", "Звіт OSINT").put("text", "Висновки\nДжерела")
+        val first = JSONObject(tools.run(call("google_docs_create", args), args))
+        assertEquals("created_and_filled", first.getString("status"))
+        assertEquals("https://docs.google.com/document/d/doc_9/edit", first.getString("url"))
+        assertTrue("the preview shows the title and the text", previews.single().contains("Звіт OSINT") && previews.single().contains("Висновки"))
+        server.takeRequest()
+        val fill = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("Висновки\nДжерела", fill.getJSONArray("requests").getJSONObject(0).getJSONObject("insertText").getString("text"))
+        // The same call again (a replayed step) creates nothing more.
+        tools.run(call("google_docs_create", args), args)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun aDeclinedDocChangeSendsNothing() = test(granted = withDocsWrite, confirm = false) { server, tools, _ ->
+        val args = JSONObject().put("document_id", "doc_9").put("text", "ще")
+        assertEquals("cancelled", JSONObject(tools.run(call("google_docs_append", args), args)).getString("status"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun appendGoesToTheEndAndReplaceTellsHowMany() = test(granted = withDocsWrite) { server, tools, _ ->
+        server.enqueue(MockResponse().setBody("""{"replies":[{}]}"""))
+        val append = JSONObject().put("document_id", "doc_9").put("text", "\nДодаток")
+        assertEquals("appended", JSONObject(tools.run(call("google_docs_append", append), append)).getString("status"))
+        val sent = JSONObject(server.takeRequest().body.readUtf8()).getJSONArray("requests").getJSONObject(0).getJSONObject("insertText")
+        assertTrue(sent.has("endOfSegmentLocation"))
+        server.enqueue(MockResponse().setBody("""{"replies":[{"replaceAllText":{"occurrencesChanged":3}}]}"""))
+        val replace = JSONObject().put("document_id", "doc_9").put("find", "ТОВ").put("replace", "ТзОВ")
+        assertEquals(3, JSONObject(tools.run(call("google_docs_replace", replace, "c2"), replace)).getInt("occurrencesChanged"))
+        assertTrue(server.takeRequest().path!!.endsWith("/v1/documents/doc_9:batchUpdate"))
+    }
+
+    @Test fun aDocChangeWithoutTheWriteScopeAsksToReconnect() = test(granted = setOf(GoogleSheetsTools.DOCS_READ)) { server, tools, _ ->
+        val args = JSONObject().put("document_id", "doc_9").put("text", "x")
+        val failure = runCatching { tools.run(call("google_docs_append", args), args) }.exceptionOrNull()
+        assertTrue("${failure?.message}", failure?.message.orEmpty().contains("Reconnect"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun aDriveCsvBecomesRows() = test(granted = withDocsWrite) { server, tools, _ ->
+        server.enqueue(MockResponse().setBody("""{"id":"f1","name":"leaks.csv","mimeType":"text/csv"}"""))
+        server.enqueue(MockResponse().setBody("email;domain\na@x.test;x.test\nb@y.test;y.test\n"))
+        val (name, rows) = tools.tableFrom("f1", null)
+        assertEquals("leaks.csv", name)
+        assertEquals(listOf(listOf("email", "domain"), listOf("a@x.test", "x.test"), listOf("b@y.test", "y.test")), rows.asSequence().toList())
+        server.takeRequest()
+        assertEquals("media", server.takeRequest().requestUrl!!.queryParameter("alt"))
+    }
+
+    @Test fun aSheetTooBigToExportIsReadThroughTheSheetsApi() = test(granted = withDocsWrite) { server, tools, _ ->
+        server.enqueue(MockResponse().setBody("""{"id":"s1","name":"Реєстр","mimeType":"application/vnd.google-apps.spreadsheet"}"""))
+        server.enqueue(MockResponse().setResponseCode(403))
+        server.enqueue(MockResponse().setBody("""{"sheets":[{"properties":{"title":"2026"}}]}"""))
+        server.enqueue(MockResponse().setBody("""{"values":[["код","назва"],["007","ТОВ"]]}"""))
+        val (name, rows) = tools.tableFrom("s1", "2026")
+        assertEquals("2026", name)
+        assertEquals(listOf("007", "ТОВ"), rows.asSequence().toList()[1])
+    }
+
+    @Test fun aGoogleDocIsNoTable() = test(granted = withDocsWrite) { server, tools, _ ->
+        server.enqueue(MockResponse().setBody("""{"id":"d1","name":"Нотатки","mimeType":"application/vnd.google-apps.document"}"""))
+        val failure = runCatching { tools.tableFrom("d1", null) }.exceptionOrNull()
+        assertTrue("${failure?.message}", failure?.message.orEmpty().contains("google_docs_read"))
     }
 
     @Test fun anInvalidIdNeverReachesTheNetwork() = test { server, tools, _ ->

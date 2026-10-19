@@ -578,6 +578,10 @@ private fun toolText(name: String, hint: Boolean): Int? = when (name) {
     "dataset_describe" -> if (hint) R.string.agent_tool_dataset_describe_hint else R.string.agent_tool_dataset_describe
     "google_drive_search" -> if (hint) R.string.agent_tool_google_drive_search_hint else R.string.agent_tool_google_drive_search
     "google_docs_read" -> if (hint) R.string.agent_tool_google_docs_read_hint else R.string.agent_tool_google_docs_read
+    "google_docs_create" -> if (hint) R.string.agent_tool_google_docs_create_hint else R.string.agent_tool_google_docs_create
+    "google_docs_append" -> if (hint) R.string.agent_tool_google_docs_append_hint else R.string.agent_tool_google_docs_append
+    "google_docs_replace" -> if (hint) R.string.agent_tool_google_docs_replace_hint else R.string.agent_tool_google_docs_replace
+    "google_drive_import" -> if (hint) R.string.agent_tool_google_drive_import_hint else R.string.agent_tool_google_drive_import
     "google_sheets_read" -> if (hint) R.string.agent_tool_google_sheets_read_hint else R.string.agent_tool_google_sheets_read
     "google_sheets_create" -> if (hint) R.string.agent_tool_google_sheets_create_hint else R.string.agent_tool_google_sheets_create
     "google_sheets_write" -> if (hint) R.string.agent_tool_google_sheets_write_hint else R.string.agent_tool_google_sheets_write

@@ -35,10 +35,12 @@
     <string name="connectors_disconnect">Disconnect</string>
 
     <!-- Help -->
-    <string name="connectors_help_body">Drive and Docs are read access. Sheets can create and fill spreadsheets on your request, with a preview and confirmation before each write. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>
+    <string name="connectors_help_body">Drive is read access (agents can load a file or a spreadsheet into their data). Docs and Sheets can create and change documents and spreadsheets on your request, with a preview and confirmation before each change. If Google was connected before 6.0.0-rc.5, connect again to allow writing to Docs. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>
     <string name="connectors_android_setup">Google authorization requires a Cloud Android client for dev.flak.ai and the release signing certificate, enabled Drive/Docs/Sheets APIs, and an authorized test account or published consent screen. A pasted Web client ID or custom-scheme redirect is not supported.</string>
     <string name="sheets_confirm_title">Confirm Google Sheets write (update may overwrite cells)</string>
     <string name="sheets_confirm_write">Write</string>
+    <string name="docs_confirm_title">Confirm the change to Google Docs</string>
+    <string name="docs_confirm_write">Change the document</string>
 
     <!-- Drive picker -->
     <string name="connectors_picker_drive_title">Google Drive</string>

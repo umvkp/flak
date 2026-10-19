@@ -28,10 +28,12 @@
 
     <string name="connectors_disconnect">Отключить</string>
 
-    <string name="connectors_help_body">Drive и Docs — доступ к чтению. Sheets может создавать и заполнять таблицы по вашему запросу, с просмотром и подтверждением каждой записи. Google Play services управляет согласием и обновлением токенов; токены отправляются только в API Google. Отключите коннектор, чтобы отозвать доступ.</string>
+    <string name="connectors_help_body">Drive — доступ к чтению (агенты могут загрузить файл или таблицу в свои данные). Docs и Sheets могут создавать и менять документы и таблицы по вашему запросу, с просмотром и подтверждением каждого изменения. Если Google подключён до версии 6.0.0-rc.5, подключите ещё раз, чтобы разрешить запись в Docs. Google Play services управляет согласием и обновлением токенов; токены отправляются только в API Google. Отключите коннектор, чтобы отозвать доступ.</string>
     <string name="connectors_android_setup">Для авторизации нужен Android-клиент в Google Cloud для dev.flak.ai и сертификата релиза, включённые API Drive/Docs/Sheets и разрешённый тестовый аккаунт или опубликованный экран согласия. Вставленный Web Client ID или custom-scheme redirect не поддерживается.</string>
     <string name="sheets_confirm_title">Подтвердить запись в Google Sheets (обновление может перезаписать ячейки)</string>
     <string name="sheets_confirm_write">Записать</string>
+    <string name="docs_confirm_title">Подтвердить изменение в Google Документах</string>
+    <string name="docs_confirm_write">Изменить документ</string>
 
     <string name="connectors_picker_drive_title">Google Drive</string>
     <string name="connectors_picker_docs_title">Google Docs</string>

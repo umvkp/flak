@@ -163,6 +163,39 @@ class GoogleApiClient internal constructor(
         JSONObject(response ?: error("Missing Sheets response"))
     }
 
+    /** A Drive file's name, type and size (Drive read scope). */
+    suspend fun fileMetadata(fileId: String): Result<DriveFile> = runApi {
+        require(fileId.matches(ID)) { "Invalid file ID" }
+        val url = driveBaseUrl.toHttpUrl().newBuilder().addPathSegment(fileId).addQueryParameter("fields", "id,name,mimeType,size,modifiedTime,webViewLink").build()
+        val f = JSONObject(call(Request.Builder().url(url).bearer().build()))
+        DriveFile(f.getString("id"), f.getString("name"), f.getString("mimeType"), f.optString("modifiedTime").ifBlank { null }, f.optLong("size", 0L), f.optString("webViewLink").ifBlank { null })
+    }
+
+    /** A Drive file's bytes as stored (`alt=media`), or a Google file exported as [exportMime]; at most [limit] bytes. */
+    suspend fun downloadFile(fileId: String, limit: Int, exportMime: String? = null): Result<ByteArray> = runApi {
+        require(fileId.matches(ID)) { "Invalid file ID" }
+        val url = driveBaseUrl.toHttpUrl().newBuilder().addPathSegment(fileId).apply {
+            if (exportMime != null) addPathSegment("export").addQueryParameter("mimeType", exportMime) else addQueryParameter("alt", "media")
+        }.build()
+        callBytes(Request.Builder().url(url).bearer().build(), limit)
+    }
+
+    /** A new, empty Google Doc (Docs write scope). Non-idempotent: never retried. */
+    suspend fun createDoc(title: String): Result<JSONObject> = runApi {
+        require(title.isNotBlank() && title.length <= 200) { "Invalid document title" }
+        JSONObject(call(Request.Builder().url(docsBaseUrl).bearer()
+            .post(JSONObject().put("title", title).toString().toRequestBody("application/json".toMediaType())).build()))
+    }
+
+    /** Docs `batchUpdate` with [requests] (insertText, replaceAllText). Non-idempotent: never retried. */
+    suspend fun updateDoc(documentId: String, requests: JSONArray): Result<JSONObject> = runApi {
+        require(documentId.matches(ID)) { "Invalid document ID" }
+        val payload = JSONObject().put("requests", requests).toString()
+        require(payload.toByteArray().size <= 2 * 1024 * 1024) { "Maximum payload 2 MiB" }
+        JSONObject(call(Request.Builder().url("$docsBaseUrl/$documentId:batchUpdate").bearer()
+            .post(payload.toRequestBody("application/json".toMediaType())).build()))
+    }
+
     companion object {
         private val ID = Regex("[A-Za-z0-9_-]{1,200}")
 
@@ -197,6 +230,28 @@ class GoogleApiClient internal constructor(
                 }
             })
         }
+    }
+
+    /** A body as bytes, at most [limit]: a data file is no text to decode. */
+    private suspend fun callBytes(request: Request, limit: Int): ByteArray = withContext(Dispatchers.IO) {
+        val call = http.newBuilder().retryOnConnectionFailure(false).followRedirects(true).callTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build().newCall(request)
+        // Stop cancels the download; the handler goes with the call, never left on the turn's job.
+        val stop = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) runCatching { call.cancel() } }
+        try { call.execute().use { resp ->
+            if (!resp.isSuccessful) throw GoogleHttpError(resp.code)
+            val body = resp.body ?: error("Empty Google response")
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            body.byteStream().use { input ->
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    require(out.size() + n <= limit) { "File exceeds $limit bytes" }
+                    out.write(buffer, 0, n)
+                }
+            }
+            out.toByteArray()
+        } } finally { stop?.dispose() }
     }
 
     private suspend inline fun <T> runApi(block: () -> T): Result<T> = try { Result.success(block()) }

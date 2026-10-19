@@ -56,6 +56,10 @@ object ToolCatalog {
             Entry("dataset_describe", "Дані: огляд таблиць", "Таблиці чату, стовпці, кількість рядків, найчастіші значення"),
             Entry("google_drive_search", "Google Drive: пошук", "Пошук файлів у Google Drive за назвою (лише читання)"),
             Entry("google_docs_read", "Google Docs: читати", "Текст документа Google Docs за ID (лише читання)"),
+            Entry("google_docs_create", "Google Docs: створити", "Новий документ із текстом після підтвердження"),
+            Entry("google_docs_append", "Google Docs: дописати", "Текст у кінець документа після підтвердження"),
+            Entry("google_docs_replace", "Google Docs: замінити текст", "Знайти й замінити в документі після підтвердження"),
+            Entry("google_drive_import", "Google Drive: таблиця в дані", "Файл Drive або Google Таблиця — у таблицю чату, усі рядки"),
             Entry("google_sheets_read", "Google Sheets: читати", "Значення клітинок таблиці за ID (лише читання)"),
             Entry("google_sheets_create", "Google Sheets: створити", "Створення таблиці після підтвердження"),
             Entry("google_sheets_write", "Google Sheets: записати", "Запис рядків після підтвердження"),
@@ -251,6 +255,10 @@ constructor(
     suspend fun run(call: ToolCall, projectId: String?, config: JSONObject = JSONObject()): String {
         val a = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         return when (call.name) {
+            dev.flak.ai.domain.connectors.GoogleSheetsTools.DRIVE_IMPORT -> {
+                val (source, rows) = sheets.tableFrom(a.getString("file_id"), a.optString("sheet").ifBlank { null })
+                datasets.import(chatOfCall(), a.getString("table"), rows).put("source", source).toString()
+            }
             in dev.flak.ai.domain.connectors.GoogleSheetsTools.names -> sheets.run(call, a)
             "web_search" -> {
                 val settings = preferences.values.first()

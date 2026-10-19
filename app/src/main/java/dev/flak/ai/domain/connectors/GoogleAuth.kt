@@ -22,9 +22,11 @@ import kotlin.coroutines.resumeWithException
 data class GoogleConnectorConfig(val enabledServices: List<String> = listOf("drive", "docs", "sheets")) {
     companion object {
         const val SHEETS_WRITE = "https://www.googleapis.com/auth/spreadsheets"
+        /** Read and write Google Docs (block D, 2026-10-19); it includes reading. Connections made before hold `documents.readonly`. */
+        const val DOCS_WRITE = "https://www.googleapis.com/auth/documents"
         val serviceScopes = mapOf(
             ConnectorService.Drive to listOf("https://www.googleapis.com/auth/drive.readonly"),
-            ConnectorService.Docs to listOf("https://www.googleapis.com/auth/documents.readonly"),
+            ConnectorService.Docs to listOf(DOCS_WRITE),
             ConnectorService.Sheets to listOf(SHEETS_WRITE),
         )
         fun defaultScope(): String = serviceScopes.values.flatten().joinToString(" ")
@@ -40,9 +42,14 @@ class GoogleAuth @Inject constructor(
     private val client get() = Identity.getAuthorizationClient(context)
     fun config() = GoogleConnectorConfig()
 
-    suspend fun authorize(allowConsent: Boolean = true): AuthorizationResult {
+    /**
+     * [scopes]: what to ask for. Settings → Connectors asks for every scope FlaK uses (consent shown); a background call
+     * asks only for what the user already granted, so a scope FlaK added later (Docs write) never takes away the Google
+     * tools of a connection made before it — they keep working until the user connects again.
+     */
+    suspend fun authorize(allowConsent: Boolean = true, scopes: List<String> = GoogleConnectorConfig.defaultScope().split(' ')): AuthorizationResult {
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(GoogleConnectorConfig.defaultScope().split(' ').map(::Scope))
+            .setRequestedScopes(scopes.map(::Scope))
             .build()
         val result = suspendCancellableCoroutine<AuthorizationResult> { continuation ->
             client.authorize(request)
@@ -58,7 +65,7 @@ class GoogleAuth @Inject constructor(
             client.getAuthorizationResultFromIntent(activityResult.data ?: error("Missing Google result"))
         } else result
         check(!granted.accessToken.isNullOrBlank()) { "Google returned no access token" }
-        check(granted.grantedScopes.containsAll(GoogleConnectorConfig.defaultScope().split(' '))) { "Required Google scopes were not granted" }
+        check(granted.grantedScopes.containsAll(scopes)) { "Required Google scopes were not granted" }
         // Expiry is SDK-managed (0 = no locally inferred expiry). Never invent a refresh token.
         credentials.saveTokens(Connector.Google().id, ConnectorTokenSet(granted.accessToken!!, null, granted.grantedScopes.joinToString(" "), expiresAt = 0))
         credentials.saveAccount(Connector.Google().id, StoredConnector(Connector.Google().id, null, granted.grantedScopes, System.currentTimeMillis()))
@@ -70,9 +77,10 @@ class GoogleAuth @Inject constructor(
     fun hasScope(scope: String): Boolean = credentials.account(Connector.Google().id)?.scopes?.contains(scope) == true
 
     suspend fun validAccessToken(): String? {
-        if (credentials.account(Connector.Google().id) == null) return null
-        // Reacquire using the supported SDK. No invisible consent UI from a background job.
-        return try { authorize(allowConsent = false).accessToken }
+        val account = credentials.account(Connector.Google().id) ?: return null
+        // Reacquire using the supported SDK. No invisible consent UI from a background job, and only the scopes granted.
+        val held = account.scopes.filter { it.startsWith("https://www.googleapis.com/auth/") }.ifEmpty { GoogleConnectorConfig.defaultScope().split(' ') }
+        return try { authorize(allowConsent = false, scopes = held).accessToken }
         catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) { null }
     }
