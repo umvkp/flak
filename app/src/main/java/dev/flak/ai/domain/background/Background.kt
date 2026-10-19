@@ -225,11 +225,20 @@ constructor(
             JobLog.event("NOTIFICATION_SKIPPED", job.id, "permission")
             return
         }
+        // Only a reply that is really there is announced: the job's own assistant message, completed, with words to read
+        // (or a picture). A turn that ended with nothing written was posted as «Відповідь готова» with no reply behind it.
+        val reply = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
+        val visibleText = reply?.let { dev.flak.ai.domain.HiddenBlocks.split(it.text).visible.trim() }.orEmpty()
+        val media = job.kind == GenerationJob.KIND_IMAGE || job.kind == GenerationJob.KIND_VIDEO || job.childJobId.isNotBlank()
+        if (reply == null || reply.role != "assistant" || reply.status != dev.flak.ai.domain.GenerationState.Completed.name || (!media && visibleText.isEmpty())) {
+            JobLog.event("NOTIFICATION_SKIPPED", job.id, "no reply")
+            return
+        }
         val character = conversation.characterId?.let { characters.character(it) }
         val owner = character?.name ?: conversation.agentId?.let { dao.agent(it)?.name }
         Notifications.result(
             context, job, notificationSender(owner, conversation.title, Notifications.APP),
-            job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it)?.text }.orEmpty(),
+            visibleText,
             character?.avatar,
         )
         jobs.save(job.copy(notified = true))
@@ -256,8 +265,14 @@ fun shouldNotifyResult(appVisible: Boolean, visibleChat: String?, jobChat: Strin
 object Notifications {
     /** Legacy FGS channel, retained only for Android-managed service compatibility. */
     const val TASKS = "ai_tasks"
-    /** Finished AI tasks while FlaK is in the background. */
-    const val RESULTS = "ai_results"
+    /**
+     * Finished AI tasks while FlaK is in the background. A low-importance channel: SystemUI expands
+     * the first alerting notification of the shade on its own, so a reply opened in full and its
+     * messages took the shade (Pixel 10, 2026-10-19). Silent results stay one collapsed line that
+     * the user expands. Importance is fixed at creation, hence a new id and [LEGACY_RESULTS] removed.
+     */
+    const val RESULTS = "ai_results_quiet"
+    private const val LEGACY_RESULTS = "ai_results"
     /** The sender of a result from a chat with no name of its own (the brand, not the build label). */
     const val APP = "FlaK"
     const val ONGOING_ID = 7_301
@@ -279,9 +294,10 @@ object Notifications {
         // Names follow the in-app language; creating an existing channel again only renames it.
         fun t(id: Int) = dev.flak.ai.data.AppLanguageSettings.text(context, id)
         manager.createNotificationChannel(NotificationChannel(TASKS, t(R.string.notif_channel_tasks), NotificationManager.IMPORTANCE_LOW).apply { description = t(R.string.notif_channel_tasks_desc) })
-        manager.createNotificationChannel(NotificationChannel(RESULTS, t(R.string.notif_channel_results), NotificationManager.IMPORTANCE_DEFAULT).apply { description = t(R.string.notif_channel_results_desc) })
+        manager.createNotificationChannel(NotificationChannel(RESULTS, t(R.string.notif_channel_results), NotificationManager.IMPORTANCE_LOW).apply { description = t(R.string.notif_channel_results_desc) })
         // The old per-feature channel is replaced by the shared one above.
         runCatching { manager.deleteNotificationChannel("research") }
+        runCatching { manager.deleteNotificationChannel(LEGACY_RESULTS) }
     }
 
     /** One stable id per conversation: repeated answers in the same chat update this notification. */
@@ -504,6 +520,11 @@ object Notifications {
                 .setContentText(lines.joinToString(" · "))
                 .setGroup(GROUP_AI_MESSAGES)
                 .setGroupSummary(true)
+                // Rebuilt whenever a chat's notification goes (the chat was opened): the summary itself never alerts, only
+                // a new reply does — opening a chat posted it again as a fresh notification.
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .setAutoCancel(false)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setStyle(style)

@@ -305,6 +305,40 @@ class BackgroundExecutionTest {
     }
 
     @Test
+    fun resultsArriveCollapsedOnAQuietChannelAndTheOldAlertingChannelIsGone() {
+        finish(generate(chat(), "привіт", image = false))
+        val channels = app.getSystemService(NotificationManager::class.java).notificationChannels
+        // SystemUI expands the first alerting notification on its own; a silent one stays a single line.
+        assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, channels.single { it.id == Notifications.RESULTS }.importance)
+        assertTrue("the alerting legacy channel is deleted", channels.none { it.id == "ai_results" })
+        assertEquals(Notifications.RESULTS, results().single().channelId)
+    }
+
+    /** Only a reply that is really there is announced: a completed turn with nothing written posts nothing. */
+    @Test
+    fun aCompletedTurnWithNoWrittenReplyPostsNoNotification() {
+        val c = chat()
+        val empty = Message(conversationId = c.id, role = "assistant", text = "  ", status = dev.flak.ai.domain.GenerationState.Completed.name)
+        runBlocking {
+            dao.save(empty)
+            runtime.finished(GenerationJob(id = "silent", conversationId = c.id, messageId = empty.id, kind = GenerationJob.KIND_CHAT, state = "COMPLETED"))
+            runtime.finished(GenerationJob(id = "orphan", conversationId = c.id, messageId = "", kind = GenerationJob.KIND_CHAT, state = "COMPLETED"))
+        }
+        assertTrue("no reply, no notification", results().isEmpty())
+    }
+
+    /** Opening one chat rebuilds the summary of the others: that rebuild never alerts as if a reply came. */
+    @Test
+    fun theRebuiltSummaryNeverAlertsOnItsOwn() {
+        val chats = List(3) { chat() }
+        chats.forEach { finish(generate(it, "привіт", image = false)) }
+        Notifications.cancelResult(app, chats[0].id)
+        val group = summary()!!
+        assertTrue(group.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(android.app.Notification.GROUP_ALERT_CHILDREN, group.groupAlertBehavior)
+    }
+
+    @Test
     fun openingAConversationClearsItsNotificationAndTheOrphanedSummary() {
         val c = chat()
         finish(generate(c, "привіт", image = false))
