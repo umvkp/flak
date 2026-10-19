@@ -422,6 +422,12 @@ object CharacterImagePromptCompiler {
             else -> "natural, unposed body language"
         }
 
+    /**
+     * Said for every photo of a person, whatever the preset or the style (the user, 2026-10-19: «прибери дефект з лишніми частинами
+     * тіла»): it stood only in the default style, and a CINEMATIC, EDITORIAL or user-named style went without it.
+     */
+    const val ANATOMY = "every person in the photo has one head, two arms, two hands with five fingers each and two legs, each limb joined to its own body; no extra, floating, merged or cut-off limbs, hands or fingers."
+
     fun style(preset: String, natural: Boolean = false): String =
         when (preset) {
             // An explicit style request always wins over Natural Photo Mode's own default below.
@@ -431,10 +437,10 @@ object CharacterImagePromptCompiler {
             else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
                 if (natural)
                     "RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; " +
-                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look; correct anatomy: exactly two arms and two hands."
+                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look."
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
-                        "realistic hair and fabric, correct anatomy with exactly two arms and two hands, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
+                        "realistic hair and fabric, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
         }
 
     /**
@@ -549,6 +555,7 @@ object CharacterImagePromptCompiler {
                 if (customVisual.isNotBlank()) append(customVisual.trim()).append(" ")
                 if (requestedCameraStyle.isBlank()) append(style(preset, natural))
                 else append("Natural realistic photograph; keep authentic texture and plausible optics without plastic skin or artificial sharpening.")
+                if (capture != PhotoCapture.ENVIRONMENT) append(" Anatomy: ").append(ANATOMY)
                 if (lock != null && lock.avoid.isNotEmpty()) append(" Do not show: ").append(lock.avoid.joinToString(", ")).append('.')
                 when (fidelity) {
                     dev.flak.ai.domain.visual.FidelityMode.STRICT -> append(" Follow this description and the reference images literally: keep the stated clothing, place, light, props and framing; add nothing that was not asked for.")
@@ -1405,8 +1412,9 @@ internal fun characterPhotoInput(
         // A mirror selfie is her reflection, not the front camera at arm's length: Pixel 10 rc.24 23:41 sent «full-length mirror
         // selfie» in the composition next to «front camera at arm's-length» (the user's permission, docs/PHOTO_FREEZE.md).
         PhotoCapture.SELFIE -> if (request.type == "MIRROR" || MIRROR_SHOT.containsMatchIn(cast?.composition.orEmpty()))
-            append("Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in her hand showing in the reflection; no separate photographer.\n")
-            else append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, the hand holding the phone; no separate photographer.\n")
+            // One hand is the phone's, the other her only free one (the user, 2026-10-19: «селфі а не 3 руки»).
+            append("Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in one hand showing in the reflection, her other hand the only free one; no separate photographer.\n")
+            else append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, one hand holding the phone, her other hand the only free one; no separate photographer.\n")
         PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
         // One owner of how the photo is taken: when the brief read who takes it, «Point of view» below says it. Both together told
         // the generator «no phone» and «she takes it with the phone set up», and Yulia's photo came with a phone on a stand in it.
@@ -1442,6 +1450,7 @@ internal fun characterPhotoInput(
             .append(if (expressionLocked) " (expression only; it does not change the outfit, place or light)" else "").append('\n')
     }
     append("Style: ").append(CharacterImagePromptCompiler.style(style, natural)).append('\n')
+    if (!environment) append("Anatomy: ").append(CharacterImagePromptCompiler.ANATOMY).append('\n')
     if (avoid.isNotEmpty()) append("Do not show: ").append(avoid.take(8).joinToString(", ")).append(".\n")
     when (fidelity) {
         dev.flak.ai.domain.visual.FidelityMode.STRICT -> append("Follow this description and the reference images literally: keep the stated clothing, place, light, props and framing; add nothing that was not asked for.\n")

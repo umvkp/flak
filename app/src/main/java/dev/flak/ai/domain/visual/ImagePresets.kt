@@ -191,7 +191,8 @@ object ImagePresetCompiler {
             cues["capture"] = "Keep camera capture and physical lighting plausible for the requested scene." to
                 "Make the image physically plausible as a real camera photo of this scene."
         if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit)
-            cues["composition"] = "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible hand contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
+            // «hand contact» asked the generator for hands the scene did not have (presets audit, 2026-10-19, three hands).
+            cues["composition"] = "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
                 "Within the requested scene, show an unposed moment. Let posture and gaze follow the action, with plausible contact; preserve specified identity, clothing and setting. Do not invent defects."
         if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic)
             cues["processing"] = "Avoid visible beauty retouch, artificial HDR and aggressive sharpening; do not add defects." to

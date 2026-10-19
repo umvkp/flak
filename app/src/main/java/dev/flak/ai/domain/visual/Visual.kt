@@ -1809,11 +1809,17 @@ constructor(
                 // The user, 2026-10-19 («кожна рука одна дія»): the 10:20 shower brief had one arm «lifted to her hair» and «crossing
                 // in front of her chest», a towel «she has just reached for» and the other hand on the wall — the photo came with three hands.
                 append("each arm does one thing across all the fields together (composition, activity, posture, held_objects): an arm raised to her hair does not also cross her chest or hold the towel; say each arm's action once, at most two arms and two hands in all; ")
+                // The user, 2026-10-19 («якщо я прошу селфі то має бути селфі а не 3 руки»): the phone of a selfie is never listed in
+                // held_objects (below), so the brief gave both her hands to the hair, the chest and the towel, and the generator drew the
+                // phone in a third. In a selfie or a mirror shot one hand is the phone's.
+                append("in a SELFIE or a mirror shot one of her two hands holds the phone: that arm does nothing else, and activity, posture, held_objects and the composition have only her other hand; ")
                 append("change — in a few words, only what differs from the previous photo, never the whole scene again. ")
                 append("person: who ").append(character.name).append(" is as a visible person — gender and age group (e.g. «a young adult woman») as the name, ").append(character.name).append("'s own lines and the conversation show; the image model reads neither the name nor the chat. Nothing more: hair, face and body come from the references. ")
                 append("People and point of view: activity, posture and held_objects are what ").append(character.name).append(" herself does and holds in the scene; the phone or camera taking this photo is never one of them (taken_by says who takes it), and the camera's place, angle, framing and focus are the composition. ")
-                    .append("others_in_frame: everyone else visible in the photo with what each of them does, as the latest message or the recent exchange places them there (the user too, when they are in the frame); empty when ")
-                    .append(character.name).append(" is alone in it. taken_by: whose eyes the photo is taken from (the one who takes it is behind the camera and never also in others_in_frame) — SELF (").append(character.name)
+                    // The user, 2026-10-19: «інші люди (і я) потрапляють у кадр лише тоді, коли я сам прошу їх на фото; сцена поруч — не причина»
+                    // (backup 19.10: 8 of 124 photos had «Макс лежить поруч із нею», «a neighbor woman … watching» the user never asked for).
+                    .append("others_in_frame: anyone else in the photo with what each of them does, ONLY when the user's own words ask for them in this photo («сфоткай нас», «фото з тобою», «щоб я теж був у кадрі», «разом із подругою»); the user is in it only when the user asks to be. Someone being beside her in the scene, in the same bed or room, is no reason: the photo is of ")
+                    .append(character.name).append(" alone and others_in_frame is empty; never invent bystanders. taken_by: whose eyes the photo is taken from (the one who takes it is behind the camera and never also in others_in_frame) — SELF (").append(character.name)
                     .append(" takes it: a selfie or a mirror shot), USER (the user takes it: behind the camera, not in the frame), OTHER (someone else present; name them in taken_by_who), UNSEEN (an unseen photographer). Read it from the request and the scene: who is where, who holds the phone.\n")
                 if (continueScene) {
                     append("Stored scene: ").append(stored.toJson().apply { remove("updated") }).append('\n')

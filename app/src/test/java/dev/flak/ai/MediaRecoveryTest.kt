@@ -568,6 +568,45 @@ class MediaRecoveryTest {
         assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — taken by the subject with the front camera at arm's-length"))
     }
 
+    /**
+     * IMG-46. The user, 2026-10-19: «якщо я прошу селфі то має бути селфі а не 3 руки». The phone of a selfie is never one of her
+     * held objects, so the brief gave both hands to other things and the phone came in a third. One hand is the phone's.
+     */
+    @Test
+    fun aSelfieHasOneHandOnThePhoneAndOneFree() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"SELFIE","location":"bathroom","composition":"close selfie from arm's length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Скинь селфі").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.contains("one hand holding the phone, her other hand the only free one"))
+        assertTrue("two arms in all", prompt.contains("two arms, two hands with five fingers each"))
+        val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
+        assertTrue("the brief is told that a selfie's phone takes a hand", brief.contains("in a SELFIE or a mirror shot one of her two hands holds the phone"))
+        briefAnswer = """{"photo_type":"SELFIE","location":"a room in front of a mirror","composition":"mirror selfie, full length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Скинь селфі в дзеркалі").status)
+        assertTrue(imageBodies().last().getString("prompt").contains("the phone in one hand showing in the reflection, her other hand the only free one"))
+    }
+
+    /** IMG-47: another person is in her photo only when the user asks for them; anatomy is said under every style. */
+    @Test
+    fun nobodyElseUnaskedAndAnatomyUnderEveryStyle() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)).put("photo_style", "CINEMATIC") }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"waist-up from the side","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь кінематографічне фото").status)
+        val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
+        assertTrue("others only on the user's request", brief.contains("ONLY when the user's own words ask for them in this photo"))
+        assertTrue(brief.contains("Someone being beside her in the scene, in the same bed or room, is no reason"))
+        assertFalse("the old rule put the user in by the scene", brief.contains("the user too, when they are in the frame"))
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.contains("no one else is in the frame"))
+        assertTrue("anatomy under a cinematic style: $prompt", prompt.contains("Anatomy: every person in the photo has one head, two arms, two hands with five fingers each and two legs"))
+        assertEquals("said once", 1, Regex("two hands with five fingers").findAll(prompt).count())
+    }
+
     @Test
     fun theShotAskedForIsTheShotSentAndHerFaceOnlyWhenAsked() {
         val c = chat()
@@ -748,4 +787,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "ef54dbeba581bf80027234f72bb28f64773f7b9f4324866a61d674fe18964864"
+private const val FROZEN_PHOTO_FINGERPRINT = "13a9315dfb60040e823c0e4440113aa301abbce96f8e757666b7657c6c46a821"
