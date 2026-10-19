@@ -1861,6 +1861,11 @@ constructor(
         val opaque = mutableListOf<JSONObject>()
         val text = StringBuilder()
         val modelStep = agentRun?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
+        // A long agent run stays within its budget: the oldest tool results shrink to their start (block C).
+        if (agentRun != null && step > 0) {
+            val shortened = compactToolResults(messages, budgetChars = agentRunBudgetChars(activeInfo.context))
+            if (shortened > 0) dev.flak.ai.domain.background.JobLog.event("AGENT_RESULTS_COMPACTED", jobId, "step=${step + 1} shortened=$shortened")
+        }
         val request = ChatRequest(activeModel.id, messages, tools, options, params, activeInfo, settings.stream)
         if (step == 0) {
             // Parts count and MIME types only — never content, base64 or keys.

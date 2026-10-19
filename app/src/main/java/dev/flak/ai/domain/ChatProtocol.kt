@@ -642,6 +642,55 @@ fun toolResultTurns(dialect: Dialect, results: List<Pair<ToolCall, String>>): Li
             JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
         }
 
+/**
+ * How long an agent run's request may grow before its oldest tool results shrink: half of the model's window (about 3
+ * characters a token), at most [AGENT_RUN_MAX_CHARS] — a larger window is no reason to pay for the same pages each step.
+ */
+fun agentRunBudgetChars(contextTokens: Int): Int = (contextTokens.coerceAtLeast(16_000) * 3 / 2).coerceAtMost(AGENT_RUN_MAX_CHARS)
+
+const val AGENT_RUN_MAX_CHARS = 180_000
+
+/** How the start of an earlier tool result that was shortened ends: never shortened twice. */
+internal const val COMPACTED_MARK = "[FlaK: the rest of this earlier result"
+
+/**
+ * A long agent run within its budget (block C of docs/AGENT_AUDIT_2026-10-19.md): every step carried every earlier tool
+ * result verbatim, so a 40-step investigation sent the first pages again with each step — the cost grew with the square of
+ * the steps and the model's own context filled. When the run's [messages] pass [budgetChars], the oldest tool results
+ * (never the last [keepRecent] tool turns) keep their start and a note that the model can call the tool again (a table
+ * imported with dataset_import stays whole in the chat's database). Returns how many results were shortened.
+ */
+fun compactToolResults(messages: JSONArray, keepRecent: Int = 4, budgetChars: Int, keepChars: Int = 600): Int {
+    var total = messages.toString().length
+    if (total <= budgetChars) return 0
+    // Tool turns in order: OpenAI-style «tool» rows, or Anthropic user turns made of tool_result blocks.
+    val turns = (0 until messages.length()).filter { i ->
+        val m = messages.optJSONObject(i) ?: return@filter false
+        m.optString("role") == "tool" || (m.optString("role") == "user" && m.optJSONArray("content")?.let { c -> c.length() > 0 && (0 until c.length()).all { c.optJSONObject(it)?.optString("type") == "tool_result" } } == true)
+    }
+    var shortened = 0
+    fun shorten(text: String): String? {
+        if (text.length <= keepChars + 200 || text.contains(COMPACTED_MARK)) return null
+        return text.take(keepChars) + "\n…$COMPACTED_MARK (${text.length} characters) is left out to keep the run within the model's context; call the tool again if you need it]"
+    }
+    for (i in turns.dropLast(keepRecent)) {
+        if (total <= budgetChars) break
+        val m = messages.getJSONObject(i)
+        if (m.optString("role") == "tool") {
+            val before = m.optString("content")
+            shorten(before)?.let { m.put("content", it); total -= before.length - it.length; shortened++ }
+        } else {
+            val blocks = m.getJSONArray("content")
+            for (b in 0 until blocks.length()) {
+                val block = blocks.getJSONObject(b)
+                val before = block.opt("content") as? String ?: continue
+                shorten(before)?.let { block.put("content", it); total -= before.length - it.length; shortened++ }
+            }
+        }
+    }
+    return shortened
+}
+
 /** A document part as text: clearly delimited, never mixed into the user's own words. */
 fun documentText(name: String, text: String) = "[Файл: $name]\n$text\n[Кінець файлу: $name]"
 

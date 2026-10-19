@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object ToolRegistry {
     /** Tools without side effects or confirmation: several of them in one step run in parallel. */
-    val PARALLEL_SAFE = setOf("web_search", "url_reader", "calculator", "current_datetime", dev.flak.ai.domain.USAGE_TOOL, "project_search", "file_reader")
+    val PARALLEL_SAFE = setOf("web_search", "url_reader", "calculator", "current_datetime", dev.flak.ai.domain.USAGE_TOOL, "project_search", "file_reader", "dataset_query", "dataset_describe")
 
     data class Selection(val tools: List<ToolSpec>, val agentConfig: JSONObject)
 
