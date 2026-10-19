@@ -112,12 +112,21 @@ class SendScrollUiTest {
         val tops = mutableListOf<Float>()
         val bottoms = mutableListOf<Float>()
         val trace = StringBuilder()
-        repeat(60) { frame ->
+        // Frames are watched from the click until 60 frames after the message first shows. Under the full suite's load the send
+        // reached the list after the 60 frames had already run (the test's frames do not wait for the background threads): while
+        // the message is not there yet, the other threads get wall-clock time and those frames do not count.
+        val deadline = System.currentTimeMillis() + 15_000
+        var frame = -1
+        var shownAt = -1
+        while ((shownAt < 0 || frame - shownAt < 60) && System.currentTimeMillis() < deadline) {
+            frame++
+            if (!seen) Thread.sleep(10)
             compose.mainClock.advanceTimeByFrame()
             idle()
             val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().filter { n ->
                 n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { null } == null }
             nodes.lastOrNull()?.let { n ->
+                if (!seen) shownAt = frame
                 seen = true
                 val b = n.boundsInRoot
                 trace.append(" $frame:${b.top.toInt()}")

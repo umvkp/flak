@@ -1,5 +1,14 @@
 # FlaK development roadmap
 
+2026-10-19, **6.0.0-rc.9/191** (blocks 2, 4, 7, 9, 12; one branch `main`, worktree `.claude/worktrees/main`, nothing pushed past `origin/main` without the user's «так»): installed on Pixel 10 over rc.7 with data kept, launches without a FATAL. Full suite 1991 (one `SendScrollUiTest` load failure, passes alone), lint 0 errors. Photo fixes on rc.6–rc.9 are not checked on the device (paid photos).
+- **Main chat (rc.1–rc.2):** the reply fades in word by word on the Compose renderer; the model picked for a chat without a default model is the one sent with; «FlaK G» (Gemini-like Graphite) theme and `docs/THEME_GUIDE.md`; notifications collapsed and only for a real reply; a long reply with the keyboard open starts under the top bar.
+- **Character System (rc.2–rc.9, confirmed regressions only):** whose «моя/твоя» a line has (rc.2); a question about a taken photo starts no photo (ROUTE-08); her own photo call asks the turn decision (ROUTE-13); a bare «ще» after her words is more words (ROUTE-14).
+- **Photo pipeline (frozen, each change with the user's permission, `docs/PHOTO_FREEZE.md`):** the selfie by default (rc.3, IMG-43) was withdrawn in rc.6; one action per arm and a selfie's phone in one hand (IMG-44, IMG-46); a photo without a face is never her face reference, and a warning when none is enabled (IMG-45); nobody else in the frame unless the user asks, one `Anatomy:` line under every style (IMG-47); the reference gives only her face, her body is the profile's Appearance in English (IMG-48). Current fingerprint `de03a5e8…`, tag `photo-frozen-6.0.0-rc.8`.
+- **Agents (rc.4–rc.5, `docs/AGENT_AUDIT_2026-10-19.md`):** blocks A and C — chat datasets in on-device SQLite (`dataset_import`/`dataset_query`), long runs compact old tool results; block D — Google Docs create/append/replace and Drive files as datasets. Blocks B (investigation graph) and E (Linux server with the security model) are not started.
+- **Repository (`docs/GIT_AUDIT_2026-10-19.md`):** one active branch `main`; other branches archived, nothing deleted.
+
+2026-10-16…18, **5.0.0-rc.30…rc.58** (blocks 2, 4, 6, 7, 11): rc.30 fixed 19 regressions of rc.29; one «now» per chat (`CharacterWorld`, CTX-05) and character memory of lasting facts only (rc.31, rc.46); the chat list laid out top-down with ChatGPT's turn motion (rc.32–rc.39, UI-15, `ChatMotionAuditUiTest`); photo scene fixes after refusals and pauses (rc.40–rc.44, rc.49, rc.53); the user can set her state (rc.48); waiting/reasoning status (rc.47); smooth keyboard option (rc.50); «Нові повідомлення» button (rc.51); main, project and agent replies without a bubble (rc.52); no stream cursor (rc.54); memory of what the user told her (rc.55); compact menus (rc.56). Details: `CHANGELOG.md`, `AGENTS.md` changelog.
+
 2026-10-16, **5.0.0-rc.29/153** (blocks 4, 12): refactored context parts now carry source/subject/channel metadata to prompt serialization; character summaries retain speaker and referent, and memory records use `USER/OWNER/BOTH/OTHER/UNKNOWN` with v27→v28 migration. Release APK installed over rc.28 on Pixel 10 with app data retained; app starts without a FATAL in the sampled log. `assembleRelease`/`lintVitalRelease` passed. Full tests, real-data migration behavior and context behavior on device remain unverified. Photographer instructions and image compiler are unchanged. No block status changes.
 
 2026-10-16, **5.0.0-rc.25/149** (blocks 6/11, main chat): a reading position above the end stays while a long reply streams (UI-12: the list's lookahead pass saw a stale reply height under the app's `SharedTransitionLayout`); a drag on a reply's text scrolls the list (UI-11); FlaK Graphite theme; IMG-33 mirror selfie (frozen pipeline, user's permission). Full suite 1843/1844 (one load timeout, passes alone), lint 0. Pixel 10 pass pending. No block changes status.
@@ -30,13 +39,14 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
-## Open work (audit 2026-10-14, by the work order)
+## Open work (2026-10-19, by the work order)
 
-1. **Needs the user:** GitHub billing (Actions blocked since 2026-10-13); permission for paid live checks (cache on three models, `effort: "none"`, blind before/after on Yulia); a GitHub Release only with approval.
-2. **Main Chat (main priority; blocks 6, 8, 11, 1):** Pixel 10 audit with a real provider (long reply with a table and code, Stop mid-stream, reading while it grows, keyboard and composer, attachments and media, model picker, long chats); U11 (not reproduced in Robolectric, `ChatSwitchFramesUiTest.aLongReplyHasItsTextInTheFirstFrameItShows`; needs a screen recording).
-3. **Character System (closed; only the rest):** proactive looks without cache (COST); slow DeepSeek extraction; a new chat without an image model; the smooth character reply reveal only with a device frame count (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6).
-4. **Agent System (block 9):** the open list in block 9.
-5. **Release (blocks 12, 13):** CI evidence, full device audit, stable 4.2.0.
+1. **Needs the user:** GitHub Actions blocked by billing since 2026-10-13 (no CI evidence); a push of `main` to `origin` (28+ commits ahead) only on the user's «так»; paid live checks only with permission; a GitHub Release only with approval.
+2. **Main Chat (main priority; blocks 6, 8, 11, 1):** the Pixel 10 device audit with a real provider (long reply with a table and code, Stop mid-stream, reading while it grows, keyboard and composer, attachments and media, model picker, long chats); the rc.1 word fade and keyboard start on the device.
+3. **Character System (closed; confirmed regressions only):** the rc.6–rc.9 photo fixes on the device (paid: selfie and mirror hands, nobody else in the frame, body from the profile, «ще» after her words); her character profile hygiene is the user's (Yulia: real face photos off, a generated photo as the only reference, «груди 2 розміру» next to «великі груди»). Proposed: a warning when a reference is a FlaK-generated image; a Venice image transport for adult photos (researched in rc.21, not built).
+4. **Agent System (block 9):** blocks B (investigation graph) and E (Linux server with the security model) of `docs/AGENT_AUDIT_2026-10-19.md`; the open list in block 9.
+5. **Tests:** UI tests that fail only under the full suite's load (`SendScrollUiTest`, `ChatSwitchFramesUiTest`, `WhatsNewDialogTest`, `MainChatSmoothStreamingUiTest`).
+6. **Release (blocks 12, 13):** CI evidence, the full device audit, a stable 6.0.0.
 
 Previous: Current state (2026-10-13, 4.2.0-rc.16): two confirmed character regressions fixed (a question started a photo; replies grew by copying the history), `docs/CHARACTER_SYSTEM_REGRESSION_AUDIT.md` § 10; Main Chat stays the priority.
 

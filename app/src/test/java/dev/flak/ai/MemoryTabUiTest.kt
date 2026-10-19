@@ -88,7 +88,9 @@ class MemoryTabUiTest {
         val memoryList = hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) and
             hasAnyDescendant(hasText("Пошук у пам’яті"))
         waitFor { compose.onAllNodes(memoryList).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(memoryList).performScrollToNode(hasTestTag("memory-card-rec"))
+        // The records come from the database after the tab's header and search field: under the full suite's load the list had its
+        // four header rows only when the scroll looked for the card, and the scroll does not wait (2026-10-19 full run).
+        waitFor { runCatching { compose.onNode(memoryList).performScrollToNode(hasTestTag("memory-card-rec")) }.isSuccess }
         waitFor { compose.onAllNodesWithTag("memory-card-rec").fetchSemanticsNodes().isNotEmpty() }
     }
 
