@@ -1,3 +1,12 @@
+## 6.0.0-rc.3 (2026-10-19, VERSION_CODE 185): selfie by default, one action per arm, photo questions, «Створити»
+
+- **APK** `releases/FlaK-6.0.0-rc.3/` (GriM v2 `ca144524…f8a4`, SHA-256 `58fbbee44752f5c18080bea65fa34f1fbfb3a38ada940af6608575ad3d4a5774`), **installed** on Pixel 10 over rc.2 with data; launches, 0 crashes. Full suite 1954/1954, lintDebug 0 errors.
+- **Photo brief (frozen, with the user's permission «Дозволяю змінити заморожений бриф фото…»):** IMG-43 a photo she sends of herself with nobody there is a selfie at arm's length; IMG-44 one action per arm, «exactly two arms and two hands». New fingerprint `13329628…` (docs/PHOTO_FREEZE.md). Evidence: backup `backups/2026-10-19-rc2-memory-empty/photos.txt`. Not checked on the device (needs paid photos).
+- **ROUTE-08:** «Тебе хтось фоткав» and similar questions no longer start a photo.
+- **«Створити» (new character)** is always active; without a name it shows «Вкажіть ім’я персонажа» (`AppUiTest#createCharacterIsActiveAndWithoutANameAsksForOne`).
+- **Yulia's memory is empty:** backup 11:17 — same character `296e6d4d`, every old chat deleted between 07:31 and 10:41, memory 15→0. Memory is deleted only by deleting the character or by «Очистити пам'ять» (with confirmation). The «спільна мама» memory no longer exists. Not confirmed with the user.
+- **Next (user, 2026-10-19):** audit of the agent subsystem — OSINT and analysis of large data sets, Google Docs (read and write), a Linux server connection, server setup by the agent and its security.
+
 ## 6.0.0-rc.2 (2026-10-19, VERSION_CODE 184): model pick in a new chat, «моя/твоя», FlaK G
 
 - **Main chat (UI-13):** in a new chat with no default model, the model picked in the list was kept as pending for the chat that didn't exist yet, but `textModel()` looked only at the global default. Send reopened the picker every time (the user, 07:20; «ау» in a new chat). The pending pick now counts (`ChatViewModel.model`). `NewChatModelChoiceTest#aNewMainChatSendsWithTheModelPickedBeforeItsFirstMessage` fails on the old code.
