@@ -843,6 +843,10 @@ constructor(
             }
         // A scoped choice that is missing or unsupported must fail at the call site. Falling
         // through here sent a different global model while the UI still showed the scoped one.
+        // A chat not created yet: the model picked in it ([chooseModel] keeps it pending until the first message creates the chat).
+        // Read only the global default, Send reopened the picker after every pick when no default was set (Pixel 10 6.0.0-rc.1,
+        // 07:20: «вибираю модель і пишу текст але при відправці відкриває знову список моделей»).
+        if (c == null && slot == ModelSlot.TEXT) session.pending.value.model.takeIf { it.isNotBlank() }?.let { models.resolve(it) }?.let { return it }
         return resolved?.let { it.provider to it.model }
             ?: if (scope == null && slot !in setOf(ModelSlot.IMAGE, ModelSlot.VIDEO)) models.selected(slot) else null
     }

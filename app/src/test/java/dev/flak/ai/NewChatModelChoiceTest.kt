@@ -169,6 +169,31 @@ class NewChatModelChoiceTest {
         assertTrue(dao.history(id).any { it.role == "user" && it.text == "привіт" })
     }
 
+    /**
+     * Pixel 10, 6.0.0-rc.1, 07:20: a new main chat with no default model; the user picks a model, writes, taps Send — and the
+     * picker opened again, every time. The pick of a chat not created yet waited for the first message, but Send looked only at
+     * the global default before creating the chat. UI-13.
+     */
+    @Test fun aNewMainChatSendsWithTheModelPickedBeforeItsFirstMessage() = runBlocking {
+        seed()
+        prefs.set(ModelSlot.TEXT.key, "")
+        session.open(null)
+        val vm = chatViewModel()
+        val effects = java.util.concurrent.CopyOnWriteArrayList<ChatEffect>()
+        val listening = launch(Dispatchers.Unconfined) { vm.effects.collect { effects += it } }
+        vm.chooseModel(entry("deepseek/deepseek-v4.1-flash")).join()
+        withTimeout(5_000) { while (vm.state.value.model?.entity?.id != "deepseek/deepseek-v4.1-flash") delay(20) }
+        vm.updateDraft("привіт")
+        withTimeout(5_000) { vm.send().join() }
+        withTimeout(10_000) { while (session.current.value == null) delay(20) }
+        val id = session.current.value!!
+        withTimeout(10_000) { while (dao.history(id).none { it.role == "assistant" && it.status == "Completed" }) delay(20) }
+        listening.cancel()
+        assertTrue("the picker does not open again", effects.none { it == ChatEffect.PickModel })
+        assertTrue("the reply used the picked model", chatRequests().any { org.json.JSONObject(it).optString("model") == "deepseek/deepseek-v4.1-flash" })
+        assertEquals("the chat keeps the pick as its own", true, dao.conversation(id)!!.modelOverride.contains("deepseek/deepseek-v4.1-flash"))
+    }
+
     @Test fun aTemporaryCharacterChatAlsoOpensWithoutAModel() = runBlocking {
         seed()
         chatViewModel()
