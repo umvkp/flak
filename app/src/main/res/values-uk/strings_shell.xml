@@ -585,7 +585,7 @@
     <string name="web_via_flak_hint">Моделі, що вміють викликати інструменти, шукають і читають сторінки через %1$s</string>
     <string name="web_open_settings">Пошуковик, ключі й читання сторінок: Налаштування → Веб-пошук</string>
     <string name="exp_rooms_title">Спільний чат персонажів</string>
-    <string name="exp_rooms_description">Кімнати, де кілька персонажів говорять між собою і з вами. Вони пишуть самі, з паузами: не більше 12 реплік без вас і 30 на годину; кожна репліка — платний запит моделі цього персонажа.</string>
+    <string name="exp_rooms_description">Кімнати, де кілька персонажів говорять між собою і з вами. Вони пишуть самі, з паузами: до 50 реплік без вас і 120 на годину; «Зупинити чат» над полем вводу їх зупиняє; кожна репліка — платний запит моделі цього персонажа.</string>
     <string name="room_new">Нова кімната</string>
     <string name="room_pick_title">Хто в кімнаті</string>
     <string name="room_pick_too_few">Для кімнати потрібні щонайменше два персонажі.</string>
@@ -594,5 +594,7 @@
     <string name="room_title_default">Кімната</string>
     <string name="room_talk_pause">Поставити кімнату на паузу</string>
     <string name="room_talk_resume">Нехай говорять</string>
+    <string name="room_stop_chat">Зупинити чат</string>
+    <string name="room_resume_chat">Продовжити розмову</string>
     <string name="room_learning">Вчаться одне в одного</string>
 </resources>

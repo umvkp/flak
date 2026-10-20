@@ -57,6 +57,59 @@ class RoomTurnsTest {
         assertTrue("never the same twice", lively.distinct().size > 40)
     }
 
+    private val never = object : Random() { override fun nextBits(bitCount: Int) = if (bitCount >= 32) -1 else (1 shl bitCount) - 1 }
+    private val always = object : Random() { override fun nextBits(bitCount: Int) = 0 }
+
+    /** ROOM-09: who answers the user's line. */
+    @Test fun theUsersLineIsAnsweredAsInAGroupChat() {
+        // Whom it names, in order.
+        val named = user("Юль, Лєро, ви де?")
+        assertEquals(listOf("y", "l"), RoomTurns.answerUser(named, listOf(named), members, never))
+        // To everyone: up to three, the longest silent first, each once.
+        val start = listOf(user("Привіт"), said(ksyusha, "Привіт!"))
+        val all = user("Привіт дівчата")
+        assertEquals(listOf("y", "l", "k"), RoomTurns.answerUser(all, start + all, members, never))
+        // The room's first line is to everyone.
+        val first = user("Хто тут?")
+        assertEquals(3, RoomTurns.answerUser(first, listOf(first), members, never).size)
+        // A plain line answers the one who spoke last; another joins in only now and then.
+        val reply = user("Та нормально, на роботі")
+        val rows = listOf(user("Привіт"), said(ksyusha, "Привіт!"), said(yulia, "Як ти?"), reply)
+        assertEquals(listOf("y"), RoomTurns.answerUser(reply, rows, members, never))
+        assertEquals(listOf("y", "l"), RoomTurns.answerUser(reply, rows, members, always))
+    }
+
+    @Test fun toEveryoneIsAnAddressNotAWord() {
+        listOf("Привіт дівчата", "ви як?", "Всім привіт", "Девочки, вы где?", "hi guys", "обидві сюди").forEach { assertTrue(it, RoomTurns.toEveryone(it)) }
+        listOf("все добре", "Ксюш, привіт", "вибач", "давай", "Вирішив прийти").forEach { assertFalse(it, RoomTurns.toEveryone(it)) }
+    }
+
+    /** ROOM-09: a member's line gives the word only when it asks someone by name. */
+    @Test fun aMemberAnswersAnotherOnlyWhenAsked() {
+        assertEquals("y", RoomTurns.asked(said(ksyusha, "Привіт! Юль, ти теж тут?"), members))
+        assertNull("named, not asked", RoomTurns.asked(said(ksyusha, "Так, Юля права"), members))
+        assertNull("asked, nobody named: the user's to answer", RoomTurns.asked(said(ksyusha, "А ти де зараз?"), members))
+        assertNull("never herself", RoomTurns.asked(said(ksyusha, "Ксюша, ну ти даєш?"), members))
+    }
+
+    /** ROOM-12: on its own the room goes on (the user reads); a question to the user gives them time first. */
+    @Test fun aQuestionToTheUserGivesThemTimeFirst() {
+        assertEquals(3, RoomTurns.patience(said(yulia, "А ти що робиш?"), members))
+        assertEquals("asked another member: no waiting for the user", 1, RoomTurns.patience(said(yulia, "Ксюш, а ти?"), members))
+        assertEquals(1, RoomTurns.patience(said(yulia, "ну ок"), members))
+        assertEquals(50, RoomTurns.MAX_AUTONOMOUS)
+        assertTrue("the hour never cuts the fifty", RoomTurns.MAX_PER_HOUR > RoomTurns.MAX_AUTONOMOUS)
+    }
+
+    /** ROOM-11: her own message only. */
+    @Test fun aMembersReplyIsHerOwnMessageOnly() {
+        assertEquals("Я тут", RoomTurns.ownLine("Ксюша: Я тут", ksyusha, members))
+        assertEquals("Я тут", RoomTurns.ownLine("[Ксюша]: Я тут", ksyusha, members))
+        assertEquals("Я тут\nі кава холодна", RoomTurns.ownLine("Я тут\nі кава холодна\nЮля: а я ні\n[Лєра]: і я", ksyusha, members))
+        assertEquals("a line about Yulia is hers", "Юля сьогодні мовчазна", RoomTurns.ownLine("Юля сьогодні мовчазна", ksyusha, members))
+        assertEquals("only another's line: nothing of hers", "", RoomTurns.ownLine("Юля: привіт", ksyusha, members))
+    }
+
     @Test fun skipIsNoLine() {
         assertTrue(RoomTurns.skipped("[SKIP]"))
         assertTrue(RoomTurns.skipped("  [skip]. "))

@@ -813,6 +813,18 @@ constructor(
         if (on) rooms?.resume(c.id, chatSettings()) else rooms?.stop(c.id)
     }
 
+    /** «Зупинити чат»: the members stop now, the line being written too; the room's setting stays (ROOM-12). */
+    fun stopRoom() = launch {
+        val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
+        rooms?.stop(c.id)
+    }
+
+    /** «Продовжити розмову»: the members go on from the last line, as the room talks on its own (ROOM-12). */
+    fun resumeRoom() = launch {
+        val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
+        rooms?.resume(c.id, chatSettings())
+    }
+
     /** Whether the members of a shared chat learn from each other (ROOM-05): read by the room on its next line. */
     fun setRoomLearning(on: Boolean) = launch {
         val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
@@ -1426,7 +1438,8 @@ constructor(
         val c = ensureConversation()
         // The shown message belongs to this chat from now on (it was shown before the chat existed).
         if (sent != null) echo.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { echo.compareAndSet(it, it.copy(chat = c.id)) }
-        if (c.id in engine.active.value) {
+        // In a shared chat the member typing finishes her line and the room answers the user after it (RoomEngine, ROOM-10).
+        if (c.id in engine.active.value && !(roomChat && agentTarget == null)) {
             engine.cancelAndJoin(c.id)
             notices.post(str(R.string.chat_vm_previous_stopped))
         }
@@ -1654,6 +1667,8 @@ constructor(
     }
 
     fun continueAnswer() = launch { sendMutex.withLock {
+        // A shared chat has no one reply to go on with: the user writes, and the room answers (ROOM-10).
+        if (session.current.value?.let { dao.conversation(it) }?.kind == ConversationType.ROOM) return@withLock
         val (provider, model) = textModel()
         val c = ensureConversation()
         // The reply being continued: a stopped or broken one stays out of later requests (ContextAssembler) unless this
@@ -1667,8 +1682,11 @@ constructor(
 
     /** Edits a user message in place and regenerates from there. */
     fun edit(message: Message, text: String) = launch {
-        val (provider, model) = textModel()
         val c = dao.conversation(message.conversationId) ?: return@launch
+        // A shared chat has no model of its own: the edited line is answered by its members (ROOM-10).
+        val room = c.kind == ConversationType.ROOM && dev.flak.ai.domain.Mention.of(message.meta)?.type != dev.flak.ai.domain.Mention.AGENT
+        val target = if (room) null else textModel()
+        if (room) rooms?.stop(c.id)
         engine.cancelAndJoin(c.id)
         // What the edit removes is forgotten as a deleted message is: the replies take back their
         // state, positions and topics, and an active image or proposal they owned is cleared.
@@ -1680,7 +1698,8 @@ constructor(
             visual.forgetDeletedMessage(c.id, m.id, runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
         }
         dao.save(message.copy(id = uid(), text = text, created = System.currentTimeMillis()))
-        engine.generate(c, provider, model, chatSettings())
+        if (target == null) rooms?.userSpoke(c.id, chatSettings())
+        else engine.generate(c, target.first, target.second, chatSettings())
     }
 
     fun branch(message: Message) = launch {

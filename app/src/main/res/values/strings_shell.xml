@@ -573,7 +573,7 @@
     <string name="web_via_flak_hint">Models that can call tools search and read pages through %1$s</string>
     <string name="web_open_settings">Engine, keys and page reading: Settings → Web search</string>
     <string name="exp_rooms_title">Shared character chat</string>
-    <string name="exp_rooms_description">Rooms where several characters talk to each other and to you. They speak on their own with pauses: at most 12 lines without you and 30 an hour; every line is a paid request of that character\'s model.</string>
+    <string name="exp_rooms_description">Rooms where several characters talk with each other and with you. They write on their own, with pauses: up to 50 lines without you and 120 an hour; «Stop the chat» above the input stops them; every line is a paid request to that character\'s model.</string>
     <string name="room_new">New room</string>
     <string name="room_pick_title">Who is in the room</string>
     <string name="room_pick_too_few">A room needs at least two characters.</string>
@@ -582,5 +582,7 @@
     <string name="room_title_default">Room</string>
     <string name="room_talk_pause">Pause the room</string>
     <string name="room_talk_resume">Let them talk</string>
+    <string name="room_stop_chat">Stop the chat</string>
+    <string name="room_resume_chat">Let them go on</string>
     <string name="room_learning">Learn from each other</string>
 </resources>

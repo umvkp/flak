@@ -568,6 +568,10 @@ interface LumaDao {
     @Query("SELECT * FROM Conversation WHERE type=:type AND ownerId=:owner")
     suspend fun ownerConversations(type: String, owner: String): List<Conversation>
 
+    /** Every shared chat (ROOM-07): a member's other chats include the rooms she is in. */
+    @Query("SELECT * FROM Conversation WHERE type='ROOM' AND incognito = 0")
+    suspend fun rooms(): List<Conversation>
+
     /** Newest [limit] messages in chronological order: bounded work for very long chats. */
     @Query("SELECT * FROM (SELECT *, rowid AS seq FROM Message WHERE conversationId=:id ORDER BY created DESC, rowid DESC LIMIT :limit) ORDER BY created, seq")
     fun recentMessages(id: String, limit: Int): Flow<List<Message>>

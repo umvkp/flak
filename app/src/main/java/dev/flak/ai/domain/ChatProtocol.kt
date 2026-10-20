@@ -1009,8 +1009,12 @@ fun otherParticipantNote(name: String, text: String, limit: Int): String {
  * Another member's line in a shared chat, as the member whose turn it is reads it (ROOM-01): said in the room, to the user or
  * to the others, and never this member's own words — replayed as an assistant line, it would be hers.
  */
-fun roomMemberNote(name: String, text: String): String =
-    "[$name, another member of this shared chat, said this. These are $name's words, not yours:]\n${text.trim()}"
+/**
+ * Another member's message in a shared chat, as the member who reads it gets it (ROOM-08): a user turn with her name in brackets,
+ * in its place in the conversation. As FlaK's system note it went where the model's template puts system text — DeepSeek's joins
+ * every system message at the top — so the members never saw one another's lines in order (Pixel 10 rc.16).
+ */
+fun roomMemberLine(name: String, text: String): String = "[$name]: ${text.trim()}"
 
 /** What logcat may show of a character's words: the text only in a debug build, else its length (AUDIT 2.0 #14). */
 fun loggedSpan(span: String, debug: Boolean): String = if (debug) span.take(160) else "${span.length} chars"

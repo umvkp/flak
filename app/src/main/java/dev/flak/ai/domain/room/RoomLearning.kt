@@ -67,7 +67,8 @@ constructor(
         dao.save(fresh.copy(memoryConfig = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             .put(CURSOR, lines.maxOf { it.created }).toString()))
         val source = lines.last { it.role == "assistant" }.id
-        for (m in moments) {
+        // What she already knows is not learned again: fifty lines are read six times (ROOM-05).
+        for (m in moments.filter { m -> characters.knowledge(m.learnerId).none { k -> k.topic.equals(m.topic, ignoreCase = true) || k.content == m.content } }) {
             characters.save(CharacterKnowledge(
                 characterId = m.learnerId, topic = m.topic, content = m.content, sourceUrl = "room:${c.id}#$source",
                 sourceTitle = "${c.title} · ${m.teacherName}", confidence = 0.7, retrievedAt = now, conversationId = c.id,

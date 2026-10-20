@@ -775,7 +775,8 @@ fun AssistantMessage(
                 onAlternative = if (!running && alternativeOffered(view, meta.imageFailure != null)) actions?.let { a -> { a.alternative(message) } } else null,
                 // The stream broke after part of the reply came (a network cut, a provider error mid-answer): the model goes on
                 // from what the user sees, as after Stop. The provider cannot resume its own stream (ChatGPT's StreamHandoff is theirs).
-                onContinue = if (!running && item.last && !imageOnly && meta.mode.isBlank() && shown.isNotBlank()) onContinue else null,
+                // A shared chat's line is not gone on with (ROOM-10): the user writes and the room answers.
+                onContinue = if (!running && item.last && !imageOnly && meta.mode.isBlank() && shown.isNotBlank() && meta.roomSpeaker.isBlank()) onContinue else null,
             )
         }
         if (meta.mode == "video" && item.last && !running && video.isBlank() &&
@@ -797,7 +798,7 @@ fun AssistantMessage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onContinue) { Text(stringResource(R.string.chat_continue)) }
+                if (meta.roomSpeaker.isBlank()) TextButton(onContinue) { Text(stringResource(R.string.chat_continue)) }
             }
         }
         // Actions belong to this message; the only model name is above the response.

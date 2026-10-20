@@ -1,3 +1,10 @@
+## 6.0.0-rc.17 (2026-10-20, VERSION_CODE 199): what members read — the room's context audit
+
+- The user: «перевірь дуже детально в персонажах як вони працюють з контекстом і в румі і в чатах зі мною». Read from the serialized requests (a scratch probe, not kept): the room's summary named every line as the speaking member's (`summarize` used `character.name` for all assistant rows), REP-01 counted the other members' and agents' words, another member's refusal came to the others, the private chat came into the room unmarked, and the private chat knew nothing of the room. ROOM-07, `RoomContextTest` (4, three fail and the fourth after narrowing on the old code).
+- Then on the device (rc.16, 16:19–16:21, the user: «глюків піздєц скільки»; the room's text read with `app/build/readchat.sh`): both members greeted the user's «Ау» by turns, blind to each other, both on DeepSeek (ROOM_NO_MODEL first). Rebuilt as a group chat: ROOM-08…12 (`docs/CHARACTER_ROOM_DESIGN.md` § 3.1). The first rc.17 build was stopped (it predated these changes; a stale Gradle test worker had to be killed).
+- Not changed (by design, noted): in a room a member carries her mood, relationship and character-wide positions with the user and her memories of him; the user is in the room. Nothing is written from the room.
+- rc.16 (`4bd8ff2`, APK `bb1829b5…ceef`): ROOM-06, the empty room; installed on Pixel 10, checked by hand (pill, greeting, placeholder, no model choice).
+
 ## 6.0.0-rc.15 (2026-10-20, VERSION_CODE 197): rooms — who is writing, learning under the user's control
 
 - ROOM-04: a room's reply row carries its speaker before the provider is asked, the writing row says «Юля пише…» (`RoomEngineTest#theWritingRowNamesItsSpeakerBeforeAWordArrives`, fails without the fix). ROOM-05: the chat menu «Вчаться одне в одного» (`RoomSetup.learning`, read on every line), off → no learning call; room knowledge in the profile is labelled «Спільний чат <room> · <teacher>».

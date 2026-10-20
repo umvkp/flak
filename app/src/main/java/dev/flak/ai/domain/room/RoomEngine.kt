@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.room
 
+import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.config
 import dev.flak.ai.domain.ChatEngine
@@ -22,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -78,43 +80,88 @@ constructor(
         loops[roomId] = job
     }
 
+    /** Chance in who joins in and whether the room goes on ([RoomTurns]); tests fix it. */
+    internal var random: kotlin.random.Random = kotlin.random.Random.Default
+
+    /** How many lines the room says on its own without the user ([RoomTurns.MAX_AUTONOMOUS]); tests make it short. */
+    internal var maxAutonomous: Int = RoomTurns.MAX_AUTONOMOUS
+
     private suspend fun run(roomId: String, settings: ChatSettings, fromUser: Boolean) {
-        val firstRoom = resolver.resolve(roomId) as? ConversationScope.Room ?: return
+        // A line being written when the user spoke is finished first: she was typing before them. It is never cut (the user's
+        // Send stopped it — «Генерацію зупинено») and never left alone (a second turn could not start, and the user's line went
+        // unanswered: Pixel 10 rc.16, ROOM-10).
+        engine.active.first { roomId !in it }
         val queue = ArrayDeque<String>()
-        if (fromUser) dao.recentHistory(roomId, 4).lastOrNull { it.role == "user" }?.let { queue += RoomTurns.tagged(it.text, firstRoom.members) }
-        var answered = !fromUser
+        // The user's line whose answers are planned; members who said [SKIP] (or have no model) since the last line.
+        var plannedFor = ""
         var since = 0
-        // Who said «[SKIP]» since the last line: she does not get the word again until someone else speaks; all silent — the room waits.
         val silent = mutableSetOf<String>()
         while (kotlin.coroutines.coroutineContext.isActive) {
             val room = resolver.resolve(roomId) as? ConversationScope.Room ?: return
             val setup = room.conversation.config.room ?: return
-            val rows = dao.recentHistory(roomId, 40)
-            // On its own: only when the room talks by itself, within its limits, after a pause.
-            if (answered && queue.isEmpty()) {
-                if (!setup.autonomous) return
-                val sinceUser = rows.takeLastWhile { it.role != "user" }.count { roomSpeaker(it) != null }
-                val lastHour = rows.count { roomSpeaker(it) != null && it.created > System.currentTimeMillis() - 3_600_000 }
-                if (sinceUser >= RoomTurns.MAX_AUTONOMOUS || lastHour >= RoomTurns.MAX_PER_HOUR || since >= RoomTurns.MAX_AUTONOMOUS) return
-                delay(pause(setup.pace, rows.lastOrNull()?.text?.length ?: 0))
+            val rows = RoomTurns.lines(dao.recentHistory(roomId, 40))
+            val last = rows.lastOrNull() ?: return
+            val lastHour = rows.count { roomSpeaker(it) != null && it.created > System.currentTimeMillis() - 3_600_000 }
+            if (lastHour >= RoomTurns.MAX_PER_HOUR) return
+            var waited = false
+            if (queue.isEmpty()) {
+                val speaking = room.members.filter { it.id !in silent }
+                when {
+                    // The user's line: whom it names, everyone it speaks to, or the one it answers (ROOM-09).
+                    last.role == "user" && last.id != plannedFor -> { plannedFor = last.id; queue += RoomTurns.answerUser(last, rows, room.members, random) }
+                    // All its answers said [SKIP]: someone else still answers the user; nobody left — the room waits.
+                    last.role == "user" -> queue += RoomTurns.next(speaking, rows, random) ?: return
+                    else -> {
+                        val streak = rows.takeLastWhile { it.role != "user" }.count { roomSpeaker(it) != null }
+                        if (streak >= (if (setup.autonomous) maxAutonomous else RoomTurns.MAX_ANSWERS)) return
+                        val asked = RoomTurns.asked(last, room.members)?.takeIf { it !in silent }
+                        when {
+                            // Asked by name, she answers, as anyone in a group chat would.
+                            asked != null -> queue += asked
+                            // On its own they go on, after a pause (longer after a question to the user); else the room waits.
+                            setup.autonomous -> {
+                                delay(pause(setup.pace, last.text.length) * RoomTurns.patience(last, room.members)); waited = true
+                                queue += RoomTurns.next(speaking, rows, random) ?: return
+                            }
+                            else -> return
+                        }
+                    }
+                }
             }
-            val speaking = room.members.filter { it.id !in silent }
-            if (speaking.isEmpty()) return
-            val speaker = queue.removeFirstOrNull() ?: RoomTurns.next(speaking, dao.recentHistory(roomId, 40)) ?: return
-            val member = resolver.member(room, speaker) ?: continue
-            val target = models.text(member) ?: run { JobLog.event("ROOM_NO_MODEL", detail = "member=$speaker"); null }
+            val speaker = queue.removeFirstOrNull() ?: return
+            // Never twice in a row, never one who has nothing to add: she is left out until someone speaks, so no pick repeats.
+            if (speaker in silent || roomSpeaker(last)?.first == speaker) { silent += speaker; continue }
+            // A second answer to the same line comes after a moment, as people type.
+            if (!waited && last.role != "user") delay(pause(setup.pace, 0) / 3)
+            val member = resolver.member(room, speaker)
+            if (member == null) { silent += speaker; continue }
+            // She speaks with the model she talks to the user with: a character chat holds its own model (chooseModel), and her
+            // profile's is often blank — the room fell to the app's default, so nobody answered or every member spoke one model
+            // (Pixel 10 rc.16: both DeepSeek, Yulia's chat is another model; ROOM-08).
+            val ownChat = dao.ownerConversations(ConversationType.CHARACTER.name, speaker).filter { !it.incognito }.maxByOrNull { it.updated }
+            val target = ownChat?.let { models.text(resolver.resolve(it)) } ?: models.text(member)
+                ?: run { JobLog.event("ROOM_NO_MODEL", detail = "member=$speaker"); null }
             // A member with no model says nothing; the next one gets the word.
             if (target == null) { silent += speaker; continue }
-            val job = engine.generate(room.conversation, target.provider, target.model, settings.copy(roomSpeaker = speaker)) ?: return
+            // The tap starts only the first answer to the user; every later line starts now (its time to the first word).
+            val turnSettings = settings.copy(roomSpeaker = speaker, requestedAt = if (fromUser && since == 0) settings.requestedAt else System.currentTimeMillis())
+            val job = engine.generate(room.conversation, target.provider, target.model, turnSettings) ?: return
             job.join()
             since++
-            val reply = dao.recentHistory(roomId, 4).lastOrNull { it.role == "assistant" && roomSpeaker(it)?.first == speaker } ?: return
+            val written = dao.recentHistory(roomId, 4).lastOrNull { it.role == "assistant" && roomSpeaker(it)?.first == speaker } ?: return
+            // Her own message only: her name before it, or a line she wrote for another member, is not hers (ROOM-11).
+            val reply = RoomTurns.ownLine(written.text, member.character, room.members).let { own ->
+                if (own == written.text || written.status != GenerationState.Completed.name) written
+                else written.copy(text = own).also { dao.save(it) }
+            }
             when {
-                reply.status == GenerationState.Cancelled.name || reply.status == GenerationState.Failed.name -> return
+                // The user stopped the room.
+                reply.status == GenerationState.Cancelled.name -> return
+                // Her provider failed: the failed line stays with its retry, the others still answer.
+                reply.status == GenerationState.Failed.name -> silent += speaker
                 // Nothing to add: no line is left, and the user's line still gets an answer from someone else.
                 RoomTurns.skipped(HiddenBlocks.visible(reply.text)) && reply.images == "[]" -> { dao.delete(reply); silent += speaker }
                 else -> {
-                    answered = true
                     silent.clear()
                     if (setup.learning) learning.afterLine(room, target.provider, target.model)
                 }

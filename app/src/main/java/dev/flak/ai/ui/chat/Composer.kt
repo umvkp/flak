@@ -151,7 +151,9 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         if (mainChat) { focusManager.clearFocus(); keyboard?.hide() }
     }
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
-    val canSend = (!state.running || sendsCancellation) && (draft.isNotBlank() || state.attachments.isNotEmpty())
+    // A shared chat is a group chat: the user writes while a member types, as in any messenger; Stop is there with an empty field (ROOM-10).
+    val writesInRoom = state.running && state.ownerType == dev.flak.ai.data.ConversationType.ROOM && (draft.isNotBlank() || state.attachments.isNotEmpty())
+    val canSend = (!state.running || sendsCancellation || writesInRoom) && (draft.isNotBlank() || state.attachments.isNotEmpty())
     Surface(
         modifier.fillMaxWidth().animateContentSize(motion.spring()),
         shape = RoundedCornerShape(if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) dev.flak.ai.ui.theme.LocalThemeShapes.current.input else ChatSurfaceTokens.composerRadius),
@@ -282,9 +284,9 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }
             }
             val sendButton: @Composable () -> Unit = {
-                SendButton(state.running && !sendsCancellation, canSend, state.mode) {
+                SendButton(state.running && !sendsCancellation && !writesInRoom, canSend, state.mode) {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (state.running && !sendsCancellation) actions.onStop() else sendKeepingFocus()
+                    if (state.running && !sendsCancellation && !writesInRoom) actions.onStop() else sendKeepingFocus()
                 }
             }
             // FlaK Graphite (after the Kimi composer the user gave): one capsule row — attach, the field, tools, voice, send — not

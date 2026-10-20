@@ -110,6 +110,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         }
     }
     val focus by vm.focus.collectAsStateWithLifecycle()
+    val roomsTalking by vm.roomsTalking.collectAsStateWithLifecycle()
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> uris.forEach(vm::attach) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatViewModel.MAX_IMAGES)) { uris -> uris.forEach(vm::attach) }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
@@ -189,6 +190,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalVoiceJobs provides voiceJobs,
         LocalRoomTalk provides vm::setRoomTalking,
         LocalRoomLearning provides vm::setRoomLearning,
+        LocalRoomFlow provides RoomFlow(state.conversation?.id in roomsTalking, vm::stopRoom, vm::resumeRoom),
     ) {
         ChatScreen(
             state,
@@ -378,8 +380,13 @@ fun ChatScreen(
                 // The list's end clearance: the composer and the fade above it.
                 val fadePx = with(density) { ChatSurfaceTokens.composerFade.roundToPx() }
                 Box(Modifier.fillMaxWidth().onSizeChanged { if (composerHeight != it.height + fadePx) composerHeight = it.height + fadePx }) {
+                  // In the measured box: the list's end clearance counts the room's button too, so it never covers the last line.
+                  Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Only whether the last line is a member's reaches it, not the messages (the composer is not recomposed per token).
+                    if (chrome.ownerType == ConversationType.ROOM) RoomFlowButton(chrome, lastIsMember = state.messages.lastOrNull()?.let { dev.flak.ai.domain.roomSpeaker(it) } != null)
                     // Composer aligns with the readable chat column on wide windows.
-                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp), stateField = smoothKeyboard)
+                    Composer(chrome, draft, draftGeneration, actions, Modifier.testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp), stateField = smoothKeyboard)
+                  }
                 }
               }
             }
@@ -747,6 +754,35 @@ internal fun rememberSmoothKeyboard(): SmoothKeyboard {
 
 /** Pause or let a shared chat's members talk on their own ([ChatViewModel.setRoomTalking]); null outside the chat screen. */
 val LocalRoomTalk = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }
+
+/** A shared chat's flow: whether its members are talking now, and the actions to stop them or let them go on (ROOM-12). */
+data class RoomFlow(val talking: Boolean, val stop: () -> Unit, val resume: () -> Unit)
+
+val LocalRoomFlow = androidx.compose.runtime.compositionLocalOf<RoomFlow?> { null }
+
+/**
+ * «Зупинити чат» while the members talk; «Продовжити розмову» when they stopped on their own line and the room talks on its own.
+ * Always in sight above the composer (the user: «зроби кнопку типу зупини чат»), never only in a menu.
+ */
+@Composable
+private fun RoomFlowButton(state: ChatUiState, lastIsMember: Boolean) {
+    val flow = LocalRoomFlow.current ?: return
+    val autonomous = state.conversation?.let { dev.flak.ai.data.ChatConfig.of(it).room?.autonomous } == true
+    val label = when {
+        flow.talking -> R.string.room_stop_chat
+        autonomous && lastIsMember -> R.string.room_resume_chat
+        else -> return
+    }
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { if (flow.talking) flow.stop() else flow.resume() },
+        modifier = Modifier.padding(bottom = 2.dp).heightIn(min = 40.dp).testTag(if (flow.talking) "room-stop" else "room-resume"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Icon(if (flow.talking) Icons.Outlined.StopCircle else Icons.Outlined.PlayCircle, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+    }
+}
 
 /** Turn learning between a shared chat's members on or off ([ChatViewModel.setRoomLearning]); null outside the chat screen. */
 val LocalRoomLearning = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }

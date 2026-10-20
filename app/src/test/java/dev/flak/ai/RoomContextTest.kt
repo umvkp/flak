@@ -1,0 +1,165 @@
+package dev.flak.ai
+
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.testing.BindValue
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import dev.flak.ai.data.*
+import dev.flak.ai.domain.ChatEngine
+import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.ROOM_SPEAKER_META
+import dev.flak.ai.domain.room.RoomEngine
+import dev.flak.ai.testing.FakeCredentials
+import dev.flak.ai.testing.Fixtures
+import dev.flak.ai.testing.TestServer
+import java.util.concurrent.CopyOnWriteArrayList
+import javax.inject.Inject
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * ROOM-07: what a member reads of the room and of her other chats, from the serialized requests. Found reading the real
+ * requests (2026-10-20): the room's summary named every member's line as the speaking member's, her repeated words counted
+ * the other members' words, her private chat came into the room unmarked, and her private chat knew nothing of the room.
+ */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [36])
+class RoomContextTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @Inject lateinit var dao: LumaDao
+    @Inject lateinit var characters: CharacterDao
+    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var rooms: RoomEngine
+    private val bodies = CopyOnWriteArrayList<String>()
+    private val ksyusha = Character(id = "ksy", name = "Ксюша", memoryMode = "AUTOMATIC")
+    private val yulia = Character(id = "yul", name = "Юля", memoryMode = "AUTOMATIC")
+    private var yuliaSays = "Я тут, привіт усім"
+
+    @Before fun setUp() {
+        hilt.inject(); TestServer.reset(); TestServer.semanticFixture = true
+        rooms.pause = { _, _ -> 0L }
+        // Whoever may join in does, and the room goes on whenever it may: the limits are what is checked.
+        rooms.random = object : kotlin.random.Random() { override fun nextBits(bitCount: Int) = 0 }
+        // The limit is what is checked, not fifty paid-looking lines a test (RoomTurnsTest checks the fifty).
+        rooms.maxAutonomous = 10
+        runBlocking { Fixtures.seedProvider(dao, prefs); characters.save(ksyusha); characters.save(yulia) }
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8(); bodies += body
+            when {
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                body.contains("Update the summary of a shared chat") || body.contains("Update the earlier-conversation summary") ->
+                    TestServer.sse(Fixtures.chunk("Юля привіталась, Ксюша відповіла."), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Юля") -> TestServer.sse(Fixtures.chunk(yuliaSays), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Ксюша") -> TestServer.sse(Fixtures.chunk("Ой, привіт"), Fixtures.finish(), "[DONE]")
+                else -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", "{}")))).toString())
+            }
+        }
+    }
+
+    private fun room(): Conversation = Conversation.room("Ксюша, Юля", listOf(ksyusha.id, yulia.id))
+        .let { c -> c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = false)).toJson()) }
+        .also { runBlocking { dao.save(it) } }
+
+    private fun say(c: Conversation, text: String, settings: ChatSettings = ChatSettings()) = runBlocking {
+        dao.save(Message(conversationId = c.id, role = "user", text = text)); delay(5)
+        rooms.userSpoke(c.id, settings)
+        withTimeout(30_000) { while (c.id in rooms.talking.value || c.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
+    }
+
+    private fun member(c: Conversation, who: Character, text: String, at: Long) = Message(conversationId = c.id, role = "assistant", text = text, created = at,
+        status = "Completed", meta = JSONObject().put(ROOM_SPEAKER_META, JSONObject().put("id", who.id).put("name", who.name)).toString())
+
+    private fun last(name: String) = bodies.last { it.contains("answer the next message as $name") }
+
+    @Test fun herPrivateChatIsSaidAsPrivateInTheRoomAndTheRoomIsKnownInHerPrivateChat() = runBlocking {
+        val own = Conversation.character(ksyusha).also { dao.save(it) }
+        dao.save(Message(conversationId = own.id, role = "user", text = "Ти зараз у ліжку?", created = System.currentTimeMillis() - 60_000))
+        dao.save(Message(conversationId = own.id, role = "assistant", text = "Так, під ковдрою, чекаю тебе", created = System.currentTimeMillis() - 50_000))
+        val room = room()
+        say(room, "@Юля привіт")
+        say(room, "@Ксюша а ти?")
+        assertTrue("in the room her private chat is hers and the user's alone",
+            last("Ксюша").contains("(only you and the user; the other members of this shared chat did not see it)"))
+        bodies.clear()
+        dao.save(Message(conversationId = own.id, role = "user", text = "Про що ви з Юлею говорили?"))
+        engine.generate(own, dao.providers().first().first(), dao.models().first().first(), ChatSettings())
+        withTimeout(30_000) { while (own.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
+        val private = last("Ксюша")
+        assertTrue("her private chat knows the room", private.contains("Shared chat «Ксюша, Юля»"))
+        assertTrue("each line under its speaker", private.contains("Юля: Я тут, привіт усім") && private.contains("Ксюша: Ой, привіт"))
+        assertFalse("the private chat is not called private in itself", private.contains("did not see it"))
+    }
+
+    @Test fun herRepeatedWordsAreHersNotTheOtherMembers() = runBlocking {
+        val room = room()
+        val t = System.currentTimeMillis() - 100_000
+        dao.save(Message(conversationId = room.id, role = "user", text = "Привіт", created = t))
+        repeat(5) { i ->
+            dao.save(member(room, yulia, "Сонечко, я тут, сонечко", t + i * 2_000 + 500))
+            dao.save(member(room, ksyusha, "Ну привіт ${i + 1}", t + i * 2_000 + 1_000))
+        }
+        say(room, "@Ксюша як ти?")
+        val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("This reply finds"); assertFalse("Yulia's «сонечко» is not Ksyusha's repeated word: $note", note.lowercase().contains("сонечко"))
+    }
+
+    @Test fun anotherMembersRefusalIsNotHerWordsInTheRoom() = runBlocking {
+        yuliaSays = "As an AI language model, I can't continue this role-play."
+        val room = room()
+        say(room, "@Юля привіт")
+        say(room, "@Ксюша а ти?")
+        assertFalse(last("Ксюша").contains("language model"))
+    }
+
+    /** ROOM-08 (Pixel 10 rc.16, 16:19): the history ended at the user's «Ау», so each member greeted it again, blind to the other. */
+    @Test fun aMemberReadsWhatTheOthersSaidAfterTheUsersLine() = runBlocking {
+        val room = room().let { c -> c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = true)).toJson()).also { dao.save(it) } }
+        say(room, "@Юля Ау")
+        val second = bodies.first { it.contains("answer the next message as Ксюша") }
+        assertTrue("Ksyusha reads Yulia's answer to the user's line", second.contains("Я тут, привіт усім"))
+        val messages = JSONObject(second).getJSONArray("messages")
+        val lastText = messages.getJSONObject(messages.length() - 1).opt("content").toString()
+        assertTrue("the request ends on what was said last, not on the user's line: $lastText", lastText.contains("Я тут, привіт усім"))
+    }
+
+    /** ROOM-08: a member speaks with the model of her own chat with the user (the profile's model is often blank). */
+    @Test fun eachMemberSpeaksWithTheModelOfHerOwnChat() = runBlocking {
+        dao.save(Conversation.character(yulia).copy(modelOverride = "or|openai/gpt-6-luna"))
+        dao.save(Conversation.character(ksyusha).copy(modelOverride = "or|x-ai/grok-4.7"))
+        val room = room()
+        say(room, "@Юля привіт")
+        say(room, "@Ксюша а ти?")
+        assertEquals("openai/gpt-6-luna", JSONObject(last("Юля")).getString("model"))
+        assertEquals("x-ai/grok-4.7", JSONObject(last("Ксюша")).getString("model"))
+    }
+
+    @Test fun theRoomsSummaryKeepsEachLineWithItsSpeaker() = runBlocking {
+        val room = room()
+        val t = System.currentTimeMillis() - 1_000_000
+        repeat(15) { i ->
+            dao.save(Message(conversationId = room.id, role = "user", text = "Питання $i", created = t + i * 3_000))
+            dao.save(member(room, if (i % 2 == 0) yulia else ksyusha, "Відповідь $i від ${if (i % 2 == 0) "Юлі" else "Ксюші"}", t + i * 3_000 + 1_000))
+        }
+        say(room, "@Ксюша підсумуй", ChatSettings(limit = 8))
+        val summary = withTimeout(10_000) { while (bodies.none { it.contains("Update the summary of a shared chat") }) delay(20); bodies.first { it.contains("Update the summary of a shared chat") } }
+        assertTrue("Yulia's line is hers", summary.contains("Юля: Відповідь 0 від Юлі"))
+        assertTrue(summary.contains("Ксюша: Відповідь 1 від Ксюші"))
+        assertFalse("never every line as the speaking member's", summary.contains("Ксюша: Відповідь 0 від Юлі"))
+        assertFalse("the summary is the room's, not one member's", summary.contains("between the user and Ксюша"))
+    }
+}
