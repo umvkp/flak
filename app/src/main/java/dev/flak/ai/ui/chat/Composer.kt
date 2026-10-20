@@ -208,7 +208,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                             ComposerMode.VIDEO -> stringResource(R.string.chat_placeholder_video)
                             ComposerMode.AUDIO -> stringResource(R.string.chat_placeholder_audio)
                             ComposerMode.RESEARCH -> stringResource(R.string.chat_placeholder_research)
-                            ComposerMode.CHAT -> stringResource(R.string.chat_placeholder_ask, state.agentName ?: "FlaK")
+                            ComposerMode.CHAT -> if (state.ownerType == dev.flak.ai.data.ConversationType.ROOM) stringResource(R.string.room_placeholder)
+                                else stringResource(R.string.chat_placeholder_ask, state.agentName ?: "FlaK")
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

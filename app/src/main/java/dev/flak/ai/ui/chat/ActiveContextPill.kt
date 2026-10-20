@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +74,7 @@ fun ActiveContextPill(
         state.incognito -> Icons.Outlined.VisibilityOff to stringResource(R.string.chat_temporary_chat)
         state.ownerType == ConversationType.CHARACTER -> null to (ownerLabel ?: stringResource(R.string.chat_character))
         state.ownerType == ConversationType.AGENT -> null to (ownerLabel ?: stringResource(R.string.chat_agent))
-        state.ownerType == ConversationType.ROOM -> null to (ownerLabel ?: stringResource(R.string.room_title_default))
+        state.ownerType == ConversationType.ROOM -> Icons.Outlined.Groups to (ownerLabel ?: stringResource(R.string.room_title_default))
         projectLabel != null -> Icons.Outlined.Folder to projectLabel
         else -> null to stringResource(R.string.chat_context_label)
     }
@@ -93,7 +94,7 @@ fun ActiveContextPill(
                 .padding(horizontal = Tokens.Spacing.md, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ActiveContextAvatar(state)
+            if (state.ownerType != ConversationType.ROOM) ActiveContextAvatar(state)
             if (leadingIcon != null) {
                 Spacer(Modifier.width(Tokens.Spacing.xs))
                 Icon(

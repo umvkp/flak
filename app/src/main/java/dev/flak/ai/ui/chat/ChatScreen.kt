@@ -473,7 +473,7 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                     dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_settings), { menu = false; callbacks.openSettings() }, Icons.Outlined.Tune)
                     // An owner's temporary chat (a character, an agent, a project): the drawer's long press makes only the
                     // main one, and since bebcd54 nothing on this screen called newIncognito, so a character had none at all.
-                    if (c != null && !c.incognito && c.kind != ConversationType.MAIN)
+                    if (c != null && !c.incognito && c.kind != ConversationType.MAIN && c.kind != ConversationType.ROOM)
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.shell_new_temporary_chat), { menu = false; callbacks.newIncognito() },
                             Icons.Outlined.VisibilityOff, modifier = Modifier.testTag("chat-new-temporary"))
                     // A shared chat: its members talk on their own, or wait (ROOM-02).
@@ -537,6 +537,8 @@ internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion:
                         when {
                             // A character's gender is unknown: the agent phrase ("готовий") misgendered characters.
                             state.agentName != null && state.ownerType == ConversationType.CHARACTER -> stringResource(R.string.chat_character_ready, state.agentName)
+                            // A shared chat: its members, not an agent «готовий до роботи» (Pixel 10 rc.15, ROOM-06).
+                            state.agentName != null && state.ownerType == ConversationType.ROOM -> stringResource(R.string.room_landing, state.agentName)
                             state.agentName != null -> stringResource(R.string.chat_agent_ready, state.agentName)
                             state.projectName != null -> stringResource(R.string.chat_project_title, state.projectName)
                             else -> stringResource(R.string.chat_how_can_i_help)
@@ -548,6 +550,7 @@ internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion:
                 Column(Modifier.testTag("landing-actions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!state.hasProviders)
                         LandingAction(Icons.Outlined.Key, stringResource(R.string.chat_connect_provider), stringResource(R.string.chat_connect_provider_short), "landing-connect-provider") { callbacks.navigate("settings/providers") }
+                    else if (state.ownerType == ConversationType.ROOM) Unit
                     else if (state.model == null)
                         LandingAction(Icons.Outlined.SmartToy, stringResource(R.string.chat_pick_text_model), null, "landing-pick-model") { callbacks.pickModel("text") }
                     else {
