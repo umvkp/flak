@@ -38,6 +38,8 @@
     </plurals>
     <string name="agent_run_failed_tools">failed: %1$d</string>
     <string name="agent_run_delegation">Delegation</string>
+    <string name="agent_run_verify">Answer check</string>
+    <string name="agent_run_verify_ok">No problems found</string>
     <string name="agent_run_plan">Plan</string>
     <string name="agent_run_steps_title">Tool steps</string>
     <string name="agent_run_stop">Stop</string>
@@ -87,6 +89,8 @@
     <string name="agent_ed_group_run">Run</string>
     <string name="agent_ed_steps">Maximum steps per run</string>
     <string name="agent_ed_steps_footer">A run that reaches it stops with its plan and steps kept; «Continue» goes on from there. Change it freely.</string>
+    <string name="agent_ed_verify">Check the answer</string>
+    <string name="agent_ed_verify_hint">Before the run ends, the agent\'s model checks its answer against the task and what the tools found, and the agent fixes what it finds. One more request per run.</string>
     <string name="agent_ed_group_tools">Tools</string>
     <string name="agent_ed_tools_footer">Sent only to models with tool calling. Every call is shown in the chat. With web search on in the chat, the agent also searches on its own when its model supports it.</string>
     <string name="agent_ed_tool_needs_project">Works only in an agent tied to a project</string>

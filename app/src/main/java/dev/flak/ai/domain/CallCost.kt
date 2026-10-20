@@ -60,6 +60,8 @@ class CallCost(
         const val PROACTIVE = "proactive"
         /** The query embedding of a turn's project knowledge retrieval. */
         const val EMBEDDING = "embedding"
+        /** An agent's answer checked before its run ends (AGT-13). */
+        const val AGENT_VERIFY = "agent_verify"
     }
 }
 

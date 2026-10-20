@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -337,9 +338,7 @@ constructor(
                 val http = config.optJSONObject("http") ?: error("HTTP connector is not configured")
                 val base = http.getString("baseUrl").trimEnd('/')
                 require(base.startsWith("https://")) { "HTTPS base URL required" }
-                val path = a.getString("path")
-                require(!path.contains("://") && !path.contains("..")) { "Path must be relative to the configured base URL" }
-                val url = base + "/" + path.trimStart('/')
+                val url = connectorUrl(base, a.getString("path"))
                 val method = a.optString("method", "GET").uppercase()
                 val allowed = http.optJSONArray("methods")?.strings()?.map { it.uppercase() } ?: listOf("GET")
                 require(method in allowed) { "Method $method is not allowed for this connector (allowed: ${allowed.joinToString()})" }
@@ -368,6 +367,23 @@ constructor(
 
     suspend fun retrieve(query: String, projectId: String): String =
         retriever.retrieve(query, projectId).joinToString("\n\n") { "${it.name}\n${it.text.take(8000)}" }.ifBlank { "No matching text." }
+
+    companion object {
+        /**
+         * `http_request`'s address: [path] under the agent's [base], as the request will be sent — read the way OkHttp reads it,
+         * with its dot segments resolved — and refused unless it stays on the base's host, port and path. A text check let
+         * «%2e%2e/» (OkHttp resolves it as «..») climb out of the base path with the connector's secret headers (AGT-09).
+         */
+        internal fun connectorUrl(base: String, path: String): okhttp3.HttpUrl {
+            val root = base.trimEnd('/').toHttpUrlOrNull() ?: throw IllegalArgumentException("HTTPS base URL required")
+            require(root.isHttps) { "HTTPS base URL required" }
+            val url = (base.trimEnd('/') + "/" + path.trimStart('/')).toHttpUrlOrNull()
+            val prefix = root.encodedPath.trimEnd('/') + "/"
+            require(url != null && url.isHttps && url.host == root.host && url.port == root.port &&
+                (url.encodedPath + "/").startsWith(prefix)) { "Path must be relative to the configured base URL" }
+            return url
+        }
+    }
 }
 
 /** Small recursive-descent evaluator: + - * / % ^, unary minus, parentheses. */
@@ -434,9 +450,15 @@ object Calculator {
                 return v
             }
             val start = pos
-            while (pos < s.length && (s[pos].isDigit() || s[pos] == '.' || s[pos] == 'e' || s[pos] == 'E')) pos++
+            while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
             require(pos > start) { "Number expected at $start" }
-            return s.substring(start, pos).toDouble()
+            // An exponent with its sign: «1.5e-3» was read as «1.5e» and failed (AGT-08).
+            if (pos < s.length && (s[pos] == 'e' || s[pos] == 'E')) {
+                var e = pos + 1
+                if (e < s.length && (s[e] == '+' || s[e] == '-')) e++
+                if (e < s.length && s[e].isDigit()) { pos = e; while (pos < s.length && s[pos].isDigit()) pos++ }
+            }
+            return s.substring(start, pos).toDoubleOrNull() ?: throw IllegalArgumentException("Not a number: ${s.substring(start, pos)}")
         }
     }
 }

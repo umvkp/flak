@@ -2,6 +2,7 @@ package dev.flak.ai
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import dev.flak.ai.ui.chat.FADE_CHARS
 import dev.flak.ai.ui.chat.WORD_FADE_MS
 import dev.flak.ai.ui.chat.WordFade
 import org.junit.Assert.assertEquals
@@ -92,5 +93,45 @@ class WordFadeTest {
         fade.observe(6, live = true, now = 1_050)
         val shown = fade.apply(AnnotatedString("abcdef"), white, 1_050)
         assertTrue(shown.spanStyles.all { it.end <= 6 })
+    }
+
+    /**
+     * UI-25 (the user, 2026-10-21: «коли швидко зявляється текст таке враження наче миготить»): a word is opaque once
+     * [FADE_CHARS] characters are shown after it, however young it is, so a fast reply's soft front is a few words, not lines.
+     */
+    @Test fun aWordIsOpaqueOnceAFewWordsAreShownAfterIt() {
+        val fade = WordFade(seen = 0)
+        val text = AnnotatedString("Перше слово і далі ще багато інших слів поспіль")
+        fade.observe(6, live = true, now = 1_000)
+        fade.apply(text.subSequence(0, 6), white, 1_016)
+        fade.observe(6 + FADE_CHARS / 2, live = true, now = 1_032)
+        val half = alphaAt(fade.apply(text.subSequence(0, 6 + FADE_CHARS / 2), white, 1_032), 0)!!
+        assertTrue("half a front after it, the word is at least half in: $half", half >= 0.5f)
+        fade.observe(6 + FADE_CHARS, live = true, now = 1_048)
+        val shown = fade.apply(text.subSequence(0, 6 + FADE_CHARS), white, 1_048)
+        assertEquals("a front's length after it, 32 ms old, it is opaque", null, alphaAt(shown, 0))
+        assertTrue("the newest word still fades in", alphaAt(shown, 6 + FADE_CHARS - 1)!! < 0.1f)
+    }
+
+    @Test fun aTextCutBackForAFrameNeverMakesAWordFainter() {
+        val fade = WordFade(seen = 0)
+        val text = AnnotatedString("Перше слово, а потім ще кілька")
+        fade.observe(6, live = true, now = 1_000)
+        fade.apply(text.subSequence(0, 6), white, 1_016)
+        fade.observe(18, live = true, now = 1_032)
+        val before = alphaAt(fade.apply(text.subSequence(0, 18), white, 1_032), 0)!!
+        fade.observe(12, live = true, now = 1_048)
+        val after = alphaAt(fade.apply(text.subSequence(0, 12), white, 1_048), 0) ?: 1f
+        assertTrue("$before → $after", after >= before)
+    }
+
+    @Test fun aSlowReplyStillFadesOverItsTime() {
+        val fade = WordFade(seen = 0)
+        val text = AnnotatedString("Повільно")
+        fade.observe(text.length, live = true, now = 1_000)
+        fade.apply(text, white, 1_016)
+        val early = alphaAt(fade.apply(text, white, 1_016 + WORD_FADE_MS / 4), 0)!!
+        assertTrue("with nothing after it, a quarter of the time in it is not opaque: $early", early < 0.7f)
+        assertTrue(fade.apply(text, white, 1_016 + WORD_FADE_MS).spanStyles.isEmpty())
     }
 }

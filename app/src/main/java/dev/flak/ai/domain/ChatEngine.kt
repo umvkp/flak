@@ -56,6 +56,9 @@ val DEFAULT_CONTEXT_STRATEGY = ContextStrategy.SUMMARY_PLUS_RECENT
 /** Summary batches one background compaction may send while catching up a long chat. */
 private const val MAX_COMPACTION_ROUNDS = 5
 
+/** How long an agent's answer check may take before the answer stands unchecked (AGT-13). */
+private const val VERIFY_TIMEOUT_MS = 60_000L
+
 /**
  * Replaces the OpenRouter `web` plugin's default "incorporate and cite these results" note in a
  * Character chat, where the plugin still searches every message (model without tool calling):
@@ -1589,6 +1592,8 @@ constructor(
         var videoStarted = false
         // An agent that answered with its own plan still open is told so once per run.
         var planChecked = false
+        // An agent's answer is checked at most once per run (AGT-13).
+        var verified = false
         val usage = JSONObject()
         // A provider can emit an image tool call even when no image tool was offered. Leave
         // one text-only step to recover without creating an image job or showing a failure.
@@ -2008,15 +2013,29 @@ constructor(
                 dev.flak.ai.domain.background.JobLog.event("AGENT_PLAN_OPEN", jobId, "open=${open.size}")
                 return true
             }
+            // An agent whose settings ask for it has its answer checked once against the task and its tools' results (AGT-13);
+            // what the check finds it hears like an open plan step, and goes on.
+            if (agent != null && agentRun != null && !verified && step + 1 < maxSteps && answer.text.isNotBlank() &&
+                dev.flak.ai.domain.agent.AgentVerification.enabled(agentConfig)) {
+                verified = true
+                val problems = verifyAnswer(x)
+                if (!problems.isNullOrEmpty()) {
+                    messages.put(JSONObject().put("role", "assistant").put("content", text.toString()))
+                    messages.put(JSONObject().put("role", "system").put("content", dev.flak.ai.domain.agent.AgentVerification.note(problems)))
+                    if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
+                    return true
+                }
+            }
             done = true
             return true
         }
         // What the model wrote before its call is part of its turn (already on screen outside a Character chat).
         messages.put(assistantToolTurn(dialect, if (provisionalProse) HiddenBlocks.visible(text.substring(0, shownInStep)) else HiddenBlocks.visible(text.toString()), calls, opaque))
         val results = mutableListOf<Pair<ToolCall, String>>()
-        // Independent reads of one step (several searches, pages, calculations) run together; anything
-        // with a side effect, a confirmation or an image stays in the model's order, one at a time.
-        if (calls.size > 1 && calls.all { it.name in ToolRegistry.PARALLEL_SAFE })
+        // Independent reads of one step (several searches, pages, calculations) run together, and so do tasks handed to other
+        // agents (AGT-11: each runs in its own delegation chat, one task at a time per agent; their confirmations queue in
+        // ConfirmationGate). Anything else with a side effect, a confirmation or an image stays in the model's order, one at a time.
+        if (calls.size > 1 && calls.all { it.name in ToolRegistry.PARALLEL_SAFE || it.name == dev.flak.ai.domain.agent.AgentDelegation.TOOL })
             results += coroutineScope { calls.map { call -> async { call to toolCall(x, call) } }.awaitAll() }
         else for (call in calls) results += call to toolCall(x, call)
         // A failed image action must never stand as scene truth (handled above: the tool
@@ -2278,7 +2297,7 @@ constructor(
                     outcome.forModel()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
-                else readCache.answer(call) ?: readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
+                else readCache.repeated(call) ?: readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
                     .also { readCache.keep(call, it) }
             } catch (e: CancellationException) {
                 imageChild?.let { cancelImageChild(it) }
@@ -2464,13 +2483,53 @@ constructor(
         }
         val answer = dao.recentHistory(conversation.id, 20).lastOrNull { it.role == "assistant" && it.created >= task.created }
         val run = runs.latest(conversation.id)?.takeIf { it.messageId == answer?.id }
-        meta.put("delegations", (meta.optJSONArray("delegations") ?: JSONArray()).put(JSONObject().put("agentId", target.id)
-            .put("conversationId", conversation.id).put("runId", run?.id.orEmpty()).put("status", run?.status.orEmpty())))
+        // Several delegations of one step finish on their own threads (AGT-11): the list is read and written as one.
+        synchronized(meta) {
+            meta.put("delegations", (meta.optJSONArray("delegations") ?: JSONArray()).put(JSONObject().put("agentId", target.id)
+                .put("conversationId", conversation.id).put("runId", run?.id.orEmpty()).put("status", run?.status.orEmpty())))
+        }
         return dev.flak.ai.domain.agent.AgentDelegation.result(target.name, conversation.title, run?.status, answer)
         } finally { runLock.unlock() }
     }
 
     private val delegationRuns = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    /**
+     * AGT-13: one request to the agent's own model checks the answer against the task, the plan and the run's tool steps. The
+     * problems it names, or empty when it found none; null when the check could not be had (it is skipped, the answer stands).
+     * Recorded as the run's «verify_answer» step and as its own purpose in Usage.
+     */
+    private suspend fun Turn.verifyAnswer(x: TextTurn): List<String>? = with(x) {
+        val run = agentRun ?: return null
+        val steps = runs.steps(run.id)
+        val plan = steps.lastOrNull { it.type == dev.flak.ai.domain.agent.AgentProgress.PLAN_STEP && it.status == "DONE" }
+            ?.let { dev.flak.ai.domain.agent.AgentProgress.parsePlan(it.input).getOrNull() }
+        val prompt = dev.flak.ai.domain.agent.AgentVerification.request(lastUserText, plan, steps, answer.text)
+        val record = AgentRunStep(runId = run.id, type = dev.flak.ai.domain.agent.AgentVerification.STEP_TYPE,
+            name = dev.flak.ai.domain.agent.AgentVerification.STEP_NAME, input = "").also { runs.save(it) }
+        val reply = try {
+            dev.flak.ai.domain.metered(CallCost.AGENT_VERIFY) {
+                withTimeoutOrNull(VERIFY_TIMEOUT_MS) {
+                    val out = StringBuilder()
+                    client.chat(activeProvider, ChatRequest(activeModel.id, turnsJson(listOf(Turn("user", prompt)), dialect == Dialect.ANTHROPIC), stream = false))
+                        .collect { if (it is StreamEvent.Text) out.append(it.value) }
+                    out.toString()
+                }
+            }
+        } catch (e: CancellationException) {
+            // Stopped during the check: its step ends with the run, never left running in the run log.
+            withContext(NonCancellable) { runs.save(record.copy(status = "FAILED", output = "stopped", finished = System.currentTimeMillis())) }
+            throw e
+        } catch (e: Exception) {
+            dev.flak.ai.domain.background.JobLog.warn("AGENT_ANSWER_CHECK_FAILED", "run=${run.id}", e)
+            null
+        }
+        val problems = reply?.let(dev.flak.ai.domain.agent.AgentVerification::parse)
+        runs.save(record.copy(status = if (problems == null) "FAILED" else "DONE",
+            output = problems?.let { if (it.isEmpty()) "ok" else it.joinToString("\n") } ?: "no usable answer", finished = System.currentTimeMillis()))
+        dev.flak.ai.domain.background.JobLog.event("AGENT_ANSWER_CHECKED", jobId, "problems=${problems?.size ?: -1}")
+        problems
+    }
 
     /** The target agent's one chat for delegated tasks (created on first use, recreated if deleted). */
     private val RETRYABLE_READS = setOf("web_search", "url_reader")
@@ -2943,12 +3002,21 @@ internal class ReadCache {
 
     fun answer(call: ToolCall): String? = key(call)?.let { results[it] }
 
+    /**
+     * What a call the answer already made gets: its result, said to be the same one (AGT-12). Given back silently, an agent
+     * asked the same search again and again until its step limit, each step paid for, never learning it went round in a circle.
+     */
+    fun repeated(call: ToolCall): String? = answer(call)?.let { REPEATED + it }
+
     fun keep(call: ToolCall, result: String) {
         if (!result.startsWith("Tool failed")) key(call)?.let { results[it] = result }
     }
 
     companion object {
         val CACHED = setOf("web_search", "url_reader", "calculator", "project_search", "file_reader")
+
+        const val REPEATED = "[This exact call (the same tool and arguments) was already made in this answer; its result, unchanged, is below. " +
+            "Do not make it again: use this result, change the arguments, or give your answer.]\n"
     }
 }
 

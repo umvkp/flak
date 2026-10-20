@@ -218,13 +218,18 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
                     Text(stringResource(R.string.agent_run_plan), style = MaterialTheme.typography.labelMedium)
                     Text(AgentProgress.render(plan), style = MaterialTheme.typography.bodySmall)
                 }
-                val work = steps.filter { it.type != "MODEL" && it.type != AgentProgress.PLAN_STEP }
+                val work = steps.filter { it.type != "MODEL" && it.type != AgentProgress.PLAN_STEP && it.type != dev.flak.ai.domain.agent.AgentVerification.STEP_TYPE }
                 if (work.isNotEmpty()) {
                     Text(stringResource(R.string.agent_run_steps_title), style = MaterialTheme.typography.labelMedium)
                     work.forEach { s ->
                         Text("• ${toolBadge(s.name)} — ${stepStatus(s.status)}" + s.output.takeIf { s.status == "FAILED" && it.isNotBlank() }?.let { ": ${it.take(160)}" }.orEmpty(),
                             style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                // AGT-13: what the check of the answer found, as it said it.
+                stats.verification?.let { said ->
+                    Text(stringResource(R.string.agent_run_verify), style = MaterialTheme.typography.labelMedium)
+                    Text(if (said == "ok") stringResource(R.string.agent_run_verify_ok) else said, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 }
                 if (run.status in setOf("FAILED", "STEP_LIMIT", "INTERRUPTED", "CANCELLED")) {
                     val why by produceState("", run.id) { value = detail() }

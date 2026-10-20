@@ -28,6 +28,8 @@
     <string name="usage_untitled_chat">Без назви</string>
     <string name="usage_no_character">Без персонажа</string>
     <string name="usage_purpose_proactive">Персонаж написав першим</string>
+    <string name="usage_purpose_room_learning">Навчання в спільному чаті</string>
+    <string name="usage_purpose_agent_verify">Перевірка відповіді агента</string>
     <string name="usage_purpose_delegation">Делеговані агенти</string>
     <string name="usage_per_message">У середньому на повідомлення (повідомлень: %1$d): запитів %2$s, вхід %3$s, вихід %4$s, %5$s</string>
     <string name="chat_input_breakdown">Куди пішли вхідні токени</string>

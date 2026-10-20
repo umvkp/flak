@@ -79,6 +79,43 @@ class AgentDatasetsTest {
         assertTrue(r.getBoolean("truncated"))
     }
 
+    /**
+     * AGT-07: «SELECT * FROM big» without a LIMIT returns its first rows and the whole count. The count was read on row by row
+     * past the returned ones, each cursor window running the statement again from its start, so a table of millions of rows
+     * failed at the 30 s query limit instead of answering.
+     */
+    @Test fun aPlainSelectOfABigTableReturnsItsFirstRowsAndTheWholeCount() = runBlocking {
+        val rows = (sequenceOf(listOf("id", "name", "note")) + (1..300_000).asSequence().map { listOf("$it", "людина $it", "довгий опис рядка номер $it для повноти") }).iterator()
+        datasets.import("chat-a", "big", rows)
+        val started = System.nanoTime()
+        val r = datasets.query("chat-a", "SELECT * FROM big", limit = 20)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertEquals(20, r.getJSONArray("rows").length())
+        assertEquals(300_000L, r.getLong("row_count"))
+        assertTrue(r.getBoolean("truncated"))
+        // On the JVM the count read on row by row took about 3 s for these 300 000 rows; on a phone it grows with every window.
+        assertTrue("answered in $ms ms", ms < 2_000)
+    }
+
+    /**
+     * AGT-10: the cleanup at app start reads the live chats, then deletes the tables of the others. A chat made in between — an
+     * agent task WorkManager started the process for, importing into its new chat — lost its table under the import (seen as
+     * this class's big imports vanishing: the app's own start-up cleanup ran during them).
+     */
+    @Test fun aTableWrittenAfterTheCleanupStartedIsNeverPruned() = runBlocking {
+        val before = System.currentTimeMillis() - 2_000
+        datasets.import("chat-new", "t", csv("a\n1\n"))
+        assertEquals(0, AgentDatasets.prune(context, emptySet(), before = before))
+        assertEquals(1L, datasets.query("chat-new", "SELECT COUNT(*) FROM t").getJSONArray("rows").getJSONArray(0).getLong(0))
+        assertEquals("written before, it goes", 1, AgentDatasets.prune(context, emptySet(), before = System.currentTimeMillis() + 1_000))
+    }
+
+    @Test fun repeatedHeaderNamesNeverCollide() = runBlocking {
+        assertEquals(listOf("a", "a_2", "a_3", "A_4", "column_5"), AgentDatasets.columnNames(listOf("a", "a_2", "a", "A", "")))
+        val imported = datasets.import("chat-a", "dup", csv("a,a_2,a\n1,2,3\n"))
+        assertEquals(listOf("a", "a_2", "a_3"), (0 until imported.getJSONArray("columns").length()).map { imported.getJSONArray("columns").getString(it) })
+    }
+
     @Test fun appendAddsRowsAndReplaceStartsAgain() = runBlocking {
         datasets.import("chat-a", "log", csv("k,v\na,1\n"))
         datasets.import("chat-a", "log", csv("k,v\nb,2\n"), replace = false)

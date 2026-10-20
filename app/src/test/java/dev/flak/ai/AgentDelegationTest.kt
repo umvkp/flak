@@ -119,6 +119,46 @@ class AgentDelegationTest {
         assertTrue(dao.history(helperChat.id).any { it.role == "assistant" && it.status == GenerationState.Completed.name })
     }
 
+    /**
+     * AGT-11: tasks handed to two different agents in one step work at the same time, each in its own delegation chat, and
+     * both answers come back to the caller in the order it asked. Before, the second helper started only when the first ended.
+     */
+    @Test fun tasksForDifferentAgentsInOneStepRunAtTheSameTime(): Unit = runBlocking {
+        val lead = agent("boss", tools = AgentDelegation.TOOL)
+        agent("north")
+        agent("south")
+        val started = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        fun call(index: Int, agent: String) = JSONObject().put("index", index).put("id", "call_$agent")
+            .put("function", JSONObject().put("name", AgentDelegation.TOOL).put("arguments", JSONObject().put("agent", agent).put("task", "Count the $agent.").toString()))
+        val bothCalls = JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
+            .put("delta", JSONObject().put("tool_calls", JSONArray().put(call(0, "North")).put(call(1, "South")))))).toString()
+        TestServer.handler = { r ->
+            val body = JSONObject(r.body.clone().readUtf8())
+            bodies += body
+            val who = Regex("You are agent-(\\w+)\\.").find(body.system())?.groupValues?.get(1).orEmpty()
+            when {
+                who == "boss" && !body.hasToolResult() -> TestServer.sse(bothCalls, Fixtures.finish("tool_calls"), "[DONE]")
+                who == "boss" -> TestServer.sse(Fixtures.chunk("Both are in."), Fixtures.finish(), "[DONE]")
+                else -> {
+                    started.putIfAbsent(who, System.currentTimeMillis())
+                    TestServer.sse(Fixtures.chunk("Result of $who."), Fixtures.finish(), "[DONE]").setHeadersDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+            }
+        }
+        val c = run(lead, "Порахуй північ і південь")
+        assertEquals("Both are in.", dao.history(c.id).last { it.role == "assistant" }.text)
+        val north = started["north"]!!
+        val south = started["south"]!!
+        assertTrue("both helpers started together: ${kotlin.math.abs(north - south)} ms apart", kotlin.math.abs(north - south) < 1_000)
+        val results = dao.history(c.id).filter { it.role == "tool" }.map { JSONObject(it.text) }
+        assertEquals(2, results.size)
+        assertTrue(results.all { it.getString("status") == "done" })
+        // The caller's next step got both answers, the north's first, as it asked.
+        val next = bodies.last { it.system().contains("You are agent-boss.") && it.hasToolResult() }.toString()
+        assertTrue(next, next.indexOf("Result of north.") in 0 until next.indexOf("Result of south."))
+        assertEquals(2, JSONObject(dao.history(c.id).last { it.role == "assistant" }.meta).getJSONArray("delegations").length())
+    }
+
     /** Concurrency audit №10: two delegations to the same agent at once each found no chat and made one. */
     @Test fun twoDelegationsAtOnceShareTheHelpersOneChat(): Unit = runBlocking {
         val first = agent("leadone", tools = AgentDelegation.TOOL)

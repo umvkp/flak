@@ -305,6 +305,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
     var sections by remember(a) { mutableStateOf(AgentInstructions.sections(a) - "INSTRUCTIONS") }
     var advanced by remember(a) { mutableStateOf(sections.values.any { it.isNotBlank() }) }
     var memoryMode by remember(a) { mutableStateOf(a.memoryMode) }
+    var verify by remember(a) { mutableStateOf(dev.flak.ai.domain.agent.AgentVerification.enabled(config)) }
     var deviceGroups by remember(a) { mutableStateOf(config.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()) }
     var picking by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -320,6 +321,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
         if (reasoning.isBlank()) c.remove("reasoning") else c.put("reasoning", reasoning)
         if (schema.isBlank()) c.remove("outputSchema") else c.put("outputSchema", JSONObject(schema))
         if (deviceGroups.isEmpty()) c.remove("androidTools") else c.put("androidTools", JSONArray(deviceGroups.map { it.name }))
+        if (verify) c.put(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY, true) else c.remove(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY)
         if (baseUrl.isBlank()) c.remove("http") else c.put("http", JSONObject().put("baseUrl", baseUrl.trim()).put("methods", JSONArray(methods.toList())))
         return a.copy(
             name = name.trim(),
@@ -430,6 +432,8 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
                         OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_steps)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                     }
+                    // AGT-13: the answer checked against the task and the tools' results before the run ends.
+                    SettingsSwitch(stringResource(R.string.agent_ed_verify), stringResource(R.string.agent_ed_verify_hint), verify, modifier = Modifier.testTag("agent-verify")) { verify = it }
                 }
             }
             item {

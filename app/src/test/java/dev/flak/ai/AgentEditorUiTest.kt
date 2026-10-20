@@ -100,6 +100,16 @@ class AgentEditorUiTest {
         assertTrue(runBlocking { dao.agent("ed")!!.tools }.contains("calculator"))
     }
 
+    /** AGT-13: «Перевіряти відповідь» in the agent's «Виконання» is one switch, saved in its settings. */
+    @Test fun theAnswerCheckIsASwitchSavedWithTheAgent() {
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
+        open("Відкрити меню", "Агенти")
+        scrollTo("Перевіряти відповідь")
+        compose.onNodeWithText("Перевіряти відповідь").performClick(); idle()
+        compose.onNodeWithText("Зберегти").performClick(); idle()
+        compose.waitUntil(5_000) { runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optBoolean(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY) } }
+    }
+
     @Test fun theEditorFollowsTheAppLanguage() {
         AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.ENGLISH)
         open("Open menu", "Agents")

@@ -135,6 +135,9 @@ class AgentOsintTest {
         assertNull(cache.answer(search))
         cache.keep(search, "[results]")
         assertEquals("[results]", cache.answer(search.copy(id = "2")))
+        // AGT-12: the model is told it is the same call, so it does not go round in a circle until its step limit.
+        assertEquals(dev.flak.ai.domain.ReadCache.REPEATED + "[results]", cache.repeated(search.copy(id = "2")))
+        assertNull(cache.repeated(search.copy(arguments = "{\"query\":\"інший запит\"}")))
         // Arguments in another order are the same call; another offset is another read.
         val page = dev.flak.ai.domain.ToolCall("3", "url_reader", "{\"url\":\"https://x.org\",\"offset\":0}")
         cache.keep(page, "part 1")

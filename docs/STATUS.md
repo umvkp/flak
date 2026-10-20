@@ -1,3 +1,5 @@
+> Поточний стан (2026-10-21): FlaK `7.0.0`/204 — `HANDOFF.md`, `docs/AUDIT_2026-10-21.md`. Нижче — історичні знімки.
+
 > Поточний стан (2026-10-11): FlaK `4.0.0`/91 з `ffe823a`, GitHub Release `v4.0.0`, встановлено на Pixel 10 — `HANDOFF.md`.
 
 > Стан 2026-10-09: `3.0.0-rc.7`/79 на `claude/laughing-mendel-j7bwnn`: APK з `2f5278b` (SHA-256 `a3127b0885e91ddfb363333118a2936ead0f0573fee8fc5bc8cdf5adee54859c`, GriM v2), встановлено на Pixel 10, GitHub Release `v3.0.0-rc.7` (pre-release); CI №58 (`b674c35`): 1381/1381, lint 0.

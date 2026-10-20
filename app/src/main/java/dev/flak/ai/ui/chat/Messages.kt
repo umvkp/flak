@@ -611,13 +611,17 @@ fun AssistantMessage(
                                 GenerationState.ToolCall -> stringResource(R.string.chat_working_with_tools)
                                 else -> stringResource(R.string.chat_thinking)
                             }
+                            val branded = LocalBrandedWaiting.current
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("assistant-writing")) {
-                                if (LocalBrandedWaiting.current) dev.flak.ai.ui.components.FlakActivityIndicator()
+                                if (branded) dev.flak.ai.ui.components.FlakActivityIndicator()
                                 else StreamingDots(color = LocalContentColor.current.copy(alpha = 0.7f))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    // In a shared chat the writing row says who is writing (ROOM-04).
-                                    (if (meta.roomSpeaker.isNotBlank()) stringResource(R.string.chat_writing_named, meta.roomSpeaker)
+                                    // The main, project and agent chats say only what the model is doing («Міркую…»), like ChatGPT; a
+                                    // person writes in a character chat (the user, 2026-10-21: «прибери тут "пише" лиши тільки міркую і в
+                                    // агентах так само», UI-26). In a shared chat the writing row says who is writing (ROOM-04).
+                                    if (branded) statusLabel
+                                    else (if (meta.roomSpeaker.isNotBlank()) stringResource(R.string.chat_writing_named, meta.roomSpeaker)
                                         else stringResource(R.string.chat_writing)) + " · " + statusLabel,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LocalContentColor.current.copy(alpha = 0.85f),

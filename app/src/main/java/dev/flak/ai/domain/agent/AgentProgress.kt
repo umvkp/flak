@@ -73,7 +73,7 @@ object AgentProgress {
     fun continuation(run: AgentRun?, steps: List<AgentRunStep>): String? {
         if (run?.status !in CONTINUED) return null
         val plan = steps.lastOrNull { it.type == PLAN_STEP && it.status == "DONE" }?.let { parsePlan(it.input).getOrNull() }
-        val work = steps.filter { it.type != "MODEL" && it.type != PLAN_STEP }
+        val work = steps.filter { it.type != "MODEL" && it.type != PLAN_STEP && it.type != AgentVerification.STEP_TYPE }
         if (plan == null && work.isEmpty()) return null
         return buildString {
             when (run!!.status) {

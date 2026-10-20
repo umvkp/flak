@@ -42,6 +42,8 @@
     </plurals>
     <string name="agent_run_failed_tools">з помилкою: %1$d</string>
     <string name="agent_run_delegation">Делегування</string>
+    <string name="agent_run_verify">Перевірка відповіді</string>
+    <string name="agent_run_verify_ok">Проблем не знайдено</string>
     <string name="agent_run_plan">План</string>
     <string name="agent_run_steps_title">Кроки інструментів</string>
     <string name="agent_run_stop">Зупинити</string>
@@ -91,6 +93,8 @@
     <string name="agent_ed_group_run">Виконання</string>
     <string name="agent_ed_steps">Максимум кроків за запуск</string>
     <string name="agent_ed_steps_footer">Запуск, що дійшов до межі, зупиняється зі збереженим планом і кроками; «Продовжити» йде далі з того місця. Змінюйте вільно.</string>
+    <string name="agent_ed_verify">Перевіряти відповідь</string>
+    <string name="agent_ed_verify_hint">Перед завершенням запуску модель агента звіряє відповідь із завданням і з тим, що знайшли інструменти, а агент виправляє знайдене. Один додатковий запит на запуск.</string>
     <string name="agent_ed_group_tools">Інструменти</string>
     <string name="agent_ed_tools_footer">Надсилаються лише моделям, що підтримують виклик інструментів. Кожен виклик показується в чаті. Коли в чаті ввімкнено пошук, агент і сам шукає в інтернеті, якщо його модель це підтримує.</string>
     <string name="agent_ed_tool_needs_project">Працює лише в агенті, прив’язаному до проєкту</string>

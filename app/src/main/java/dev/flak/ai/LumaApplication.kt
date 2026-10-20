@@ -30,6 +30,9 @@ class LumaApplication : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration = Configuration.Builder().build()
 
     override fun onCreate() {
+        // What this process writes is newer than this (less a margin for file systems that keep whole seconds): cleanup at start
+        // never deletes it.
+        val startedAt = System.currentTimeMillis() - 2_000
         super.onCreate()
         // After mobile data ↔ Wi-Fi, new requests open on the new network (NetworkSwitch).
         dev.flak.ai.network.NetworkSwitch.follow(this, http)
@@ -68,7 +71,7 @@ class LumaApplication : Application(), Configuration.Provider {
                 val live = dao.conversations().first().map { it.id }.toSet()
                 preferences.pruneConversations(live)
                 // An agent chat's tables (dataset_import) go with the chat.
-                dev.flak.ai.domain.agent.AgentDatasets.prune(this@LumaApplication, live)
+                dev.flak.ai.domain.agent.AgentDatasets.prune(this@LumaApplication, live, before = startedAt)
             }
         }
     }

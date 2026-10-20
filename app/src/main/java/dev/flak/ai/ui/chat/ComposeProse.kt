@@ -246,20 +246,38 @@ private val MARKER_WIDTH = 24.dp
 internal const val WORD_FADE_MS = 360L
 
 /**
+ * A portion is opaque once this many characters of the reply are shown after it, however young it is: the soft front is a few
+ * words. Faded by time alone, a fast reply (~800 characters a second) had about 200 characters — three to four lines, several
+ * short list items — fading at once, the whole end of the reply shimmering (the user, 2026-10-21: «коли швидко зявляється
+ * текст таке враження наче миготить», UI-25).
+ */
+internal const val FADE_CHARS = 24
+
+/**
+ * How much of the reply the reveal shows now (SmoothMarkdown), read by every fading text of it: a word is measured against the
+ * text shown after it in the whole reply, not only in its own paragraph or list item. A plain field, as [WordFade]'s: written
+ * while the reply composes, read by its texts in the same pass.
+ */
+internal class RevealFront { var shown = 0 }
+
+internal val LocalRevealFront = staticCompositionLocalOf<RevealFront?> { null }
+
+/**
  * [text] with its newest characters fading in: each portion the reveal adds (a word or a few) starts transparent and becomes
- * opaque over [WORD_FADE_MS], so the reply's front is a soft gradient over its last words instead of whole words popping in
- * (the user, 2026-10-19: «анімація ривками», Pixel 10 recording 04:47). Only portions added while [live] fade; a reply
- * opened later is shown as it is.
+ * opaque over [WORD_FADE_MS], or sooner once [FADE_CHARS] characters are shown after it, so the reply's front is a soft
+ * gradient over its last words instead of whole words popping in (the user, 2026-10-19: «анімація ривками», Pixel 10 recording
+ * 04:47). Only portions added while [live] fade; a reply opened later is shown as it is.
  *
- * Always ends opaque: a portion's alpha depends only on its age on the frame clock, the frames tick while any portion is
- * still fading, and a portion older than [WORD_FADE_MS] is dropped — then the text is returned unstyled. LetterFade
- * (rc.13–rc.30, TextView spans) left letters faded after the reply ended; here nothing outlives its fade.
+ * Always ends opaque: a portion's alpha depends only on its age on the frame clock and on the most text ever shown after it,
+ * both of which only grow, the frames tick while any portion is still fading, and a portion that is opaque is dropped — then
+ * the text is returned unstyled. LetterFade (rc.13–rc.30, TextView spans) left letters faded after the reply ended; here
+ * nothing outlives its fade.
  */
 @Composable
 internal fun fadedIn(text: AnnotatedString, live: Boolean, color: Color): AnnotatedString {
     val fade = remember { WordFade(if (live) 0 else text.length) }
     val clock = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
-    fade.observe(text.length, live, clock.longValue)
+    fade.observe(text.length, live, clock.longValue, LocalRevealFront.current?.shown ?: -1)
     // One frame loop per run of fades, started again for every run (UI-22). Keyed on whether it was fading, the loop that ended
     // with the last fade was never started for the next portion when this composition read «fading» before apply() ended it:
     // on Pixel 10 the loop resumes after the frame's recomposition, and the second sentence of each paragraph of Ksyusha's reply
@@ -270,7 +288,10 @@ internal fun fadedIn(text: AnnotatedString, live: Boolean, color: Color): Annota
     return fade.apply(text, color, clock.longValue)
 }
 
-/** The fading portions of one text: where each starts and ends, and the frame time (ms) it was first shown. */
+/**
+ * The fading portions of one text: where each starts and ends, the frame time (ms) it was first shown, the most characters
+ * ever shown after it (a text cut back for a frame never makes a word fainter again) and the reply's [RevealFront] when it came.
+ */
 internal class WordFade(private var seen: Int) {
     private val portions = ArrayList<LongArray>()
     /** A plain field, not state: it is written while composing and read by the frame loop. */
@@ -284,8 +305,12 @@ internal class WordFade(private var seen: Int) {
     /** The frame time the clock stood at when the last run ended: it stands still until the new run's first frame. */
     private var stoodAt = -1L
 
-    /** [now] is the latest frame time (ms), 0 before the first frame. */
-    fun observe(length: Int, live: Boolean, now: Long) {
+    /** The reply's revealed length at the latest observe; -1 outside a reply, where this text's own length is the measure. */
+    private var front = -1
+
+    /** [now] is the latest frame time (ms), 0 before the first frame; [front] the reply's [RevealFront.shown], or -1. */
+    fun observe(length: Int, live: Boolean, now: Long, front: Int = -1) {
+        this.front = front
         if (length < seen) {
             portions.removeAll { it[0] >= length }
             portions.forEach { if (it[1] > length) it[1] = length.toLong() }
@@ -294,7 +319,7 @@ internal class WordFade(private var seen: Int) {
         if (length > seen) {
             // Between runs the clock stands at the last run's final frame: a portion started at that time was already «old» at the
             // next frame and popped in whole, with no fade. It starts at the first frame of its run instead.
-            if (live) portions += longArrayOf(seen.toLong(), length.toLong(), if (now == 0L || !fading) STARTED_AT_FIRST_FRAME else now)
+            if (live) portions += longArrayOf(seen.toLong(), length.toLong(), if (now == 0L || !fading) STARTED_AT_FIRST_FRAME else now, 0L, front.toLong())
             if (!fading) stoodAt = now
             seen = length
         }
@@ -303,8 +328,11 @@ internal class WordFade(private var seen: Int) {
 
     fun apply(text: AnnotatedString, color: Color, now: Long): AnnotatedString {
         if (portions.isEmpty()) return text
-        portions.forEach { if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L && now != stoodAt) it[2] = now }
-        portions.removeAll { it[2] != STARTED_AT_FIRST_FRAME && now - it[2] >= WORD_FADE_MS }
+        portions.forEach {
+            if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L && now != stoodAt) it[2] = now
+            it[3] = maxOf(it[3], if (front >= 0 && it[4] >= 0) front - it[4] else text.length - it[1])
+        }
+        portions.removeAll { it[3] >= FADE_CHARS || it[2] != STARTED_AT_FIRST_FRAME && now - it[2] >= WORD_FADE_MS }
         if (portions.isEmpty()) { fading = false; return text }
         val b = AnnotatedString.Builder(text)
         portions.forEach { p ->
@@ -312,8 +340,8 @@ internal class WordFade(private var seen: Int) {
             val end = p[1].toInt().coerceIn(start, text.length)
             val age = if (p[2] == STARTED_AT_FIRST_FRAME) 0L else now - p[2]
             val t = (age.toFloat() / WORD_FADE_MS).coerceIn(0f, 1f)
-            // Ease out: most of the way in the first half, the rest settles.
-            val alpha = 1f - (1f - t) * (1f - t) * (1f - t)
+            // Ease out: most of the way in the first half, the rest settles; the text shown after it brings it in sooner.
+            val alpha = maxOf(1f - (1f - t) * (1f - t) * (1f - t), p[3].toFloat() / FADE_CHARS)
             if (end > start) b.addStyle(SpanStyle(color = color.copy(alpha = color.alpha * alpha)), start, end)
         }
         return b.toAnnotatedString()

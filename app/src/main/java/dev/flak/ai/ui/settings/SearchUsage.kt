@@ -214,6 +214,8 @@ fun usagePurposeLabel(kind: String): String = when (kind) {
     dev.flak.ai.domain.CallCost.VOICE_DECISION -> stringResource(R.string.usage_purpose_voice_decision)
     dev.flak.ai.domain.CallCost.WEB_LEARNING -> stringResource(R.string.usage_purpose_web_learning)
     dev.flak.ai.domain.CallCost.PROACTIVE -> stringResource(R.string.usage_purpose_proactive)
+    dev.flak.ai.domain.CallCost.ROOM_LEARNING -> stringResource(R.string.usage_purpose_room_learning)
+    dev.flak.ai.domain.CallCost.AGENT_VERIFY -> stringResource(R.string.usage_purpose_agent_verify)
     dev.flak.ai.domain.UsageReport.DELEGATION -> stringResource(R.string.usage_purpose_delegation)
     "image" -> stringResource(R.string.usage_purpose_image)
     "research" -> stringResource(R.string.usage_purpose_research)

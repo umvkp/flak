@@ -146,9 +146,10 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
                     chars += row.toString().length
                     rows.put(row)
                 }
-                // The count of everything the statement returns, read on from where the rows stopped.
-                var total = rows.length().toLong()
-                if (truncated) { total++; while (c.moveToNext()) total++ }
+                // The count of everything the statement returns: the cursor counted every row when it filled its first window. Read on
+                // row by row, each window past the first ran the statement again from its start, so the count of a few million rows
+                // took longer than QUERY_MS and a plain «SELECT * FROM big» failed instead of returning its first rows (AGT-07).
+                val total = c.count.toLong()
                 return JSONObject().put("columns", JSONArray(columns)).put("rows", rows).put("row_count", total).put("truncated", truncated)
             }
         } catch (e: android.os.OperationCanceledException) {
@@ -173,11 +174,15 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
 
         private fun fileName(conversationId: String) = conversationId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80) + ".db"
 
-        /** Tables of chats that no longer exist are deleted (at app start). Returns how many files went. */
-        fun prune(context: Context, live: Set<String>): Int {
+        /**
+         * Tables of chats that no longer exist are deleted (at app start). Returns how many files went. Only a file last changed
+         * before [before] goes: [live] is read before the files are listed, so a chat made since — an agent task WorkManager
+         * started this very process for, importing into its new chat — had its table deleted under it (AGT-10).
+         */
+        fun prune(context: Context, live: Set<String>, before: Long = Long.MAX_VALUE): Int {
             val keep = live.map(::fileName).toSet()
             val dir = File(context.filesDir, DIR)
-            val gone = dir.listFiles().orEmpty().filter { f -> f.name.substringBefore(".db") + ".db" !in keep }
+            val gone = dir.listFiles().orEmpty().filter { f -> f.name.substringBefore(".db") + ".db" !in keep && f.lastModified() < before }
             gone.forEach { it.delete() }
             return gone.count { it.name.endsWith(".db") }
         }
@@ -190,14 +195,21 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
             return if (n.first().isDigit()) "t_$n" else n
         }
 
-        /** Header cells as column names: trimmed, never empty, never repeated («name», «name_2»). */
+        /**
+         * Header cells as column names: trimmed, never empty, never repeated («name», «name_2»), compared as SQLite compares them
+         * (case-insensitively). A header that already has «a_2» next to two «a» gets «a_3» for the second «a»: «a_2» twice made
+         * CREATE TABLE fail with a duplicate column.
+         */
         internal fun columnNames(header: List<String>): List<String> {
-            val seen = mutableMapOf<String, Int>()
+            val taken = header.map { it.trim().take(80).lowercase() }.toMutableSet()
+            val used = mutableSetOf<String>()
             return header.mapIndexed { i, raw ->
                 val base = raw.trim().ifBlank { "column_${i + 1}" }.take(80)
-                val n = (seen[base.lowercase()] ?: 0) + 1
-                seen[base.lowercase()] = n
-                if (n == 1) base else "${base}_$n"
+                var name = base
+                var n = 1
+                while (name.lowercase() in used || n > 1 && name.lowercase() in taken) name = "${base}_${++n}"
+                used += name.lowercase()
+                name
             }
         }
 

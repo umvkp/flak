@@ -28,6 +28,8 @@
     <string name="usage_untitled_chat">Untitled chat</string>
     <string name="usage_no_character">No character</string>
     <string name="usage_purpose_proactive">Character wrote first</string>
+    <string name="usage_purpose_room_learning">Shared chat learning</string>
+    <string name="usage_purpose_agent_verify">Agent answer check</string>
     <string name="usage_purpose_delegation">Delegated agents</string>
     <string name="usage_per_message">Average per message (messages: %1$d): %2$s requests, %3$s input, %4$s output, %5$s</string>
     <string name="chat_input_breakdown">Where the input tokens went</string>

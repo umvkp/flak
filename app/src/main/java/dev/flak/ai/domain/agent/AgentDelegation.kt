@@ -30,6 +30,7 @@ object AgentDelegation {
         TOOL,
         "Hand one self-contained task to another of the user's agents. It works on it with its own instructions, model and tools, and its final answer is returned to you. " +
             "Write the task completely: the other agent does not see this conversation. " +
+            "Independent tasks for different agents can be handed over in one step (several calls at once): they work at the same time. " +
             "Agents: " + agents.joinToString("; ") { a -> "«${a.name}»" + a.description.trim().take(160).let { if (it.isBlank()) "" else " — $it" } }.ifBlank { "none" } + ".",
         JSONObject().put("type", "object").put("properties", JSONObject()
             .put("agent", JSONObject().put("type", "string").put("description", "the agent's name").put("enum", JSONArray(agents.map { it.name })))
