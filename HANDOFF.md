@@ -1,6 +1,7 @@
 ## 6.0.0-rc.14 (2026-10-20, VERSION_CODE 196): shared character chat (rooms), experimental
 
 - The user: «терміново роби спільний чат», characters learn «лише хорошому, в інтересах юзера». Design `docs/CHARACTER_ROOM_DESIGN.md`; built: Settings → Додаткові можливості → «Спільний чат персонажів», drawer «Нова кімната» (2–4 characters), `RoomEngine`/`RoomTurns`/`RoomLearning`, contracts ROOM-01…03 (`RoomTurnsTest`, `RoomEngineTest`).
+- rc.14 (commit `31bc94b`, APK `56933dbc…d07c`, `releases/FlaK-6.0.0-rc.14/`, GriM v2): full suite 2035 (the one failure was the version check while the changelog was bumped mid-run; it passes on the committed files), lintDebug 0 errors; installed on Pixel 10 over rc.13, data kept, launches without a crash. The room's drawer entry and picker are not checked on the device by hand.
 - Not built yet (design §§ 5–7): an agent as a standing member (today: «@агент» per turn), media and memory in rooms, background turns, the learning approval switch and the «Знання» tab block, the director call. Not checked on the device with live models (paid).
 
 ## 6.0.0-rc.13 (2026-10-20, VERSION_CODE 195): no invisible sentences, offers that make the photo, her repeated words
