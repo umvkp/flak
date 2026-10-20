@@ -145,6 +145,8 @@ data class OwnerInfo(
                             val p = project(ch.projectId)
                             OwnerInfo(ConversationType.CHARACTER, ch.id, ch.name, ch.avatar, p?.name, mapOf(ModelSlot.TEXT to ch.textModel.ifBlank { p?.textModel.orEmpty() }, ModelSlot.IMAGE to ch.imageModel.ifBlank { p?.imageModel.orEmpty() }, ModelSlot.VIDEO to ch.videoModel), webSearchAllowed = ch.webSearch, reasoning = ch.textReasoning.ifBlank { null })
                         } ?: OwnerInfo()
+                    // A shared chat has no owner: its name is its title, each member speaks with her own model (ROOM-02).
+                    ConversationType.ROOM -> OwnerInfo(ConversationType.ROOM, c.id, c.title)
                 }
             val withOverride = if (c.modelOverride.isNotBlank()) base.overrides + (ModelSlot.TEXT to c.modelOverride) else base.overrides
             return base.copy(overrides = withOverride.filterValues { it.isNotBlank() })
@@ -189,6 +191,8 @@ constructor(
     @ApplicationContext private val context: Context,
     private val speech: dev.flak.ai.domain.ChatSpeech,
     private val creator: ConversationCreator,
+    /** Shared chats' turns; always given by Hilt (tests that make the screen by hand have no rooms). */
+    private val rooms: dev.flak.ai.domain.room.RoomEngine? = null,
 ) : ViewModel() {
     private val chatViewports = mutableMapOf<String, ChatViewport>()
 
@@ -792,8 +796,21 @@ constructor(
     fun stop() {
         session.current.value?.let { conversationId ->
             dev.flak.ai.domain.background.JobLog.event("CANCEL_CLICKED", detail = "conversation=$conversationId")
+            // A shared chat's queue stops with the line being written (ROOM-02).
+            rooms?.stop(conversationId)
             engine.cancel(conversationId)
         }
+    }
+
+    /** Rooms whose members are talking now (the play/pause action). */
+    val roomsTalking: StateFlow<Set<String>> = rooms?.talking ?: MutableStateFlow(emptySet())
+
+    /** A shared chat talks on its own again, or pauses (ROOM-02): kept in the room's own settings. */
+    fun setRoomTalking(on: Boolean) = launch {
+        val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
+        val setup = c.config.room ?: return@launch
+        dao.save(c.copy(chatConfig = c.config.copy(room = setup.copy(autonomous = on)).toJson()))
+        if (on) rooms?.resume(c.id, chatSettings()) else rooms?.stop(c.id)
     }
 
     /** When the user last tapped Send (T0 of the time-to-first-token trace). */
@@ -1395,7 +1412,10 @@ constructor(
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
         // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
         val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
-        val (provider, model) = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) } ?: textModel()
+        // In a shared chat each member speaks with her own model (RoomEngine); an agent named with «@» answers as anywhere.
+        val roomChat = session.current.value?.let { dao.conversation(it) }?.kind == ConversationType.ROOM
+        val agentTarget = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }?.let { agentModel(it.id) }
+        val target = agentTarget ?: if (roomChat) null else textModel()
         val c = ensureConversation()
         // The shown message belongs to this chat from now on (it was shown before the chat existed).
         if (sent != null) echo.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { echo.compareAndSet(it, it.copy(chat = c.id)) }
@@ -1404,9 +1424,9 @@ constructor(
             notices.post(str(R.string.chat_vm_previous_stopped))
         }
         val imagesOut = files.filter { it.isImage }
-        if (imagesOut.isNotEmpty() && !models.info(model).capabilities.vision) {
+        if (target != null && imagesOut.isNotEmpty() && !models.info(target.second).capabilities.vision) {
             // Never send an image as text: say why and offer a vision model instead.
-            notices.post(str(R.string.chat_vm_model_no_vision_named, model.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            notices.post(str(R.string.chat_vm_model_no_vision_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             return false
         }
         val documents = files.filterNot { it.isImage }
@@ -1429,7 +1449,8 @@ constructor(
             )
         )
         consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() }, clearField = sent == null)
-        engine.generate(dao.conversation(c.id) ?: c, provider, model, chatSettings())
+        if (target == null) rooms?.userSpoke(c.id, chatSettings())
+        else engine.generate(dao.conversation(c.id) ?: c, target.first, target.second, chatSettings())
         return true
     }
 
@@ -1604,6 +1625,13 @@ constructor(
         // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
         val history = dao.history(c.id)
         val lastUser = history.indexOfLast { it.role == "user" }
+        // A shared chat answers the user's last line again, from its first member's reply (ROOM-02).
+        if (c.kind == ConversationType.ROOM && dev.flak.ai.domain.Mention.of(history.getOrNull(lastUser)?.meta)?.type != dev.flak.ai.domain.Mention.AGENT) {
+            if (lastUser < 0) return
+            history.drop(lastUser + 1).forEach { dao.delete(it) }
+            rooms?.userSpoke(c.id, chatSettings())
+            return
+        }
         // A turn addressed to «@агент» is regenerated with that agent's model, as it was sent
         // (Pixel 10: in a character chat without its own text model Regenerate silently failed).
         val (provider, model) = dev.flak.ai.domain.Mention.of(history.getOrNull(lastUser)?.meta)

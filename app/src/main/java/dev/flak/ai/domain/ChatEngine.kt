@@ -64,6 +64,15 @@ private const val MAX_COMPACTION_ROUNDS = 5
 /** Message meta: this answer was given by an agent named with «@» in another chat. */
 const val AS_AGENT_META = "asAgent"
 
+/** Message meta: the member of a shared chat who said this reply ({id, name}); the room has no voice of its own. */
+const val ROOM_SPEAKER_META = "roomSpeaker"
+
+/** The member of a shared chat who said [message], or null (not a room reply). */
+fun roomSpeaker(message: dev.flak.ai.data.Message): Pair<String, String>? =
+    if (!message.meta.contains(ROOM_SPEAKER_META)) null
+    else runCatching { org.json.JSONObject(message.meta).optJSONObject(ROOM_SPEAKER_META) }.getOrNull()
+        ?.let { o -> o.optString("id").takeIf { it.isNotBlank() }?.let { it to o.optString("name") } }
+
 internal const val CHARACTER_WEB_PROMPT =
     "Web search results for the latest message follow. Use them only if the message asks for something they answer; otherwise ignore them. Name a source only when you use it."
 
@@ -103,6 +112,8 @@ data class ChatSettings(
     val delegationChain: List<String> = emptyList(),
     /** A delegated run: the outermost reply that delegated it, which its usage is counted for ([CallCost.rootTurnId]). */
     val delegatedFor: String = "",
+    /** In a shared chat ([ConversationScope.Room]): the member who speaks this turn ([dev.flak.ai.domain.room.RoomEngine]). */
+    val roomSpeaker: String = "",
 ) {
     companion object {
         /**
@@ -732,9 +743,10 @@ constructor(
         val assembled = assembler.assemble(scopeNow, ContextAssembler.Options(
             strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
             regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision,
-            photoAvailable = scopeNow !is ConversationScope.CharacterChat ||
-                models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
-            videoAvailable = scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null,
+            // A shared chat talks in words (ROOM-01): its members are told so, as a fact about the chat.
+            photoAvailable = scopeNow.conversation.kind != ConversationType.ROOM && (scopeNow !is ConversationScope.CharacterChat ||
+                models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE),
+            videoAvailable = scopeNow.conversation.kind != ConversationType.ROOM && (scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null),
             voiceReply = scopeNow is ConversationScope.CharacterChat && dao.recentHistory(scopeNow.conversation.id, 6)
                 .lastOrNull { it.role == "user" }?.let { voiceTurn.deliversRequestedVoice(scopeNow.character, it.text) } == true,
             voiceAvailable = scopeNow is ConversationScope.CharacterChat && voiceTurn.canSpeak(scopeNow.character),
@@ -1667,8 +1679,15 @@ constructor(
     /** Resolves owner and media route. Null when the turn was already answered without a model call. */
     private suspend fun Turn.route(provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): TurnRoute? {
         meta.put("contextStage", "RESOLVE_SCOPE")
-        val resolved = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
-        check(resolved !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
+        val resolvedChat = boundedStage(jobId, answer.id, "RESOLVE_SCOPE") { resolver.resolve(conversationId) }
+        check(resolvedChat !is ConversationScope.Orphaned) { "Chat owner is unavailable; no provider request was sent." }
+        // A shared chat speaks through one member a turn: that character's own scope on the room's conversation (ROOM-01).
+        // An agent named with «@» in a room answers as in any chat (below); then no member speaks this turn.
+        val resolved = if (resolvedChat is ConversationScope.Room && settings.roomSpeaker.isNotBlank()) {
+            val member = checkNotNull(resolver.member(resolvedChat, settings.roomSpeaker)) { "No member of this room speaks this turn." }
+            meta.put(ROOM_SPEAKER_META, JSONObject().put("id", member.character.id).put("name", member.character.name))
+            member
+        } else resolvedChat
         // «@агент» in the user's message: this one turn runs as that agent (its instruction, tools,
         // parameters) on this chat's history, and its answer stays in this chat.
         val mentionedAgent = Mention.of(dao.recentHistory(conversationId, 6).lastOrNull { it.role == "user" }?.meta)
@@ -1676,6 +1695,7 @@ constructor(
         val scopeNow = mentionedAgent?.takeIf { (resolved as? ConversationScope.AgentChat)?.agent?.id != it.id }
             ?.let { a -> ConversationScope.AgentChat(resolved.conversation, a, a.projectId?.let { dao.project(it) }) } ?: resolved
         if (scopeNow !== resolved) meta.put(AS_AGENT_META, JSONObject().put("id", mentionedAgent!!.id).put("name", mentionedAgent.name))
+        check(scopeNow !is ConversationScope.Room) { "A shared chat speaks through one member or an agent a turn; no provider request was sent." }
         scopeRef = scopeNow
         // Immutable model policy/target for THIS turn. A picker change while this job is
         // running affects the next turn only; text and image work share this snapshot.
@@ -1824,10 +1844,11 @@ constructor(
         // A user-requested image action is resolved before prose. Character photo autonomy is
         // a separate, opt-in capability: the non-OFF modes may offer an unsolicited
         // photo during an ordinary text turn, subject to PhotoDecisionEngine at execution.
-        val characterAutonomy = scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
-        val imageAvailable = r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || r.routed?.intent?.isImage == true || characterAutonomy)
+        val inRoom = scopeNow.conversation.kind == ConversationType.ROOM
+        val characterAutonomy = !inRoom && scopeNow is ConversationScope.CharacterChat && PhotoPolicy.of(scopeNow.character).let { it.allowSpontaneous && !it.requireExplicit }
+        val imageAvailable = !inRoom && r.turnImageRoute.availability == ModelResolver.ImageAvailability.AVAILABLE && (scopeNow !is ConversationScope.CharacterChat || r.routed?.intent?.isImage == true || characterAutonomy)
         // The character may start a video itself only when its own video settings allow it.
-        val videoAvailable = scopeNow is ConversationScope.CharacterChat &&
+        val videoAvailable = !inRoom && scopeNow is ConversationScope.CharacterChat &&
             dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, ToolRegistry.CHARACTER_VIDEO_TOOL, false) && characterVideoTarget(scopeNow) != null
         val selection = ToolRegistry.select(scopeNow, info, localTools, web == WebAccess.LOCAL_TOOL, imageAvailable, videoAvailable)
         // The tool rules travel with the tools this request offers (ContextAssembler): a character «only on request»
@@ -2633,6 +2654,11 @@ constructor(
     private suspend fun resolveTurnIntent(scope: ConversationScope, user: Message, forceImage: Boolean,
         textTarget: Pair<ProviderEntity, ModelEntity>, imageRoute: ModelResolver.ImageResolution):
         Pair<dev.flak.ai.domain.visual.RoutedIntent, dev.flak.ai.domain.visual.RouterContext> {
+        // A shared chat talks in words (ROOM-01): one member's offer is never another's photo, and no photo of anyone is sent
+        // there in the first version (docs/CHARACTER_ROOM_DESIGN.md § 9).
+        if (scope.conversation.kind == ConversationType.ROOM)
+            return dev.flak.ai.domain.visual.RoutedIntent(dev.flak.ai.domain.visual.ImageIntent.TEXT_RESPONSE, 1.0, "shared chat: words only") to
+                visual.routerContext(scope, user, false)
         if (!MediaModule.PHOTO.enabled(preferences.values.first())) {
             val context = visual.routerContext(scope, user, forceImage)
             if (scope is ConversationScope.CharacterChat) {
@@ -2665,12 +2691,15 @@ constructor(
     private fun afterAnswer(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, turnId: String, rootTurnId: String = "", reply: Message? = null) {
         background.update { it + 1 }
         // A declining reply is judged on this turn (no request waits for it).
-        val judging = scope is ConversationScope.CharacterChat && reply != null && continuity.expectJudgement(reply)
+        val judging = scope is ConversationScope.CharacterChat && scope.conversation.kind != ConversationType.ROOM && reply != null && continuity.expectJudgement(reply)
         this.scope.launch(CallCost(scope.conversation.id, turnId, CallCost.EXTRACTION, rootTurnId)) {
             try {
                 val c = dao.conversation(scope.conversation.id) ?: return@launch
                 // A temporary chat leaves no trace in the character's state or anyone's memory.
                 if (c.incognito) return@launch
+                // A shared chat's rows are several speakers' (ROOM-01): no member's memory or state is read from them; what they
+                // learn from each other goes through RoomLearning, filtered for the user's good.
+                if (c.kind == ConversationType.ROOM) return@launch
                 val history = dao.recentHistory(c.id, 20)
                 val lastUser = history.lastOrNull { it.role == "user" }
                 val config = JSONObject(c.memoryConfig.ifBlank { "{}" })

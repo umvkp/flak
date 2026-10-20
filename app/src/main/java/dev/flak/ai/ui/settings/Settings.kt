@@ -369,6 +369,11 @@ internal fun ExperimentalFeatures(vm: SettingsViewModel) {
                 modifier = Modifier.testTag("exp-compose-text")) { on -> vm.set(composeText.key, on.toString()) }
         }
         SettingsGroup {
+            val rooms = dev.flak.ai.domain.proactive.ExperimentalFeature.CHARACTER_ROOMS
+            SettingsSwitch(stringResource(rooms.titleRes), stringResource(rooms.descriptionRes), rooms.enabled(values),
+                modifier = Modifier.testTag("exp-rooms")) { on -> vm.set(rooms.key, on.toString()) }
+        }
+        SettingsGroup {
             SettingsSwitch(stringResource(R.string.exp_proactive_title), stringResource(R.string.exp_proactive_description), settings.active) { on ->
                 if (!on) vm.setProactive(false)
                 else if (settings.characters.isEmpty()) { enableAfterPick = true; picking = true }

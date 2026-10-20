@@ -178,14 +178,16 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         dev.flak.ai.ui.models.LocalModelNames provides modelNames,
         LocalMessageFeedback provides feedbackAction,
         LocalRoleMark provides roleMarkAction.takeIf { state.ownerType == ConversationType.CHARACTER },
-        LocalBrandedWaiting provides (state.ownerType != ConversationType.CHARACTER),
-        LocalReplyBubble provides (state.ownerType == ConversationType.CHARACTER),
-        LocalGrowSmoothly provides (state.ownerType == ConversationType.CHARACTER),
+        // A shared chat looks like a character chat: its members' replies in bubbles (ROOM-02).
+        LocalBrandedWaiting provides (state.ownerType != ConversationType.CHARACTER && state.ownerType != ConversationType.ROOM),
+        LocalReplyBubble provides (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.ROOM),
+        LocalGrowSmoothly provides (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.ROOM),
         LocalComposeProse provides composeText,
         LocalModelOwnMark provides developmentAction.takeIf { state.ownerType == ConversationType.CHARACTER },
         LocalReadAloud provides readAloudAction,
         LocalReadingMessageId provides readingMessageId,
         LocalVoiceJobs provides voiceJobs,
+        LocalRoomTalk provides vm::setRoomTalking,
     ) {
         ChatScreen(
             state,
@@ -268,7 +270,7 @@ fun ChatScreen(
     val currentItems by rememberUpdatedState(items)
     val scroll = remember(listKey) {
         ChatScrollController(list, savedViewport?.follow ?: true, nearEndPx, glideStepPx,
-            anchorTurns = state.conversation?.kind != dev.flak.ai.data.ConversationType.CHARACTER,
+            anchorTurns = state.conversation?.kind != dev.flak.ai.data.ConversationType.CHARACTER && state.conversation?.kind != dev.flak.ai.data.ConversationType.ROOM,
             screenPx = screenPx,
             topLiftPx = with(density) { (ChatSurfaceTokens.topScrollClearance - ChatSurfaceTokens.anchorTopGap).roundToPx() },
             readFromStart = { key -> !isMediaTurn(currentItems.lastOrNull { it.key == key }) })
@@ -473,6 +475,13 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                     if (c != null && !c.incognito && c.kind != ConversationType.MAIN)
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.shell_new_temporary_chat), { menu = false; callbacks.newIncognito() },
                             Icons.Outlined.VisibilityOff, modifier = Modifier.testTag("chat-new-temporary"))
+                    // A shared chat: its members talk on their own, or wait (ROOM-02).
+                    val roomTalk = LocalRoomTalk.current
+                    c?.let { dev.flak.ai.data.ChatConfig.of(it).room }?.takeIf { c.kind == ConversationType.ROOM && roomTalk != null }?.let { room ->
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(if (room.autonomous) R.string.room_talk_pause else R.string.room_talk_resume),
+                            { menu = false; roomTalk?.invoke(!room.autonomous) },
+                            if (room.autonomous) Icons.Outlined.PauseCircle else Icons.Outlined.PlayCircle, modifier = Modifier.testTag("room-talk"))
+                    }
                     if (c != null) {
                         if (!c.incognito) {
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_rename), { menu = false; callbacks.rename() }, Icons.Outlined.DriveFileRenameOutline)
@@ -725,3 +734,6 @@ internal fun rememberSmoothKeyboard(): SmoothKeyboard {
     val end = (target.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0)
     return remember(end, ime, nav, density) { SmoothKeyboard(end) { (ime.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0) } }
 }
+
+/** Pause or let a shared chat's members talk on their own ([ChatViewModel.setRoomTalking]); null outside the chat screen. */
+val LocalRoomTalk = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }

@@ -34,6 +34,14 @@ sealed interface ConversationScope {
         override val project: Project?,
     ) : ConversationScope
 
+    /**
+     * A shared chat of several characters and the user (docs/CHARACTER_ROOM_DESIGN.md). It has no voice of its own: each turn
+     * runs as one member's [CharacterChat] on this conversation ([dev.flak.ai.domain.ChatSettings.roomSpeaker]).
+     */
+    data class Room(override val conversation: Conversation, val members: List<Character>) : ConversationScope {
+        override val project: Project? = null
+    }
+
     /** Owner was deleted: retain history, but never silently execute as an ordinary chat. */
     data class Orphaned(override val conversation: Conversation) : ConversationScope {
         override val project: Project? = null
@@ -46,6 +54,7 @@ sealed interface ConversationScope {
                 is ProjectChat -> "Project"
                 is AgentChat -> "Agent"
                 is CharacterChat -> "Character"
+                is Room -> "Room"
                 is Orphaned -> "Chat (owner deleted)"
             }
 }
@@ -73,6 +82,17 @@ constructor(private val dao: LumaDao, private val characters: CharacterDao) {
                     val profile = dev.flak.ai.domain.character.CharacterProfile.parse(ch.profile)
                     ConversationScope.CharacterChat(c, ch, characters.state(ch.id), ch.projectId?.takeIf { profile.useProjectContext }?.let { dao.project(it) })
                 } ?: ConversationScope.Orphaned(c)
+            // Members deleted since are left out; a room with fewer than two left cannot talk.
+            ConversationType.ROOM ->
+                c.config.room?.members.orEmpty().mapNotNull { characters.character(it) }
+                    .takeIf { it.size >= 2 }?.let { ConversationScope.Room(c, it) } ?: ConversationScope.Orphaned(c)
+        }
+
+    /** One member's turn in a room: that character's own chat scope on the room's conversation. */
+    suspend fun member(room: ConversationScope.Room, characterId: String): ConversationScope.CharacterChat? =
+        room.members.firstOrNull { it.id == characterId }?.let { ch ->
+            val profile = dev.flak.ai.domain.character.CharacterProfile.parse(ch.profile)
+            ConversationScope.CharacterChat(room.conversation, ch, characters.state(ch.id), ch.projectId?.takeIf { profile.useProjectContext }?.let { dao.project(it) })
         }
 }
 

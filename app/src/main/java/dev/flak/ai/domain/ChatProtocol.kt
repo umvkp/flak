@@ -1005,5 +1005,12 @@ fun otherParticipantNote(name: String, text: String, limit: Int): String {
     return "[$name, another participant of this chat, answered the user here. These are $name's words, not yours:]\n$body"
 }
 
+/**
+ * Another member's line in a shared chat, as the member whose turn it is reads it (ROOM-01): said in the room, to the user or
+ * to the others, and never this member's own words — replayed as an assistant line, it would be hers.
+ */
+fun roomMemberNote(name: String, text: String): String =
+    "[$name, another member of this shared chat, said this. These are $name's words, not yours:]\n${text.trim()}"
+
 /** What logcat may show of a character's words: the text only in a debug build, else its length (AUDIT 2.0 #14). */
 fun loggedSpan(span: String, debug: Boolean): String = if (debug) span.take(160) else "${span.length} chars"

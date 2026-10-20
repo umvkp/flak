@@ -54,6 +54,8 @@ class CallCost(
         const val SUMMARY = "summary"
         const val VOICE_DECISION = "voice_decision"
         const val WEB_LEARNING = "web_learning"
+        /** A shared chat reading what its members taught each other (ROOM-03). */
+        const val ROOM_LEARNING = "room_learning"
         /** A message the character wrote first (proactive messages); recorded for the message it became. */
         const val PROACTIVE = "proactive"
         /** The query embedding of a turn's project knowledge retrieval. */

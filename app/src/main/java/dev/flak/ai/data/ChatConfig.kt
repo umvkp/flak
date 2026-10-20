@@ -49,9 +49,11 @@ data class ChatConfig(
      * chat with Yulia opened on Ember-1 (her profile model) without the user choosing it.
      */
     val chooseModel: Boolean? = null,
+    /** A shared chat's members and how it talks ([ConversationType.ROOM]); null in every other chat. */
+    val room: RoomSetup? = null,
 ) {
-    /** «As in the global settings»: the chat's own choices; [chooseModel] is how the chat was made, not a setting. */
-    val inheritsEverything get() = copy(chooseModel = null) == ChatConfig()
+    /** «As in the global settings»: the chat's own choices; [chooseModel] and [room] are how the chat was made, not settings. */
+    val inheritsEverything get() = copy(chooseModel = null, room = null) == ChatConfig()
 
     fun toJson(): String =
         JSONObject()
@@ -74,6 +76,7 @@ data class ChatConfig(
                 speechModel?.let { put("speechModel", it) }
                 speechVoice?.let { put("speechVoice", it) }
                 chooseModel?.let { put("chooseModel", it) }
+                room?.let { put("room", it.toJson()) }
             }
             .toString()
 
@@ -101,6 +104,7 @@ data class ChatConfig(
                 speechModel = str("speechModel")?.takeIf { it.isNotBlank() },
                 speechVoice = str("speechVoice")?.takeIf { it.isNotBlank() },
                 chooseModel = bool("chooseModel"),
+                room = o.optJSONObject("room")?.let(RoomSetup::parse),
             )
         }
 
@@ -109,3 +113,25 @@ data class ChatConfig(
 }
 
 val Conversation.config: ChatConfig get() = ChatConfig.parse(chatConfig)
+
+/**
+ * A shared chat ([ConversationType.ROOM]): its [members] (character ids, in order), whether they talk on their own
+ * ([autonomous]) and how fast ([pace]: SLOW | NATURAL | LIVELY), whether they learn from each other ([learning]).
+ */
+data class RoomSetup(
+    val members: List<String>,
+    val autonomous: Boolean = true,
+    val pace: String = "NATURAL",
+    val learning: Boolean = true,
+) {
+    fun toJson(): JSONObject = JSONObject().put("members", JSONArray(members)).put("autonomous", autonomous).put("pace", pace).put("learning", learning)
+
+    companion object {
+        fun parse(o: JSONObject) = RoomSetup(
+            members = o.optJSONArray("members")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+            autonomous = o.optBoolean("autonomous", true),
+            pace = o.optString("pace", "NATURAL").ifBlank { "NATURAL" },
+            learning = o.optBoolean("learning", true),
+        )
+    }
+}

@@ -185,6 +185,33 @@ constructor(
 
     fun newChat(target: Target = Target.Main) = session.leaving { newChatNow(target) }
 
+    /** «Спільний чат персонажів» is on (Settings → Додаткові можливості): the drawer offers a new room. */
+    val roomsEnabled: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.CHARACTER_ROOMS.enabled(it) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** The characters a room can be made of. */
+    val roomCandidates: StateFlow<List<dev.flak.ai.data.Character>> = characters.characters().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** A new shared chat of [memberIds] (2–4 characters, in the order chosen), opened at once (ROOM-02). */
+    fun newRoom(memberIds: List<String>) = session.leaving {
+        session.open(null)
+        val pending = session.beginOwnerChat()
+        viewModelScope.launch {
+            try {
+                val members = memberIds.mapNotNull { characters.character(it) }
+                val room = members.takeIf { it.size >= 2 }?.let { m -> Conversation.room(m.joinToString(", ") { it.name }, m.map { it.id }) }
+                if (room != null) dao.save(room)
+                session.completeOwnerChat(pending, room)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                session.completeOwnerChat(pending, null)
+                throw e
+            } catch (e: Exception) {
+                session.completeOwnerChat(pending, null)
+                notices.error(AppLanguageSettings.text(appContext, R.string.shell_cannot_open_chat), e.message.orEmpty())
+            }
+        }
+    }
+
     private fun newChatNow(target: Target, incognito: Boolean = false) {
         if (target == Target.Unavailable) {
             notices.error(AppLanguageSettings.text(appContext, R.string.shell_cannot_open_chat))
@@ -401,6 +428,7 @@ private fun Shell(shell: ShellViewModel) {
     var chatSpeechPicker by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
+    var pickingRoom by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         shell.notices.events.collectLatest { n ->
             snackbar.currentSnackbarData?.dismiss()
@@ -480,7 +508,16 @@ private fun Shell(shell: ShellViewModel) {
                 onNavigate = ::go,
                 onRename = { renaming = it },
                 onDelete = { deleting = it },
+                onNewRoom = { pickingRoom = true },
             )
+    }
+    if (pickingRoom) {
+        val candidates by shell.roomCandidates.collectAsStateWithLifecycle()
+        dev.flak.ai.ui.room.RoomPicker(candidates, onCreate = { ids ->
+            pickingRoom = false
+            shell.newRoom(ids)
+            go(Routes.CHAT)
+        }, dismiss = { pickingRoom = false })
     }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Leaving a screen always hides the keyboard.
@@ -802,6 +839,7 @@ private fun DrawerContent(
     onNavigate: (String) -> Unit,
     onRename: (Conversation) -> Unit,
     onDelete: (Conversation) -> Unit,
+    onNewRoom: () -> Unit = {},
 ) {
     val chats by shell.conversations.collectAsStateWithLifecycle()
     val current by shell.current.collectAsStateWithLifecycle()
@@ -841,6 +879,10 @@ private fun DrawerContent(
             NavRow(themedIcon("character", dev.flak.ai.ui.components.FlakIcons.characters), stringResource(R.string.shell_characters), route.startsWith("character")) { onNavigate("characters") }
             NavRow(dev.flak.ai.ui.components.FlakIcons.agents, stringResource(R.string.shell_agents), route.startsWith("agent")) { onNavigate("agents") }
             NavRow(dev.flak.ai.ui.components.FlakIcons.research, stringResource(R.string.shell_deep_research), route.startsWith("research")) { onNavigate("research") }
+            // «Спільний чат персонажів» (experimental): a room of several characters and the user.
+            val rooms by shell.roomsEnabled.collectAsStateWithLifecycle()
+            if (rooms) NavRow(themedIcon("character", dev.flak.ai.ui.components.FlakIcons.characters), stringResource(R.string.room_new), false,
+                Modifier.testTag("drawer-new-room"), onClick = onNewRoom)
         }
         HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         // Chat list: pinned group + a single flat "Recent" group, like ChatGPT's single Recent

@@ -30,7 +30,10 @@ enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes v
      * 2026-10-19: only this path fades each new word in (the user: «плавна поява тексту як у Claude, Grok чи Gemini»); the
      * TextView path parsed off the main thread and showed the reveal a parse later, in jerks (Pixel 10 recording 04:47).
      */
-    COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description, defaultOn = true);
+    COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description, defaultOn = true),
+
+    /** Shared chats of several characters and the user (docs/CHARACTER_ROOM_DESIGN.md): the drawer offers «Нова кімната». */
+    CHARACTER_ROOMS("exp.rooms.enabled", R.string.exp_rooms_title, R.string.exp_rooms_description);
 
     fun enabled(values: Map<String, String>) = values[key]?.let { it == "true" } ?: defaultOn
 }

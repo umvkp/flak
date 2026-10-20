@@ -12,7 +12,10 @@ enum class ConversationType {
     MAIN,
     PROJECT,
     AGENT,
-    CHARACTER;
+    CHARACTER,
+
+    /** A shared chat of several characters and the user (docs/CHARACTER_ROOM_DESIGN.md, experimental). */
+    ROOM;
 
     companion object {
         fun of(value: String?) = entries.find { it.name == value } ?: MAIN

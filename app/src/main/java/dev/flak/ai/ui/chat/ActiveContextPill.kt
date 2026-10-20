@@ -57,12 +57,14 @@ fun ActiveContextPill(
         ConversationType.AGENT -> state.agentName?.takeIf { it.isNotBlank() }
         ConversationType.PROJECT -> null
         ConversationType.MAIN -> null
+        ConversationType.ROOM -> state.conversation?.title?.takeIf { it.isNotBlank() }
     }
     val projectLabel = state.projectName?.takeIf { it.isNotBlank() }
     val fileCount = state.attachments.size
     val hasContext = (projectLabel != null && state.ownerType == ConversationType.PROJECT) ||
         (state.ownerType == ConversationType.CHARACTER && ownerLabel != null) ||
         (state.ownerType == ConversationType.AGENT && ownerLabel != null) ||
+        (state.ownerType == ConversationType.ROOM && ownerLabel != null) ||
         state.incognito ||
         fileCount > 0
     if (!hasContext) return
@@ -71,6 +73,7 @@ fun ActiveContextPill(
         state.incognito -> Icons.Outlined.VisibilityOff to stringResource(R.string.chat_temporary_chat)
         state.ownerType == ConversationType.CHARACTER -> null to (ownerLabel ?: stringResource(R.string.chat_character))
         state.ownerType == ConversationType.AGENT -> null to (ownerLabel ?: stringResource(R.string.chat_agent))
+        state.ownerType == ConversationType.ROOM -> null to (ownerLabel ?: stringResource(R.string.room_title_default))
         projectLabel != null -> Icons.Outlined.Folder to projectLabel
         else -> null to stringResource(R.string.chat_context_label)
     }

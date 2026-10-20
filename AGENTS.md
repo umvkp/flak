@@ -59,6 +59,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Shared character chat — rooms (2026-10-20, 6.0.0-rc.14, experimental, `docs/CHARACTER_ROOM_DESIGN.md`)
+- The user: «терміново роби спільний чат»; learning «лише хорошому, в інтересах юзера». `ConversationType.ROOM` with `ChatConfig.room` (`RoomSetup`: members, autonomous, pace, learning) — no schema migration; `ConversationScope.Room`, and each turn runs as one member's `CharacterChat` on the room (`ChatSettings.roomSpeaker`, `ROOM_SPEAKER_META` on the reply). An agent named with «@» answers there as anywhere.
+- `RoomEngine` (one queue a room): the user's tags first, then a member named in the last line, else the one silent longest (`RoomTurns`); on its own with pauses, ≤ 12 lines without the user, ≤ 30 an hour, no background work; «[SKIP]» deletes the line. `RoomLearning` every 8 lines: kept only with no harm named and a benefit to the user (`RoomLearningRules`), as the learner's knowledge with a `room:` source (shown whatever Web learning says).
+- In a room: words only (no photo/video tool, the member is told she cannot send them), no memory extraction, state or out-of-role judgement from its rows — they are several speakers'. Keep these until a design for media and memory in rooms is agreed.
+
 ### Invisible sentences, offers that make the photo, offers with closeness, her repeated words (2026-10-20, after 6.0.0-rc.12)
 - UI-22 (Pixel 10 rc.12 09:09, Ksyusha: «інколи занадто великі відступи … анімація … дьоргана»): the second sentence of each paragraph was laid out and never drawn. The fade's frame loop was keyed on «fading», read before apply() ended the run in the same composition; on the device the loop resumes after the frame's recomposition and was never started again for a portion that came after a pause (sentences a second apart since LAT-01). It is keyed on `WordFade.runs`, and a run's portions start at its first frame (the stale clock made them pop in whole). Robolectric's frame order does not reproduce the stall: keep the unit test of the run mechanism.
 - IMG-53: her offer and the user's yes make the photo under any photo setting; an offer to show with no photo word («Хочеш, покажу, як я зараз лежу?») is an offer (`MediaItem.Kind.SHOW`) the decision reads; showing later or in person is not.

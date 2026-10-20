@@ -274,6 +274,8 @@ class MessageMeta(raw: String) {
     val imageFailure = NormalizedError.from(o.optJSONObject("imageFailure"))
     /** Name of the agent that answered when it was named with «@» in this chat. */
     val asAgent: String = o.optJSONObject(dev.flak.ai.domain.AS_AGENT_META)?.optString("name").orEmpty()
+    /** The member of a shared chat who said this reply (ROOM-02). */
+    val roomSpeaker: String = o.optJSONObject(dev.flak.ai.domain.ROOM_SPEAKER_META)?.optString("name").orEmpty()
     val noImageModel = o.optJSONObject("imageFailure")?.optBoolean("noImageModel") == true
     val adaptationTried = o.optJSONObject("imageFailure")?.optBoolean("adaptationTried") == true
     /** Image runtime inspector: resolved intent, subject, references, model, compiled prompt. */
@@ -561,6 +563,7 @@ fun AssistantMessage(
         // Keep the actions below the result free of a second copy of the name.
         if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode in setOf("image", "video") || active || message.audio.isNotBlank())) {
             Text(
+                (if (meta.roomSpeaker.isNotBlank()) "${meta.roomSpeaker} · " else "") +
                 (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/') +
                     // How long the model reasoned before it answered: on the name's line, so the reply does not move when it comes.
                     (if (!active && meta.thoughtMs > 0) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),

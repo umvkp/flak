@@ -75,6 +75,10 @@ data class Conversation(
 
         fun agent(agent: Agent) = Conversation(type = ConversationType.AGENT.name, ownerId = agent.id, projectId = agent.projectId, title = agent.name)
 
+        /** A shared chat of [members] (character ids, in order) and the user; it has no owner. */
+        fun room(title: String, members: List<String>) = Conversation(type = ConversationType.ROOM.name, title = title,
+            chatConfig = ChatConfig(room = RoomSetup(members)).toJson())
+
         fun character(character: Character) =
             Conversation(type = ConversationType.CHARACTER.name, ownerId = character.id, projectId = character.projectId, title = character.name)
     }
