@@ -506,7 +506,7 @@ object CharacterImagePromptCompiler {
                     append(name.ifBlank { "the character" })
                     append(" — one specific person, always the same individual")
                     if (hasReferences)
-                        append("; her face exactly as in the face reference images: same face and facial proportions, same eye colour, same skin tone, same apparent age; the reference images give only her face, her body, figure and proportions are as Appearance says. Outfit, hairstyle, pose, lighting, background and camera angle may change; the face may not. Do not replace them with a different or generic person")
+                        append("; her face exactly as in the face reference images: same face shape, features, eye colour, skin tone and apparent age; the reference images give only her face, her body, figure and proportions are as Appearance says. Her expression, gaze, head angle and facial lighting are this photo's, not the references'. Outfit, hairstyle, pose, lighting, background and camera angle may change. Do not replace them with a different or generic person")
                     // Promised only when there is a description: Yulia (2026-10-18 backup) had none, and «as described below» was
                     // followed by nothing (the user's permission, docs/PHOTO_FREEZE.md).
                     else if (appearance.isNotBlank()) append("; keep the same face in every photo, as described below")
@@ -1363,10 +1363,14 @@ internal fun characterPhotoInput(
         val conciseAppearance = cast?.appearance?.takeIf { it.isNotBlank() } ?: conciseAppearance(identity, if (faceReference) 300 else 900)
         // The reference gives the face only; her body is the profile's (the user, 2026-10-19: «з референсів брати лише обличчя, фігура
         // й тіло — з мого опису в профілі»): «same … build» copied a slim reference selfie over «великі груди».
+        // The reference gives who she is, never how she looks at this moment (the user, 2026-10-20: «з референсів бери лише
+        // ідентичність …, а вираз, погляд, поворот голови й світло на обличчі — з моменту цього фото»): «the face may not [change]»
+        // brought the reference's closed-lip half smile and head tilt into the photos of 03:16 and 03:24 (IMG-52).
         if (faceReference)
-            append(" — her face exactly as in the face reference images: same face, facial proportions, eye colour, skin tone and apparent age; the reference images give only her face")
+            append(" — her face exactly as in the face reference images: same face shape, features, eye colour, skin tone and apparent age; the reference images give only her face")
                 .append(if (conciseAppearance.isNotBlank()) ", her body, figure and proportions are as Appearance below says" else "")
-                .append("; outfit, hair, pose, light, background and camera angle may change, the face may not")
+                .append("; her expression, gaze, head angle and facial lighting are this photo's, not the references'")
+                .append("; outfit, hair, pose, light, background and camera angle may change")
         // «As described below» only when something is (the user's permission, 2026-10-18, docs/PHOTO_FREEZE.md).
         else if (conciseAppearance.isNotBlank()) append(" — the same person and face in every photo, as described below")
         append(".\n")

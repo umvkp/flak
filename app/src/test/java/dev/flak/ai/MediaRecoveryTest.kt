@@ -609,6 +609,26 @@ class MediaRecoveryTest {
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
     }
 
+    /**
+     * IMG-52: the reference gives who she is (face shape, features, eye colour, skin tone, apparent age), never how she looks at
+     * this moment: her expression, gaze, head angle and the light on her face are the photo's own. «The face may not [change]»
+     * brought the reference's closed-lip half smile and head tilt into the photos of 2026-10-20 03:16 and 03:24 (the user's
+     * permission, docs/PHOTO_FREEZE.md).
+     */
+    @Test
+    fun theReferenceGivesWhoSheIsAndTheMomentGivesHerExpression() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"shower","composition":"three-quarter view from the side","face_in_frame":true,"emotional":"eyes closed, relaxed under the warm water","others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь фото з душу").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.contains("her face exactly as in the face reference images: same face shape, features, eye colour, skin tone and apparent age"))
+        assertTrue(prompt, prompt.contains("her expression, gaze, head angle and facial lighting are this photo's, not the references'"))
+        assertFalse("the reference no longer fixes the whole face: $prompt", prompt.contains("the face may not"))
+        assertTrue("the moment's expression is the photo's own: $prompt", prompt.contains("Expression: eyes closed, relaxed under the warm water"))
+    }
+
     /** IMG-51: someone else is in her photo only with the user's words that ask for them; otherwise the brief is asked once more. */
     @Test
     fun someoneElseInHerPhotoNeedsTheUsersWordsOrTheBriefIsAskedAgain() {
@@ -831,4 +851,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "d5aec52b0ec06c0d03493d00dc16b3295ee39443b39933d9f3b12f2dab365828"
+private const val FROZEN_PHOTO_FINGERPRINT = "8d19ec67570420120993d2ff67456d5e927fbcdb4d4d6bac095924fd63daab65"
