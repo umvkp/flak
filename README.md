@@ -4,7 +4,7 @@ Native Android BYOK AI client: chats, characters, agents, projects, image genera
 
 ## Current state — 2026-10-19
 
-**FlaK 6.0.0-rc.11** (code 193) on `main` (the one development branch, pushed to `origin/main`): APK SHA-256 `0d1ca73ad72c5eabd7b3ed4fd5e2b34bd44ebb553df7b6db96e967a8f1efc101` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-6.0.0-rc.11/`, installed on Pixel 10. Full JVM/Robolectric suite 2004/2004, lint 0 errors. 6.0: the main chat's word-by-word fade and «FlaK G» theme, agent datasets in on-device SQLite and Google Docs writing, the character photo fixes (hands, the body from the profile, nobody unasked in the frame) and Venice images for adult photos. Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
+**FlaK 7.0.0** (code 204), built from `7118580` on `claude/chat-text-flickering-a4b7a1` (off `main` `17525b1`): APK SHA-256 `7f30ead7a22f1e956b1f652ea7b927cfc752dd3063b35d0380eed32c943b6e43` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-7.0.0/`; not installed on the phone yet. Full JVM/Robolectric suite 2081/2081, lint 0 errors. 7.0: the main chat's fast text without shimmer and «Міркую…» without «Пише…», agents working in parallel with an optional answer check, agent data and tool fixes (`docs/AUDIT_2026-10-21.md`). Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
 
 ## Earlier — 2026-10-14
 
