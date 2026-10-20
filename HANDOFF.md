@@ -1,3 +1,10 @@
+## 6.0.0-rc.13 (2026-10-20, VERSION_CODE 195): no invisible sentences, offers that make the photo, her repeated words
+
+- The user on rc.12 (Pixel 10, 09:09, Ksyusha): «інколи занадто великі відступи … анімація … дьоргана». Backup `backups/2026-10-20-rc12-gaps/`: the reply text was whole; the second sentence of each paragraph was laid out and never drawn (UI-22, fade loop not restarted after a pause).
+- Also IMG-53 (an offer to show with no photo word, and the user's yes, make the photo under any photo setting), IMG-54 (she may offer a photo once closeness and trust have grown), REP-01 (her repeated words named to her per turn). Commit `894add4`.
+- rc.13 (APK `e2a52cde…8ea0`, `releases/FlaK-6.0.0-rc.13/`, GriM v2): full suite 2026/2026, lintDebug 0 errors; installed on Pixel 10 over rc.12, data kept, launches without a crash. The fade and the offers are not checked on the device by hand.
+- Shared character chat: design `docs/CHARACTER_ROOM_DESIGN.md`; the user asked to build it at once (2026-10-20).
+
 ## 6.0.0-rc.12 (2026-10-20, VERSION_CODE 194): Character System audit
 
 - The user's task «Комплексний аудит і стабілізація Character System у FlaK». Evidence and findings: `docs/CHARACTER_AUDIT_2026-10-20.md` (backup `backups/2026-10-20-character-audit/`, Ksyusha's chat «Юля» 22:43–03:50, and every backup of 12–20.10).
