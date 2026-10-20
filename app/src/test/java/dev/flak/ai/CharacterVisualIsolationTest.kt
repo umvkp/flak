@@ -638,6 +638,51 @@ class CharacterVisualIsolationTest {
         assertEquals("[]", words.images)
     }
     /**
+     * IMG-53 (the user, 2026-10-20: «персонаж має сам інколи ігрово пропонувати скинути фото ("хочеш скину фото?") і після
+     * підтвердження користувача ("ммм звісно хочу") скидати його без проблем»). With photos only on the user's request — Ksyusha's
+     * setting — her offer in words is still hers to make, and the user's yes to it, whatever its words, is the request: one
+     * decision, one photo (IMG-10, ROUTE-01).
+     */
+    @Test
+    fun herPlayfulOfferAndTheUsersYesMakeThePhoto() {
+        val b64 = java.util.Base64.getEncoder().encodeToString(png())
+        val decisions = mutableListOf<String>()
+        var images = 0
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
+                body.contains("CHARACTER_TURN_DECISION") -> {
+                    synchronized(decisions) { decisions += body }
+                    answer(JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", Fixtures.latestUserTurn(body)).put("scene_continuation", true).toString())
+                }
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "PORTRAIT").put("location", "living room, on the sofa").toString())
+                else -> sse("Лови 😏")
+            }
+        }
+        val c = character("playful-offer", "Ксюша", "", refSeed = 47)
+        runBlocking {
+            assertEquals("photos only on the user's request", "OFF", characters.character("playful-offer")!!.photoAutonomy)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що робиш?", created = 1_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Валяюсь на дивані в твоїй футболці 😌 Хочеш, скину фото?", status = "Completed", created = 2_000))
+        }
+        val photo = send(c, "ммм звісно хочу")
+        assertEquals("her offer took the yes to the decision", 1, decisions.size)
+        assertTrue(decisions.single(), decisions.single().contains("Хочеш, скину фото?"))
+        assertEquals("one photo", 1, images)
+        assertEquals(1, JSONArray(photo.images).length())
+        // The same with no photo word in her offer, and a bare «Так»: it was words, and no photo came.
+        runBlocking { dao.save(Message(conversationId = c.id, role = "assistant", text = "Хочеш, покажу, як я зараз лежу? 😏", status = "Completed", created = System.currentTimeMillis())) }
+        val second = send(c, "Так")
+        assertEquals("the offer to show reached the decision", 2, decisions.size)
+        assertTrue(decisions.last(), decisions.last().contains("offers to show the user something without naming a photo"))
+        assertEquals("a second photo", 2, images)
+        assertEquals(1, JSONArray(second.images).length())
+    }
+
+    /**
      * ROUTE-11 (Character System 5.0 research): her offer A was replaced by offer B, and «Ок» answers B. FlaK keeps no stored
      * offer and no cached decision; the decision reads the exchange with her latest line, B, last and whole. One photo.
      */
@@ -895,7 +940,7 @@ class CharacterVisualIsolationTest {
         val c = character("own-call-refused", "Юля", "", refSeed = 45)
         runBlocking {
             characters.save(characters.character(c.ownerId!!)!!.copy(photoAutonomy = "NATURAL"))
-            dao.save(Message(conversationId = c.id, role = "assistant", text = "Хочеш, покажу, як я зараз лежу? 😏", status = "Completed"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Лежу ось, нікуди не поспішаю 😏", status = "Completed"))
         }
         send(c, "Так")
         val result = synchronized(toolResults) { toolResults.single() }

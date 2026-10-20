@@ -254,9 +254,11 @@ internal fun fadedIn(text: AnnotatedString, live: Boolean, color: Color): Annota
     val fade = remember { WordFade(if (live) 0 else text.length) }
     val clock = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     fade.observe(text.length, live, clock.longValue)
-    val fading = fade.fading
-    androidx.compose.runtime.LaunchedEffect(fading) {
-        if (!fading) return@LaunchedEffect
+    // One frame loop per run of fades, started again for every run (UI-22). Keyed on whether it was fading, the loop that ended
+    // with the last fade was never started for the next portion when this composition read «fading» before apply() ended it:
+    // on Pixel 10 the loop resumes after the frame's recomposition, and the second sentence of each paragraph of Ksyusha's reply
+    // (sentences a second apart, LAT-01) stayed transparent for good, its place laid out — «занадто великі відступи».
+    androidx.compose.runtime.LaunchedEffect(fade.runs) {
         while (fade.fading) androidx.compose.runtime.withFrameNanos { now -> clock.longValue = now / 1_000_000 }
     }
     return fade.apply(text, color, clock.longValue)
@@ -269,6 +271,13 @@ internal class WordFade(private var seen: Int) {
     @Volatile var fading = false
         private set
 
+    /** How many runs of fades have started: a portion that comes when none is fading starts a new one, with its own frame loop. */
+    var runs = 0
+        private set
+
+    /** The frame time the clock stood at when the last run ended: it stands still until the new run's first frame. */
+    private var stoodAt = -1L
+
     /** [now] is the latest frame time (ms), 0 before the first frame. */
     fun observe(length: Int, live: Boolean, now: Long) {
         if (length < seen) {
@@ -277,15 +286,18 @@ internal class WordFade(private var seen: Int) {
             seen = length
         }
         if (length > seen) {
-            if (live) portions += longArrayOf(seen.toLong(), length.toLong(), if (now == 0L) STARTED_AT_FIRST_FRAME else now)
+            // Between runs the clock stands at the last run's final frame: a portion started at that time was already «old» at the
+            // next frame and popped in whole, with no fade. It starts at the first frame of its run instead.
+            if (live) portions += longArrayOf(seen.toLong(), length.toLong(), if (now == 0L || !fading) STARTED_AT_FIRST_FRAME else now)
+            if (!fading) stoodAt = now
             seen = length
         }
-        if (portions.isNotEmpty() && !fading) fading = true
+        if (portions.isNotEmpty() && !fading) { fading = true; runs++ }
     }
 
     fun apply(text: AnnotatedString, color: Color, now: Long): AnnotatedString {
         if (portions.isEmpty()) return text
-        portions.forEach { if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L) it[2] = now }
+        portions.forEach { if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L && now != stoodAt) it[2] = now }
         portions.removeAll { it[2] != STARTED_AT_FIRST_FRAME && now - it[2] >= WORD_FADE_MS }
         if (portions.isEmpty()) { fading = false; return text }
         val b = AnnotatedString.Builder(text)

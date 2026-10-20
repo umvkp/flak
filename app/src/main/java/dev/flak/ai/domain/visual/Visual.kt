@@ -539,7 +539,11 @@ constructor(
     private fun describe(item: MediaItem?): String = when (item) {
         null -> "Open media item: none."
         is MediaItem.Offered ->
-            if (item.kind == MediaItem.Kind.VIDEO) "Open media item: the Character's latest line offers a video" + (if (item.scene.isNotBlank()) " (${item.scene.take(300)})" else "") +
+            if (item.kind == MediaItem.Kind.SHOW) "Open media item: the Character's latest line offers to show the user something without naming a photo. " +
+                "In this chat she shows things only in a photo or in words. When she offers to show herself, her body or what she is doing now, " +
+                "the user's agreement to it, in any wording, is GENERATE_NEW (depicts CHARACTER) of what she offered, with any changes the user adds; " +
+                "when she offers to tell, to show later or in person, or something that is no picture, the agreement is TEXT_RESPONSE."
+            else if (item.kind == MediaItem.Kind.VIDEO) "Open media item: the Character's latest line offers a video" + (if (item.scene.isNotBlank()) " (${item.scene.take(300)})" else "") +
                 ". The user's agreement to it, in any wording, is GENERATE_VIDEO of what was offered with the user's changes; never a photo."
             else "Open media item: the Character's latest line offers a photo of herself. The user's agreement to it, in any wording, is GENERATE_NEW " +
                 "(depicts CHARACTER) of what she offered, with any changes the user adds; declining or moving on is TEXT_RESPONSE."

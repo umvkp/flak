@@ -64,6 +64,20 @@ class CharacterIntentDecisionPolicyTest {
         assertFalse(CharacterIntentDecisionPolicy.offersMedia("Хочеш чаю?"))
     }
 
+    /** IMG-53: an offer to show something with no photo word is still an offer; the decision reads what she means. */
+    @Test fun anOfferToShowWithoutAPhotoWordIsAnOffer() {
+        listOf("Хочеш, покажу саме цей момент? ❤️", "Хочеш, покажу, як я зараз лежу? 😏", "Показати тобі, що на мені зараз? 😏", "Можу показати, якщо хочеш?")
+            .forEach { assertTrue(it, CharacterIntentDecisionPolicy.offersToShow(it)) }
+        listOf(
+            "Зробимо чай?",
+            "Ну, побачиш. Скажу що — коли побачиш, як воно на тобі виглядає 🙂 Задоволений?",
+            "Покажу ввечері, без варіантів.",
+            "Якщо хочеш знати, що я там собі купила — то ввечері покажу, без варіантів. Але поки що секрет, домовились? 🙂",
+            "Хочеш, покажу при зустрічі?",
+            "Хочеш, скину фото?",
+        ).forEach { assertFalse(it, CharacterIntentDecisionPolicy.offersToShow(it)) }
+    }
+
     @Test fun pendingImageOperationKeepsSemanticDecision() {
         assertTrue(needs("Добре, продовжуй", context.copy(pendingCharacterPhoto = true)))
     }

@@ -1627,6 +1627,8 @@ constructor(
             val line = listOfNotNull(
                 can.takeIf { it.isNotEmpty() }?.let { "You can send ${it.joinToString(" and ")} in this chat; they reach the user only as their own messages, never through your words." },
                 cannot.takeIf { it.isNotEmpty() }?.let { "Right now you cannot send ${it.joinToString(" or ")}." },
+                // Offers come with closeness (IMG-54): a fact about this chat once the relationship has grown, never before.
+                dev.flak.ai.domain.character.PhotoOffers.LINE.takeIf { o.photoAvailable && dev.flak.ai.domain.character.PhotoOffers.closeEnough(scope.character, scope.state) },
             ).joinToString(" ")
             parts += ContextPart(PartKind.CHARACTER_STATE, line, 0, required = true, title = "Media capability", perTurn = false, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER)
         }
@@ -1681,6 +1683,15 @@ constructor(
                 val files = docs.map { r -> Triple(r.name, runCatching { java.io.File(r.path).readText() }.getOrDefault(""), r.docRole) }.filter { it.second.isNotBlank() }
                 parts += roleGroupedContextParts(PartKind.CHARACTER_REFERENCES, "Reference files from ${scope.character.name}'s profile", files, dev.flak.ai.domain.character.CharacterReferenceStore.MAX_CONTEXT_CHARS, scope.character.name)
             }
+        }
+        // Her own words that keep coming back, not hers by her saved character (REP-01): told per turn, never cut from a reply.
+        if (scope is ConversationScope.CharacterChat) {
+            val c = scope.character
+            val replies = history.take(currentIndex).filter { it.role == "assistant" && it.text.isNotBlank() && !it.meta.contains("imageFailure") }
+                .map { HiddenBlocks.visible(it.text) }
+            val userLines = history.take(currentIndex + 1).filter { it.role == "user" }.takeLast(6).map { it.text }
+            dev.flak.ai.domain.character.RepeatedWords.note(replies, listOf(c.instructions, c.instructionSections, c.profile, c.description, c.canon).joinToString("\n"), userLines)
+                ?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Repeated words", origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }
         }
         val fit = TokenBudget.fit(parts, older, current, budget, query = request.retrieval)
         // Messages this request sends verbatim: the fitted tail of the earlier turns and the current one.

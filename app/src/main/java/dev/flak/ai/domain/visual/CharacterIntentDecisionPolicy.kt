@@ -51,6 +51,22 @@ object CharacterIntentDecisionPolicy {
      */
     fun offersMedia(text: String): Boolean = namesMedia(text) && offerCue.containsMatchIn(text)
 
+    private val showVerb = Regex("(?iu)(?<![\\p{L}])(покажу|показати|покажусь|показатися|подивишся|подивитись|подивитися|глянеш|глянути|побачиш|побачити|показать|посмотришь|увидишь|show you)(?![\\p{L}])")
+
+    /**
+     * The character's line offers, in a question, to show the user something without naming a photo («Хочеш, покажу саме цей
+     * момент? ❤️», Yulia 2026-10-19 17:43; «Хочеш, покажу, як я зараз лежу? 😏»). In a chat she shows only in a picture or in
+     * words; which one she means is the decision's to read (IMG-53). «Зробимо чай?» shows nothing and stays words (ROUTE-02).
+     */
+    fun offersToShow(text: String): Boolean = !namesMedia(text) && '?' in text && offerCue.containsMatchIn(text) && showVerb.containsMatchIn(text) &&
+        !laterOrInPerson.containsMatchIn(text)
+
+    /**
+     * Showing later or in person is no picture now: «Якщо хочеш знати, що я купила — ввечері покажу, домовились?» (Yulia,
+     * 2026-10-18) and «Добре» after it are words, and buy no decision.
+     */
+    private val laterOrInPerson = Regex("(?iu)(?<![\\p{L}])(ввечері|увечері|вечором|завтра|потім|згодом|пізніше|колись|при зустрічі|як приїдеш|коли приїдеш|як прийдеш|коли прийдеш|вживу|наживо|в житті|вечером|позже|при встрече|tonight|later|tomorrow|in person)(?![\\p{L}])")
+
     /** Terms of endearment and fillers: an address, never a request or a consent of its own. */
     val endearments = setOf("зай", "зая", "зайка", "зайчик", "сонце", "сонечко", "кохана", "коханий", "люба", "любий", "мила", "милий", "мась", "ну", "і", "а")
 

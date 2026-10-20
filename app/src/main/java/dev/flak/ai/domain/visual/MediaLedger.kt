@@ -15,7 +15,8 @@ import org.json.JSONObject
  * (Seedream 4.5, Pixel 10, 2026-10-14: «Ксюш» → the same refused request, stopped by IMG-05).
  */
 sealed interface MediaItem {
-    enum class Kind { PHOTO, VIDEO }
+    /** SHOW: she offers to show something without naming a photo or a video; the decision reads what she means (IMG-53). */
+    enum class Kind { PHOTO, VIDEO, SHOW }
 
     /** The character's latest completed line offers a photo or a video; only the next turn can take it. */
     data class Offered(val kind: Kind, val line: Message, val scene: String) : MediaItem
@@ -77,7 +78,8 @@ object MediaLedger {
         if (line.role != "assistant" || line.status != GenerationState.Completed.name || images(line) > 0 || failure(line) != null) return null
         if (dev.flak.ai.domain.outOfRole(line)) return null
         val text = HiddenBlocks.visible(line.text)
-        if (!CharacterIntentDecisionPolicy.offersMedia(text)) return null
+        if (!CharacterIntentDecisionPolicy.offersMedia(text))
+            return if (CharacterIntentDecisionPolicy.offersToShow(text)) MediaItem.Offered(MediaItem.Kind.SHOW, line, "") else null
         val videoScene = meta(line).optString("videoOffer")
         val video = CharacterIntentDecisionPolicy.namesVideo(text) && (!CharacterIntentDecisionPolicy.namesPhoto(text) || videoScene.isNotBlank())
         return MediaItem.Offered(if (video) MediaItem.Kind.VIDEO else MediaItem.Kind.PHOTO, line, if (video) videoScene else "")

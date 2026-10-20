@@ -25,9 +25,11 @@ class WordFadeTest {
         val first = AnnotatedString("Привіт ")
         fade.observe(first.length, live = true, now = 1_000)
         assertEquals(0f, alphaAt(fade.apply(first, white, 1_000), 0)!!, 0.01f)
-        val half = alphaAt(fade.apply(first, white, 1_000 + WORD_FADE_MS / 2), 0)!!
+        // The run's first frame starts its clock.
+        assertEquals(0f, alphaAt(fade.apply(first, white, 1_016), 0)!!, 0.01f)
+        val half = alphaAt(fade.apply(first, white, 1_016 + WORD_FADE_MS / 2), 0)!!
         assertTrue("half way it is mostly in: $half", half in 0.6f..0.99f)
-        val done = fade.apply(first, white, 1_000 + WORD_FADE_MS)
+        val done = fade.apply(first, white, 1_016 + WORD_FADE_MS)
         assertTrue("faded in, the text is plain again", done.spanStyles.isEmpty())
         assertFalse(fade.fading)
     }
@@ -36,11 +38,35 @@ class WordFadeTest {
         val fade = WordFade(seen = 0)
         val text = AnnotatedString("один два три")
         fade.observe(5, live = true, now = 1_000)
+        fade.apply(text, white, 1_016)
         fade.observe(9, live = true, now = 1_120)
         fade.observe(text.length, live = true, now = 1_240)
         val shown = fade.apply(text, white, 1_240)
         val a = alphaAt(shown, 0)!!; val b = alphaAt(shown, 6)!!; val c = alphaAt(shown, 10)!!
         assertTrue("older words are further in: $a > $b > $c", a > b && b > c)
+    }
+
+    /**
+     * UI-22 (Pixel 10 rc.12, 09:09): a character's sentences come a second apart (LAT-01). The portion after a finished run
+     * starts a new run — a new frame loop ([WordFade.runs]) — and fades in from its first frame; the clock that stood still since
+     * the last run never makes it «old» at once. Before, it stayed transparent for good, or popped in whole.
+     */
+    @Test fun aPortionAfterTheLastFadeEndedStartsANewRunAndFadesIn() {
+        val fade = WordFade(seen = 0)
+        val text = AnnotatedString("Та нормальний, чесно. Прокинулась не в гуморі")
+        fade.observe(22, live = true, now = 1_000)
+        assertEquals(1, fade.runs)
+        fade.apply(text, white, 1_016)
+        assertTrue(fade.apply(text, white, 1_400).spanStyles.isEmpty())
+        assertFalse("the first run is over", fade.fading)
+        // A second later the next sentence comes; the clock still stands at the last run's final frame.
+        fade.observe(text.length, live = true, now = 1_400)
+        assertEquals("a new run, so a new frame loop", 2, fade.runs)
+        assertEquals(0f, alphaAt(fade.apply(text, white, 1_400), 30)!!, 0.01f)
+        assertEquals("it starts with the run's first frame, not at once", 0f, alphaAt(fade.apply(text, white, 2_400), 30)!!, 0.01f)
+        assertTrue(alphaAt(fade.apply(text, white, 2_400 + WORD_FADE_MS / 2), 30)!! in 0.6f..0.99f)
+        assertTrue("and ends opaque", fade.apply(text, white, 2_400 + WORD_FADE_MS).spanStyles.isEmpty())
+        assertEquals("the first sentence is never faded again", null, alphaAt(fade.apply(text, white, 2_400), 0))
     }
 
     @Test fun aReplyOpenedLaterIsNotFaded() {

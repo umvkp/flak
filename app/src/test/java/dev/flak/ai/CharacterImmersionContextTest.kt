@@ -259,6 +259,29 @@ class CharacterImmersionContextTest {
         assertFalse(videoOnly.contains("send photos and"))
     }
 
+    /**
+     * IMG-54 (the user, 2026-10-20: «"Хочеш, покажу, як я лежу? 😏" подібне потрібно зробити коли певний рівень довіри виростає»):
+     * she is told she may offer a photo of herself only once the relationship has grown — closeness and trust past a new one's,
+     * no quarrel going on — and only in a chat that can make photos.
+     */
+    @Test
+    fun sheMayOfferAPhotoOnlyOnceTheyHaveGrownClose() = runBlocking {
+        val c = Character(id = "offers-close", name = "Ксюша")
+        characters.save(c)
+        val conv = Conversation.character(c).also { dao.save(it) }
+        dao.save(Message(conversationId = conv.id, role = "user", text = "Що робиш?"))
+        suspend fun system(photo: Boolean = true) = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = photo, toolsAvailable = false)).system
+        val offer = dev.flak.ai.domain.character.PhotoOffers.LINE
+        assertFalse("a new relationship: nothing about offers", system().contains(offer))
+        fun state(tension: Double) = CharacterState(characterId = c.id, lastInteractionAt = System.currentTimeMillis(),
+            relationship = Relationship(label = "spouse", trust = 0.5, tension = tension, closeness = 0.65).toJson().toString())
+        characters.save(state(tension = 0.05))
+        assertTrue("Ksyusha's relationship of 2026-10-20", system().contains(offer))
+        assertFalse("no photo model, no offer", system(photo = false).contains(offer))
+        characters.save(state(tension = 0.7))
+        assertFalse("not in the middle of a quarrel", system().contains(offer))
+    }
+
     /** P1-2 negative path: with no image or video model, only the negative line is present. */
     @Test
     fun mediaCapabilityNegativeLineStillHoldsWhenNoImageOrVideoModel() = runBlocking {

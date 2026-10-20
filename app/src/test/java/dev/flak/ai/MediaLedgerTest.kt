@@ -40,6 +40,8 @@ class MediaLedgerTest {
         assertNull(read(user("Дааай"), her("Фото щойно надсилала — давай трохи згодом?)", JSONObject().put("mediaOffer", true))))
         assertNull("an offer before a newer user turn is gone", read(her("Хочеш фото?"), user("Ні, розкажи краще")))
         assertNull("talk offers nothing", read(user("Привіт"), her("Зробимо чай?")))
+        assertEquals("an offer to show with no photo word (IMG-53)", MediaItem.Kind.SHOW,
+            (read(user("Що робиш?"), her("Хочеш, покажу, як я зараз лежу? 😏")) as MediaItem.Offered).kind)
     }
 
     @Test fun anUndeliveredPhotoIsTypedByWhatHappenedToIt() {
