@@ -74,6 +74,9 @@ private val TASK = Regex("""(?m)^(\s*[-*+]\s+)\[([ xX])\]\s""")
 /** The styles a block's text uses; colours from the theme. */
 internal data class ProseStyles(val link: Color, val codeBackground: Color, val muted: Color)
 
+/** The padding inside an inline code span's background: it never parts from the code at a line break (UI-24). */
+internal const val CODE_PAD = '\u202F'
+
 /**
  * One element of a prose block: a paragraph, a heading or a list item (its [marker] drawn apart, at a fixed width, so its lines
  * hang under its first word). Each is its own text: within one AnnotatedString a line break between two paragraph styles became
@@ -160,7 +163,10 @@ private class Builder(
             is Emphasis -> styled(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(node) }
             is StrongEmphasis -> styled(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(node) }
             is Strikethrough -> styled(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(node) }
-            is Code -> styled(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append('\u2009'); append(node.literal); append('\u2009') }
+            // Its padding is a narrow NO-BREAK space: a thin space (U+2009) is a break opportunity, so a code span that began a line
+            // left its padding at the end of the line before and its background started at its first letter (Pixel 10 rc.20, main
+            // chat: «withTimeoutOrNull», «cancelAndJoin» at a line start, UI-24).
+            is Code -> styled(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append(CODE_PAD); append(node.literal); append(CODE_PAD) }
             is Link -> {
                 val destination = node.destination.orEmpty()
                 val annotation = if (destination.startsWith("flak-source:"))

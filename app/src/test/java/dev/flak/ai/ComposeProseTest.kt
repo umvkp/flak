@@ -32,10 +32,30 @@ class ComposeProseTest {
 
     @Test fun markdownBecomesStyledTextWithoutItsSyntax() {
         val t = proseAnnotated("Це **жирний**, *курсив*, `код`, ~~закреслене~~ і [посилання](https://example.com).", styles)
-        assertEquals("Це жирний, курсив,  код , закреслене і посилання.", t.text)
+        assertEquals("Це жирний, курсив, ${CODE_PAD}код${CODE_PAD}, закреслене і посилання.", t.text)
         assertTrue(t.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold && t.text.substring(it.start, it.end) == "жирний" })
         assertTrue(t.spanStyles.any { it.item.textDecoration == TextDecoration.LineThrough })
         assertEquals(1, t.getLinkAnnotations(0, t.length).size)
+    }
+
+    /** UI-24 (Pixel 10 rc.20): an inline code span that begins a line keeps its padding there, inside its background. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun inlineCodeKeepsItsPaddingAtTheStartOfALine() {
+        val t = proseAnnotated("Тут дають паралелізм, `withTimeoutOrNull` — захист від зависання.", styles)
+        val style = androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp))
+        var layout: androidx.compose.ui.text.TextLayoutResult? = null
+        compose.setContent {
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            // Just wide enough for the words before the code: the code goes to the next line.
+            val prefix = measurer.measure(androidx.compose.ui.text.AnnotatedString("Тут дають паралелізм, "), style).size.width
+            layout = measurer.measure(t, style, constraints = androidx.compose.ui.unit.Constraints(maxWidth = prefix + 8))
+        }
+        compose.waitForIdle()
+        val l = layout!!
+        val code = t.text.indexOf("withTimeoutOrNull")
+        val line = l.getLineForOffset(code)
+        assertTrue("the code wrapped: ${(0 until l.lineCount).map { t.text.substring(l.getLineStart(it), l.getLineEnd(it)) }}", line > 0)
+        assertEquals("its line starts with its padding, not its first letter", CODE_PAD, t.text[l.getLineStart(line)])
     }
 
     @Test fun listsKeepTheirMarkersAndItemsTheirLines() {

@@ -1,3 +1,10 @@
+## 6.0.0-rc.21 (2026-10-20, VERSION_CODE 203): main chat on the device; inline code padding
+
+- Main chat device pass with the user's permission (3–4 paid requests, DeepSeek V4.1 Flash, «Новий рендер тексту» on): request 1 (a table, Kotlin code, a list) recorded (`screenrecord`, frame analysis `app/build/motion.py`): the sent message is at the top in its first frame and rises 24 dp over its fade-in (`entrance`, intended), then stands still for the whole 44 s; the reply's first line never moved once its text came; the keyboard closes on send (by design); a wide table scrolls sideways; the action row comes when the text settled. Found: inline code at a line start had no padding inside its background → UI-24 (`CODE_PAD`, U+202F).
+- Not checked yet: Stop mid-stream and opening the keyboard while a reply streams — the user switched to Telegram at 21:45:30 during request 2 («Київ», still generated) and asked not to touch the phone.
+- Kirk (the agent) rewritten on the device with the user's approval: description and instruction (7 024 chars, v2 had 26 974), read back equal; v2 kept in `backups/2026-10-20-kirk/`.
+- Note: the main chat has no default text model on the phone (the landing asked «Оберіть текстову модель»); the test chat uses DeepSeek V4.1 Flash.
+
 ## 6.0.0-rc.20 (2026-10-20, VERSION_CODE 202): one glide on send in a character chat
 
 - The user asked for a main chat audit (pending: the request chain and the device pass with a real provider, paid) and then reported «дьоргана анімація під час відправки повідомлення» in Yulia's chat (rc.19). Logcat `FlakScroll`: `glide gap=153` for the sent message, then 0.3–0.46 s later `glide gap=263` for the «Пише…» row — two eased tweens, a stop between. UI-23: the VM shows her «Пише…» row with the echo (`PendingReply`), the engine writes the reply under its id (`ChatSettings.answerId`). Main, project and agent chats are anchored turns (the space is laid out at the send) and unaffected; rooms keep their speaker-named row (the first responder is not known at the tap).
