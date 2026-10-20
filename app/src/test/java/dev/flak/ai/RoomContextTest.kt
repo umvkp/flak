@@ -115,7 +115,24 @@ class RoomContextTest {
             dao.save(member(room, ksyusha, "Ну привіт ${i + 1}", t + i * 2_000 + 1_000))
         }
         say(room, "@Ксюша як ти?")
-        val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("This reply finds"); assertFalse("Yulia's «сонечко» is not Ksyusha's repeated word: $note", note.lowercase().contains("сонечко"))
+        val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("Leave them out"); assertFalse("Yulia's «сонечко» is not Ksyusha's repeated word: $note", note.lowercase().contains("сонечко"))
+    }
+
+    /** REP-02 (Pixel 10 rc.17, «бачиш знову були фрази про каву»): her habit from her own chat is named to her in the room. */
+    @Test fun herHabitFromHerOwnChatIsNamedInTheRoom() = runBlocking {
+        val own = Conversation.character(ksyusha).also { dao.save(it) }
+        val t = System.currentTimeMillis() - 500_000
+        listOf("Привіт", "Як ти?", "Що робиш?").forEachIndexed { i, q ->
+            dao.save(Message(conversationId = own.id, role = "user", text = q, created = t + i * 10_000))
+        }
+        listOf("Сиджу з кавою і чекаю тебе", "Та нормально, кава вже холодна", "П'ю каву і думаю про тебе").forEachIndexed { i, a ->
+            dao.save(Message(conversationId = own.id, role = "assistant", text = a, status = "Completed", created = t + i * 10_000 + 5_000))
+        }
+        val room = room()
+        say(room, "@Ксюша як ти?")
+        val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("unless the user")
+        assertTrue("her coffee is named in the room: $note", note.contains("«кав"))
+        assertTrue(note.contains("Leave them out"))
     }
 
     @Test fun anotherMembersRefusalIsNotHerWordsInTheRoom() = runBlocking {

@@ -28,7 +28,7 @@ class RoomLandingUiTest {
     private val callbacks = ChatCallbacks({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 
     private fun show(state: ChatUiState, flow: RoomFlow? = null, draft: String = "") = compose.setContent { FlakTheme {
-        androidx.compose.runtime.CompositionLocalProvider(LocalRoomFlow provides flow) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalRoomFlow provides flow, LocalRoomTalk provides { _ -> }, LocalRoomLearning provides { _ -> }) {
             Box(Modifier.size(411.dp, 923.dp)) { ChatScreen(state, draft, 0, actions, callbacks, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }) }
         }
     } }
@@ -38,26 +38,28 @@ class RoomLandingUiTest {
     private fun said(text: String) = dev.flak.ai.data.Message(id = "m", conversationId = "r", role = "assistant", text = text, status = "Completed",
         meta = org.json.JSONObject().put(dev.flak.ai.domain.ROOM_SPEAKER_META, org.json.JSONObject().put("id", "y").put("name", "Юля")).toString())
 
-    /** ROOM-12: «Зупинити чат» is in sight while they talk, above the composer, and stops them. */
-    @Test fun whileTheyTalkTheStopButtonIsInSight() {
+    /** ROOM-12 (the user: «перенеси це в меню три крапки»): «Зупинити чат» is in the ⋮ menu while they talk, never over the chat. */
+    @Test fun whileTheyTalkStopIsInTheMenu() {
         var stopped = false
         show(ChatUiState(conversation = room, ownerType = ConversationType.ROOM, agentName = "Юля, Ксюша", messages = listOf(said("Ну привіт"))),
             RoomFlow(talking = true, stop = { stopped = true }, resume = {}))
-        compose.onNodeWithTag("room-stop").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("room-stop").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithTag("room-resume").assertDoesNotExist()
+        compose.onNodeWithTag("room-talk").assertExists()
+        compose.onNodeWithTag("room-stop").assertExists().performClick()
         compose.runOnIdle { assertTrue(stopped) }
-        val button = compose.onNodeWithTag("room-stop").fetchSemanticsNode().boundsInRoot
-        val composer = compose.onNodeWithTag("composer").fetchSemanticsNode().boundsInRoot
-        assertTrue("above the composer: $button / $composer", button.bottom <= composer.top + 1)
     }
 
-    /** ROOM-12: stopped on a member's line, the room can go on; nothing when it waits for the user. */
-    @Test fun stoppedTheyCanGoOn() {
+    /** ROOM-12: stopped, the room can go on from the same menu. */
+    @Test fun stoppedTheyCanGoOnFromTheMenu() {
         var resumed = false
         show(ChatUiState(conversation = room, ownerType = ConversationType.ROOM, agentName = "Юля, Ксюша", messages = listOf(said("Ну привіт"))),
             RoomFlow(talking = false, stop = {}, resume = { resumed = true }))
-        val at = compose.onNodeWithTag("room-resume").assertExists().fetchSemanticsNode().let { it.boundsInRoot.toString() + " " + it.size }
-        assertTrue("shown: $at", compose.onNodeWithTag("room-resume").fetchSemanticsNode().size.height > 0)
-        compose.onNodeWithTag("room-resume").performClick()
+        compose.onNodeWithTag("room-resume").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithTag("room-stop").assertDoesNotExist()
+        compose.onNodeWithTag("room-resume").assertExists().performClick()
         compose.runOnIdle { assertTrue(resumed) }
     }
 

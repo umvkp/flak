@@ -229,6 +229,20 @@ class RoomEngineTest {
         assertEquals("Ксюша", roomSpeaker(rows.last())?.second)
     }
 
+    /** ROOM-12: «Зупинити чат» before a word of her line came: no empty bubble with «Міркування зупинено» is left. */
+    @Test
+    fun aStoppedLineWithNothingWrittenIsNotLeft() = runBlocking {
+        slowYulia = true
+        val c = room(autonomous = false)
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Юля привіт"))
+        delay(5)
+        rooms.userSpoke(c.id, ChatSettings())
+        withTimeout(10_000) { while (dao.history(c.id).none { roomSpeaker(it)?.second == "Юля" }) delay(20) }
+        rooms.stop(c.id)
+        withTimeout(10_000) { while (dao.history(c.id).any { roomSpeaker(it) != null }) delay(20) }
+        assertEquals(listOf("user"), dao.history(c.id).map { it.role })
+    }
+
     /** ROOM-11: her own message only — her name before it goes, a line she wrote for another member is cut. */
     @Test
     fun aMemberWritesOnlyHerOwnMessage() {

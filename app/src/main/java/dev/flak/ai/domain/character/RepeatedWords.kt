@@ -81,6 +81,6 @@ object RepeatedWords {
     fun note(replies: List<String>, own: String, userLines: List<String>): String? =
         find(replies, own, userLines).takeIf { it.isNotEmpty() }?.let { found ->
             "Came back in several of your latest replies, though not part of how you are written: " +
-                found.joinToString(", ") { "«$it»" } + ". This reply finds its own words for the moment."
+                found.joinToString(", ") { "«$it»" } + ". Leave them out unless the user brings them up."
         }
 }

@@ -1,3 +1,8 @@
+## 6.0.0-rc.18 (2026-10-20, VERSION_CODE 200): the room checked on the device; stop in the menu, habits across chats
+
+- rc.17 (`e6ff386`, APK `dc5e08c6…7817`) installed and checked on Pixel 10 with the user's permission (paid, DeepSeek V4.1 Flash for both): text read in order (`app/build/readchat.sh`, typed with the ADB keyboard via `app/build/say.sh`). They see each other and answer to the point; the user's line sent while Ksyusha typed came after her finished line and Yulia answered it; «Зупинити чат» stopped them. Found: coffee again («сиджу з кавою», «і кава в мене ще тепла») → REP-02; an empty bubble «Міркування зупинено» after a stop → dropped; the user moved the stop into the ⋮ menu.
+- Open: both members spoke DeepSeek V4.1 Flash on the device — whether that is each one's own chat model was not checked; they talk about a shared past («мовчала три дні») — from their instructions or invented, not checked.
+
 ## 6.0.0-rc.17 (2026-10-20, VERSION_CODE 199): what members read — the room's context audit
 
 - The user: «перевірь дуже детально в персонажах як вони працюють з контекстом і в румі і в чатах зі мною». Read from the serialized requests (a scratch probe, not kept): the room's summary named every line as the speaking member's (`summarize` used `character.name` for all assistant rows), REP-01 counted the other members' and agents' words, another member's refusal came to the others, the private chat came into the room unmarked, and the private chat knew nothing of the room. ROOM-07, `RoomContextTest` (4, three fail and the fourth after narrowing on the old code).

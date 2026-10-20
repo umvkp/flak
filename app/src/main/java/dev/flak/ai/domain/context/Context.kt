@@ -1737,9 +1737,17 @@ constructor(
         // Her own words that keep coming back, not hers by her saved character (REP-01): told per turn, never cut from a reply.
         if (scope is ConversationScope.CharacterChat) {
             val c = scope.character
-            val replies = history.take(if (o.throughLatest) history.size else currentIndex).filter { it.role == "assistant" && it.text.isNotBlank() && !it.meta.contains("imageFailure") &&
-                dev.flak.ai.domain.replyingAgent(it) == null && (dev.flak.ai.domain.roomSpeaker(it)?.first ?: c.id) == c.id }
-                .map { HiddenBlocks.visible(it.text) }
+            fun hers(m: Message) = m.role == "assistant" && m.text.isNotBlank() && !m.meta.contains("imageFailure") &&
+                dev.flak.ai.domain.replyingAgent(m) == null && (dev.flak.ai.domain.roomSpeaker(m)?.first ?: c.id) == c.id
+            val here = history.take(if (o.throughLatest) history.size else currentIndex).filter(::hers)
+            // A habit is hers in every chat (REP-02): Ksyusha's coffee came from her own chat into the room, where she had too few
+            // lines to count it (Pixel 10 rc.17, «бачиш знову були фрази про каву»). Her latest replies in her other chats and rooms
+            // count too — never a temporary chat's, and a temporary chat reads only itself.
+            val elsewhere = if (scope.conversation.incognito) emptyList() else
+                (dao.ownerConversations(ConversationType.CHARACTER.name, c.id) + dao.rooms().filter { c.id in (it.config.room?.members ?: emptyList()) })
+                    .filter { it.id != scope.conversation.id && !it.incognito }.sortedByDescending { it.updated }.take(4)
+                    .flatMap { chat -> dao.recentHistory(chat.id, 12).filter { m -> hers(m) && m.status == GenerationState.Completed.name } }
+            val replies = (elsewhere + here).sortedBy { it.created }.map { HiddenBlocks.visible(it.text) }
             val userLines = history.take(currentIndex + 1).filter { it.role == "user" }.takeLast(6).map { it.text }
             dev.flak.ai.domain.character.RepeatedWords.note(replies, listOf(c.instructions, c.instructionSections, c.profile, c.description, c.canon).joinToString("\n"), userLines)
                 ?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Repeated words", origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }

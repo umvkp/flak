@@ -66,7 +66,14 @@ constructor(
         loops.remove(roomId)?.cancel()
         _talking.update { it - roomId }
         engine.cancel(roomId)
+        // A line stopped before a word of it came was never sent: no empty bubble with «Міркування зупинено» stays (ROOM-12).
+        scope.launch { engine.active.first { roomId !in it }; dropUnsent(roomId) }
     }
+
+    /** Members' lines stopped with nothing written: as in a messenger, an unsent message is not there. */
+    private suspend fun dropUnsent(roomId: String) =
+        dao.recentHistory(roomId, 40).filter { m -> m.role == "assistant" && roomSpeaker(m) != null && m.status == GenerationState.Cancelled.name &&
+            HiddenBlocks.visible(m.text).isBlank() && m.images == "[]" }.forEach { dao.delete(it) }
 
     private fun start(roomId: String, settings: ChatSettings, fromUser: Boolean) {
         loops.remove(roomId)?.cancel()
@@ -91,6 +98,7 @@ constructor(
         // Send stopped it — «Генерацію зупинено») and never left alone (a second turn could not start, and the user's line went
         // unanswered: Pixel 10 rc.16, ROOM-10).
         engine.active.first { roomId !in it }
+        dropUnsent(roomId)
         val queue = ArrayDeque<String>()
         // The user's line whose answers are planned; members who said [SKIP] (or have no model) since the last line.
         var plannedFor = ""
