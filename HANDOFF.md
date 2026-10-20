@@ -1,3 +1,8 @@
+## 6.0.0-rc.15 (2026-10-20, VERSION_CODE 197): rooms — who is writing, learning under the user's control
+
+- ROOM-04: a room's reply row carries its speaker before the provider is asked, the writing row says «Юля пише…» (`RoomEngineTest#theWritingRowNamesItsSpeakerBeforeAWordArrives`, fails without the fix). ROOM-05: the chat menu «Вчаться одне в одного» (`RoomSetup.learning`, read on every line), off → no learning call; room knowledge in the profile is labelled «Спільний чат <room> · <teacher>».
+- rc.15 (APK `c1bda16c…28f5`, `releases/FlaK-6.0.0-rc.15/`, GriM v2): full suite 2037/2037 (run 15 and the release run), lintDebug 0 errors. Not installed or checked on the device yet; a UI test of room creation is still open.
+
 ## 6.0.0-rc.14 (2026-10-20, VERSION_CODE 196): shared character chat (rooms), experimental
 
 - The user: «терміново роби спільний чат», characters learn «лише хорошому, в інтересах юзера». Design `docs/CHARACTER_ROOM_DESIGN.md`; built: Settings → Додаткові можливості → «Спільний чат персонажів», drawer «Нова кімната» (2–4 characters), `RoomEngine`/`RoomTurns`/`RoomLearning`, contracts ROOM-01…03 (`RoomTurnsTest`, `RoomEngineTest`).

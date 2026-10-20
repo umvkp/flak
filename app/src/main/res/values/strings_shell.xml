@@ -433,6 +433,7 @@
     <string name="char_learning_view">Learned knowledge</string>
     <string name="char_learning_empty">Nothing learned yet.</string>
     <string name="char_learning_meta">%1$s · %2$s · confidence %3$d%%</string>
+    <string name="char_learning_room_source">Shared chat %1$s</string>
     <string name="char_learning_delete">Delete</string>
     <string name="char_learning_clear">Clear learned knowledge</string>
     <string name="char_learning_clear_body">All facts this character learned from the web will be deleted. Its memories, profile and chats stay.</string>
@@ -581,4 +582,5 @@
     <string name="room_title_default">Room</string>
     <string name="room_talk_pause">Pause the room</string>
     <string name="room_talk_resume">Let them talk</string>
+    <string name="room_learning">Learn from each other</string>
 </resources>

@@ -813,6 +813,13 @@ constructor(
         if (on) rooms?.resume(c.id, chatSettings()) else rooms?.stop(c.id)
     }
 
+    /** Whether the members of a shared chat learn from each other (ROOM-05): read by the room on its next line. */
+    fun setRoomLearning(on: Boolean) = launch {
+        val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
+        val setup = c.config.room ?: return@launch
+        dao.save(c.copy(chatConfig = c.config.copy(room = setup.copy(learning = on)).toJson()))
+    }
+
     /** When the user last tapped Send (T0 of the time-to-first-token trace). */
     private var tappedAt = 0L
 

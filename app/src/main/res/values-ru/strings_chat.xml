@@ -150,6 +150,7 @@
     <!-- Messages.kt — assistant message -->
     <string name="chat_thinking">Размышляю…</string>
     <string name="chat_writing">Пишет…</string>
+    <string name="chat_writing_named">%1$s пишет…</string>
     <string name="chat_working_with_tools">Работаю с инструментами…</string>
     <string name="chat_truncated_by_tokens">Ответ обрезан лимитом токенов</string>
     <string name="chat_generation_stopped">Генерация остановлена</string>

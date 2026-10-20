@@ -441,6 +441,7 @@
     <string name="char_learning_view">Набуті знання</string>
     <string name="char_learning_empty">Поки нічого не набуто.</string>
     <string name="char_learning_meta">%1$s · %2$s · упевненість %3$d%%</string>
+    <string name="char_learning_room_source">Спільний чат %1$s</string>
     <string name="char_learning_delete">Видалити</string>
     <string name="char_learning_clear">Очистити набуті знання</string>
     <string name="char_learning_clear_body">Усі факти, які персонаж дізнався з інтернету, буде видалено. Спогади, профіль і чати залишаться.</string>
@@ -593,4 +594,5 @@
     <string name="room_title_default">Кімната</string>
     <string name="room_talk_pause">Поставити кімнату на паузу</string>
     <string name="room_talk_resume">Нехай говорять</string>
+    <string name="room_learning">Вчаться одне в одного</string>
 </resources>

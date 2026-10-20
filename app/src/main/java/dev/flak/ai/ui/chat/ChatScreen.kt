@@ -188,6 +188,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalReadingMessageId provides readingMessageId,
         LocalVoiceJobs provides voiceJobs,
         LocalRoomTalk provides vm::setRoomTalking,
+        LocalRoomLearning provides vm::setRoomLearning,
     ) {
         ChatScreen(
             state,
@@ -481,6 +482,12 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(if (room.autonomous) R.string.room_talk_pause else R.string.room_talk_resume),
                             { menu = false; roomTalk?.invoke(!room.autonomous) },
                             if (room.autonomous) Icons.Outlined.PauseCircle else Icons.Outlined.PlayCircle, modifier = Modifier.testTag("room-talk"))
+                        // Members learn from each other only what serves the user (ROOM-03); the user can turn it off (ROOM-05).
+                        LocalRoomLearning.current?.let { learn ->
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.room_learning),
+                                { menu = false; learn(!room.learning) }, Icons.Outlined.School, selected = room.learning,
+                                modifier = Modifier.testTag("room-learning"))
+                        }
                     }
                     if (c != null) {
                         if (!c.incognito) {
@@ -737,3 +744,6 @@ internal fun rememberSmoothKeyboard(): SmoothKeyboard {
 
 /** Pause or let a shared chat's members talk on their own ([ChatViewModel.setRoomTalking]); null outside the chat screen. */
 val LocalRoomTalk = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }
+
+/** Turn learning between a shared chat's members on or off ([ChatViewModel.setRoomLearning]); null outside the chat screen. */
+val LocalRoomLearning = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }

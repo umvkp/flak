@@ -441,6 +441,7 @@
     <string name="char_learning_view">Полученные знания</string>
     <string name="char_learning_empty">Пока ничего не получено.</string>
     <string name="char_learning_meta">%1$s · %2$s · уверенность %3$d%%</string>
+    <string name="char_learning_room_source">Общий чат %1$s</string>
     <string name="char_learning_delete">Удалить</string>
     <string name="char_learning_clear">Очистить полученные знания</string>
     <string name="char_learning_clear_body">Все факты, которые персонаж узнал из интернета, будут удалены. Воспоминания, профиль и чаты останутся.</string>
@@ -593,4 +594,5 @@
     <string name="room_title_default">Комната</string>
     <string name="room_talk_pause">Поставить комнату на паузу</string>
     <string name="room_talk_resume">Пусть говорят</string>
+    <string name="room_learning">Учатся друг у друга</string>
 </resources>

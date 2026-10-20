@@ -830,7 +830,11 @@ internal fun LearnedKnowledgeRow(knowledge: List<CharacterKnowledge>, onDelete: 
                         supportingContent = {
                             Column {
                                 Text(k.content)
-                                Text(stringResource(R.string.char_learning_meta, dev.flak.ai.domain.character.WebLearningRules.host(k.sourceUrl), date, (k.confidence * 100).toInt()),
+                                // Learned in a shared chat: the room and who she learned it from, no web host (ROOM-05).
+                                val source = if (k.sourceUrl.startsWith(dev.flak.ai.domain.context.CharacterKnowledgeContextProvider.ROOM_SOURCE))
+                                    stringResource(R.string.char_learning_room_source, k.sourceTitle)
+                                else dev.flak.ai.domain.character.WebLearningRules.host(k.sourceUrl)
+                                Text(stringResource(R.string.char_learning_meta, source, date, (k.confidence * 100).toInt()),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },

@@ -149,6 +149,7 @@
     <!-- Messages.kt — assistant message -->
     <string name="chat_thinking">Thinking…</string>
     <string name="chat_writing">Writing…</string>
+    <string name="chat_writing_named">%1$s is writing…</string>
     <string name="chat_working_with_tools">Working with tools…</string>
     <string name="chat_truncated_by_tokens">Answer cut off by the token limit</string>
     <string name="chat_generation_stopped">Generation stopped</string>

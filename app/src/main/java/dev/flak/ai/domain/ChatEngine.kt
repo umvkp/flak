@@ -1688,6 +1688,8 @@ constructor(
             meta.put(ROOM_SPEAKER_META, JSONObject().put("id", member.character.id).put("name", member.character.name))
             member
         } else resolvedChat
+        // Who speaks is on the reply from its first moment («Юля пише…»), not only once it is written (ROOM-04).
+        if (resolved !== resolvedChat) { answer = answer.copy(meta = meta.toString()); persist() }
         // «@агент» in the user's message: this one turn runs as that agent (its instruction, tools,
         // parameters) on this chat's history, and its answer stays in this chat.
         val mentionedAgent = Mention.of(dao.recentHistory(conversationId, 6).lastOrNull { it.role == "user" }?.meta)

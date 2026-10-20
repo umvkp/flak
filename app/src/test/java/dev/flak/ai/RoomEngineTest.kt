@@ -57,6 +57,10 @@ class RoomEngineTest {
     /** What each member says when it is her turn ([SKIP] included); the helpers answer as FlaK's service calls do. */
     private var lines = mutableMapOf("Ксюша" to "Ой, привіт усім 😊", "Юля" to "Я тут, привіт")
 
+    /** Who the reply row being written named as its speaker when the provider was asked (ROOM-04). */
+    private val writing = CopyOnWriteArrayList<String>()
+    private var roomId = ""
+
     @Before
     fun setUp() {
         hilt.inject()
@@ -83,6 +87,7 @@ class RoomEngineTest {
                         .put("content", "Щоб він більше писав, треба викликати в нього ревнощі.").put("user_benefit", "писатиме частіше")
                         .put("harm", JSONArray().put("MANIPULATION")))).toString())
                 body.contains("answer the next message as Юля") -> TestServer.sse(Fixtures.chunk(lines.getValue("Юля")), Fixtures.finish(), "[DONE]")
+                    .also { runBlocking { dao.history(roomId).lastOrNull { it.role == "assistant" }?.let { roomSpeaker(it)?.second }?.let { writing += it } } }
                 body.contains("answer the next message as Ксюша") -> TestServer.sse(Fixtures.chunk(lines.getValue("Ксюша")), Fixtures.finish(), "[DONE]")
                 else -> answer("{}")
             }
@@ -92,7 +97,7 @@ class RoomEngineTest {
     private fun room(autonomous: Boolean): Conversation = runBlocking {
         Conversation.room("Ксюша, Юля", listOf(ksyusha.id, yulia.id)).let { c ->
             c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = autonomous)).toJson())
-        }.also { dao.save(it) }
+        }.also { dao.save(it); roomId = it.id }
     }
 
     private fun say(c: Conversation, text: String): List<Message> = runBlocking {
@@ -137,6 +142,24 @@ class RoomEngineTest {
         assertTrue(learned.single().sourceUrl.startsWith("room:${c.id}#"))
         assertTrue(learned.single().content.startsWith("Після важкого дня"))
         assertTrue("jealousy as pressure is never learned", runBlocking { characters.knowledge(yulia.id) }.isEmpty())
+    }
+
+    @Test
+    fun theWritingRowNamesItsSpeakerBeforeAWordArrives() {
+        val c = room(autonomous = false)
+        say(c, "@Юля привіт")
+        assertEquals("«Юля пише…» from the first moment", listOf("Юля"), writing)
+    }
+
+    @Test
+    fun withLearningOffTheRoomIsNeverReadForLessons() {
+        val c = room(autonomous = true).let { c ->
+            c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(learning = false)).toJson()).also { runBlocking { dao.save(it) } }
+        }
+        val rows = say(c, "Привіт усім")
+        assertEquals(RoomTurns.MAX_AUTONOMOUS, speakers(rows).size)
+        assertFalse("no learning call", bodies.any { it.contains("ROOM_LEARNING") })
+        assertTrue(runBlocking { characters.knowledge(ksyusha.id) + characters.knowledge(yulia.id) }.isEmpty())
     }
 
     @Test

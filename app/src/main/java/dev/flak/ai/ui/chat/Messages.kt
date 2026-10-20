@@ -616,7 +616,9 @@ fun AssistantMessage(
                                 else StreamingDots(color = LocalContentColor.current.copy(alpha = 0.7f))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    stringResource(R.string.chat_writing) + " · " + statusLabel,
+                                    // In a shared chat the writing row says who is writing (ROOM-04).
+                                    (if (meta.roomSpeaker.isNotBlank()) stringResource(R.string.chat_writing_named, meta.roomSpeaker)
+                                        else stringResource(R.string.chat_writing)) + " · " + statusLabel,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = LocalContentColor.current.copy(alpha = 0.85f),
                                 )
