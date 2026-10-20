@@ -869,6 +869,43 @@ class CharacterVisualIsolationTest {
     }
 
     /**
+     * CHR-13: after her own photo call fails at the generator, the model hears the fact and whose it is — not «say so plainly
+     * now» about prose nobody saw, not a list of excuses to avoid. Those made her answer «Не хочу тебе обманювати, ніби щось
+     * прийшло», «Так шо не вигадую тобі нічого» in all five such replies in the backups (2026-10-19).
+     */
+    @Test
+    fun aRefusedPhotoOfHerOwnCallIsToldAsAFactWithNothingToTakeBack() {
+        val toolResults = mutableListOf<String>()
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                r.path!!.contains("/images") -> MockResponse().setResponseCode(400).setBody(JSONObject().put("error", JSONObject().put("message", "Seedream blocked this request through content moderation.").put("code", 400)).toString())
+                body.contains("CHARACTER_TURN_DECISION") -> answer(JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Так").toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("CHARACTER_SCENE_BRIEF") -> answer(JSONObject().put("photo_type", "PORTRAIT").put("location", "bedroom").toString())
+                body.contains("\"role\":\"tool\"") -> { synchronized(toolResults) { toolResults += body }; sse("Ох, не вийшло цього разу 😔") }
+                body.contains("\"tools\"") -> TestServer.sse(
+                    JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0).put("delta", JSONObject().put("tool_calls", JSONArray().put(
+                        JSONObject().put("index", 0).put("id", "call_1").put("function", JSONObject().put("name", "generate_character_image").put("arguments", "{\"scene\":\"in bed\"}"))))))).toString(),
+                    Fixtures.finish("tool_calls"), "[DONE]")
+                else -> sse("Ох 😔")
+            }
+        }
+        val c = character("own-call-refused", "Юля", "", refSeed = 45)
+        runBlocking {
+            characters.save(characters.character(c.ownerId!!)!!.copy(photoAutonomy = "NATURAL"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Хочеш, покажу, як я зараз лежу? 😏", status = "Completed"))
+        }
+        send(c, "Так")
+        val result = synchronized(toolResults) { toolResults.single() }
+        assertTrue(result, result.contains("no photo was made"))
+        assertTrue(result, result.contains("That is the whole reason"))
+        for (echo in listOf("say so plainly", "pressed send", "arrived", "camera", "Wi-Fi"))
+            assertFalse("no excuse listed for the model to echo: $echo", result.contains(echo))
+    }
+
+    /**
      * ROUTE-13: «Так» to her «що саме тобі показати» was talk to the word rules, so the decision was never asked; her model
      * called the photo tool, FlaK held it as her offer and cut «надсилаю» out of her line (Pixel 10, 2026-10-19 16:27, 16:31:
      * «персонаж сам хоче скинути фото а воно не йде»). Her call now asks the decision; only its reading of the user's words

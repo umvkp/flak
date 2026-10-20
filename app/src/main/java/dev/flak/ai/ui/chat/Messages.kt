@@ -238,6 +238,8 @@ class MessageMeta(raw: String) {
     val finishReason = o.optString("finishReason")
     val usage: JSONObject? = o.optJSONObject("usage")
     val latency = o.optLong("latencyMs")
+    /** Where this text reply's time went (FlaK, the provider's wait, thinking, writing), for the model sheet. */
+    val replyTiming = dev.flak.ai.domain.ReplyTiming.of(o)
     val ttft = o.optLong("ttftMs")
     /** T0…T7 breakdown of the time to first token (from the tap on Send), with its slowest stage. */
     val ttftBreakdown: JSONObject? = o.optJSONObject("ttft")
@@ -886,7 +888,8 @@ fun AssistantMessage(
     if (sources) SourceSheet(meta.citations, null) { sources = false }
     if (info) MessageInfoSheet(message, meta) { info = false }
     if (modelDetails) dev.flak.ai.ui.models.ModelIdentitySheet(identity,
-        flakMark = when { markedModel -> stringResource(R.string.chat_out_of_role_caption); markedOwn -> stringResource(R.string.chat_model_own_caption); else -> "" }) { modelDetails = false }
+        flakMark = when { markedModel -> stringResource(R.string.chat_out_of_role_caption); markedOwn -> stringResource(R.string.chat_model_own_caption); else -> "" },
+        timing = meta.replyTiming.takeIf { meta.mode != "image" }) { modelDetails = false }
     if (deleting) ConfirmDialog(stringResource(R.string.chat_delete_message_title), stringResource(R.string.chat_delete_message_body), dismiss = { deleting = false }) { onDelete(message) }
 }
 

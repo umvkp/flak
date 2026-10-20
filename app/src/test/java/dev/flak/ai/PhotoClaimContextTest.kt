@@ -161,8 +161,31 @@ class PhotoClaimContextTest {
         }
         val text = assemble().turns.joinToString("\n") { it.text }
         assertTrue("the real cause (content moderation) must be authoritative FlaK state", text.contains("declined by content moderation"))
-        assertTrue("the model must be told this is not a device/technical fault", text.contains("not a camera, phone, connection, or saving problem"))
+        // CHR-13 (the user's audit, 2026-10-20): the real cause is said as the whole cause. The list of excuses it used to forbid
+        // («not a camera, phone, connection, or saving problem», «that it … arrived») came back as her lines about them.
+        assertTrue("the model is told this is the whole reason, so there is none to invent", text.contains("That is the whole reason."))
+        for (echo in listOf("camera", "phone", "saving", "arrived", "pressed send", "say so plainly"))
+            assertFalse("no excuse listed for the model to echo: $echo", text.contains(echo))
         assertFalse("a policy block must never read as a successful delivery", text.contains("FlaK delivered a successful photo"))
+    }
+
+    /**
+     * CHR-13: the photo whose status is unknown is told as that fact. «If it comes up, say the photo did not come through» came
+     * back as «Слухай, не дійшло», and «never claim it was made, sent or seen» as her doubting the user's earlier photos
+     * (Pixel 10, 2026-10-19 21:32).
+     */
+    @Test
+    fun aPhotoOfUnknownStatusIsToldAsThatFactWithNoLineToSay() {
+        val meta = JSONObject().put("imageFailure", JSONObject().put("kind", "RecoveryRequired").put("remoteRequestState", "UNKNOWN"))
+        runBlocking {
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "Юля я хочу бачити твою попку голу", created = 1))
+            dao.save(Message(conversationId = conversation.id, role = "assistant", text = "", images = "[]", meta = meta.toString(), status = "Failed", created = 2))
+            dao.save(Message(conversationId = conversation.id, role = "user", text = "Покажи свій зад", created = 3))
+        }
+        val text = assemble().turns.joinToString("\n") { it.text }
+        assertTrue(text, text.contains("It is not known whether the image service made it"))
+        for (line in listOf("did not come through", "never claim", "seen", "camera"))
+            assertFalse("no line for her to say: $line", text.contains(line))
     }
 
     @Test

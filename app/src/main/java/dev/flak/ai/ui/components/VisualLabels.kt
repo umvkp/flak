@@ -117,6 +117,8 @@ fun dev.flak.ai.domain.ModelAvailability.text(): String = when (this) {
     dev.flak.ai.domain.RequestTrace.FIRST_CHUNK -> R.string.trace_first_chunk
     dev.flak.ai.domain.RequestTrace.FIRST_REASONING -> R.string.trace_reasoning
     dev.flak.ai.domain.RequestTrace.FIRST_TEXT -> R.string.trace_first_text
+    dev.flak.ai.domain.RequestTrace.STREAM_END -> R.string.trace_stream_end
+    dev.flak.ai.domain.RequestTrace.FIRST_SHOWN -> R.string.trace_shown
     dev.flak.ai.domain.RequestTrace.FINISHED -> R.string.trace_finished
     else -> null
 }

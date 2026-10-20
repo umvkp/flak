@@ -360,6 +360,8 @@
     <string name="trace_first_chunk">Первые данные</string>
     <string name="trace_reasoning">Рассуждение</string>
     <string name="trace_first_text">Первый текст</string>
+    <string name="trace_stream_end">Последнее слово</string>
+    <string name="trace_shown">На экране</string>
     <string name="trace_finished">Готово</string>
     <string name="notif_channel_tasks">Выполняющиеся задачи ИИ</string>
     <string name="notif_channel_tasks_desc">Генерация ответов и изображений, пока FlaK свёрнут</string>

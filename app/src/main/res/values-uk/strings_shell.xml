@@ -133,6 +133,24 @@
     <string name="model_identity_title">Деталі моделі</string>
     <string name="model_identity_provider">Провайдер</string>
     <string name="model_identity_served_by">Відповів провайдер</string>
+    <string name="model_identity_timing">Час відповіді</string>
+    <string name="model_identity_timing_flak">FlaK до запиту: %1$s с</string>
+    <string name="model_identity_timing_wait">Провайдер до відповіді: %1$s с</string>
+    <string name="model_identity_timing_thinking">Міркування до першого слова: %1$s с</string>
+    <string name="model_identity_timing_writing">Текст: %1$s с</string>
+    <plurals name="model_identity_timing_writing_speed">
+        <item quantity="one">Текст: %1$s с · %2$d токен/с</item>
+        <item quantity="few">Текст: %1$s с · %2$d токени/с</item>
+        <item quantity="many">Текст: %1$s с · %2$d токенів/с</item>
+        <item quantity="other">Текст: %1$s с · %2$d токена/с</item>
+    </plurals>
+    <string name="model_identity_timing_shown">Показано через %1$s с після першого слова</string>
+    <plurals name="model_identity_timing_reasoning_tokens">
+        <item quantity="one">Міркування: %1$d токен</item>
+        <item quantity="few">Міркування: %1$d токени</item>
+        <item quantity="many">Міркування: %1$d токенів</item>
+        <item quantity="other">Міркування: %1$d токена</item>
+    </plurals>
     <string name="model_identity_flak_mark">Позначка FlaK</string>
     <string name="model_identity_model">Модель</string>
     <string name="model_identity_no_name">Провайдер не публікує назву</string>

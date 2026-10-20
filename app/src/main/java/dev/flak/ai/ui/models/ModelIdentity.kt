@@ -202,7 +202,7 @@ fun CopyModelIdButton(id: String, modifier: Modifier = Modifier) {
  * wrapping, selectable) plus a copy action. Opened wherever a model name cannot be shown whole.
  */
 @Composable
-fun ModelIdentitySheet(identity: ModelIdentity, flakMark: String = "", dismiss: () -> Unit) {
+fun ModelIdentitySheet(identity: ModelIdentity, flakMark: String = "", timing: dev.flak.ai.domain.ReplyTiming? = null, dismiss: () -> Unit) {
     dev.flak.ai.ui.components.FlakBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("model-identity-sheet"),
@@ -215,11 +215,32 @@ fun ModelIdentitySheet(identity: ModelIdentity, flakMark: String = "", dismiss: 
             IdentityField(stringResource(R.string.model_identity_id)) { ModelIdText(identity.id, Modifier.testTag("model-identity-id"), MaterialTheme.typography.bodyLarge) }
             // Which of the provider's upstreams answered this reply (OpenRouter routes one model to many).
             if (identity.servedBy.isNotBlank()) IdentityField(stringResource(R.string.model_identity_served_by), identity.servedBy)
+            // Where this reply's time went: FlaK's own part apart from the provider's and the model's (DIAG-03, 2026-10-20).
+            timing?.let { t -> Box(Modifier.testTag("model-identity-timing")) { IdentityField(stringResource(R.string.model_identity_timing), replyTimingText(t)) } }
             // FlaK's reading of this reply in a character chat (out of role, the model's own addition): diagnostics, not a caption.
             if (flakMark.isNotBlank()) Box(Modifier.testTag("model-identity-flak-mark")) { IdentityField(stringResource(R.string.model_identity_flak_mark), flakMark) }
             CopyModelIdButton(identity.id, Modifier.fillMaxWidth())
         }
     }
+}
+
+private const val SHOWN_LATE_MS = 300L
+
+/** One line per part of the reply's time; the writing line carries its speed when the provider reported the tokens. */
+@Composable
+private fun replyTimingText(t: dev.flak.ai.domain.ReplyTiming): String {
+    fun s(ms: Long) = String.format(java.util.Locale.getDefault(), "%.1f", ms / 1000.0)
+    val lines = mutableListOf(
+        stringResource(R.string.model_identity_timing_flak, s(t.flakMs)),
+        stringResource(R.string.model_identity_timing_wait, s(t.providerWaitMs)),
+        stringResource(R.string.model_identity_timing_thinking, s(t.thinkingMs)),
+        t.tokensPerSecond?.toInt()?.let { rate -> androidx.compose.ui.res.pluralStringResource(R.plurals.model_identity_timing_writing_speed, rate, s(t.writingMs), rate) }
+            ?: stringResource(R.string.model_identity_timing_writing, s(t.writingMs)),
+    )
+    if (t.reasoningTokens > 0) lines += androidx.compose.ui.res.pluralStringResource(R.plurals.model_identity_timing_reasoning_tokens, t.reasoningTokens, t.reasoningTokens)
+    // A streamed reply is on screen with its first word; only a wait FlaK made is worth a line.
+    t.shownAfterMs?.takeIf { it >= SHOWN_LATE_MS }?.let { lines += stringResource(R.string.model_identity_timing_shown, s(it)) }
+    return lines.joinToString("\n")
 }
 
 /** Label above its value: the value always gets the full width and wraps (narrow screens, large fonts). */

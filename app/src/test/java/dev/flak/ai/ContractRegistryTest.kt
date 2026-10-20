@@ -21,7 +21,7 @@ class ContractRegistryTest {
             file.isFile && Regex("fun $method\\(").containsMatchIn(file.readText())
         }
         assertTrue("contracts pointing at no test: $missing", missing.isEmpty())
-        val ids = Regex("\\| ([A-Z]{2,3}-\\d{2}) \\|").findAll(registry).map { it.groupValues[1] }.toList()
+        val ids = Regex("\\| ([A-Z]{2,5}-\\d{2}) \\|").findAll(registry).map { it.groupValues[1] }.toList()
         assertTrue("contract ids are unique: $ids", ids.size == ids.toSet().size)
     }
 }

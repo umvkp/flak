@@ -907,14 +907,12 @@ constructor(
                         if (offerable) put("offer", JSONObject().put("photoType", request.type)
                             .put("scene", request.scene).put("outfit", request.outfit.orEmpty()).put("location", request.location.orEmpty()))
                     }
-                    // The model may already have written text claiming or implying a photo was
-                    // taken/sent in THIS SAME reply, before this result came back (text and a tool
-                    // call can be emitted together). This is the model's one chance, in its next
-                    // step, to see the real outcome and correct itself — never leave an
-                    // already-written false claim standing uncorrected.
+                    // No claim of a photo the model wrote before this call in a character chat is ever shown (TextTurn.provisionalProse;
+                    // only sentences that claim nothing show early, LAT-01), so there is nothing to take back: «say so plainly now» made
+                    // her apologise for a photo nobody had been promised (CHR-13). A later claim is still caught by the runtime truth check.
                     .put("note", if (offerable)
-                        "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it. You may offer this photo in your own words; it is made when the user asks for it or agrees to that offer."
-                    else "No photo was actually taken or sent. If your reply already said or implied that one was, that was incorrect — say so plainly now instead of repeating or confirming it.")
+                        "No photo was actually taken or sent. You may offer this photo in your own words; it is made when the user asks for it or agrees to that offer."
+                    else "No photo was actually taken or sent.")
                     .toString(),
             )
         }

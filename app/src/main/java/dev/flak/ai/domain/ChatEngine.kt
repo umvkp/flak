@@ -24,6 +24,29 @@ private const val BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION =
     "Automatic photos and videos are disabled in this conversation. No photo or video was generated or sent. Answer the user's message naturally in text without mentioning a media attempt."
 /** Why a turn ended without the character's text; shown as a technical state, never as its words. */
 private const val TECHNICAL_EMPTY = "technicalEmpty"
+
+/** A photo message's earlier attempts that did not deliver, oldest first (DIAG-01). */
+internal const val PHOTO_ATTEMPTS = "photoAttempts"
+
+/**
+ * [attempts] with [failure] added: what was asked of which generator, what came back and how far the request got — no image
+ * data, no keys (the provider's text is already sanitized), the prompt cut to 3 000 characters, the latest six attempts.
+ */
+internal fun keptAttempts(attempts: JSONArray?, failure: JSONObject, then: String): JSONArray {
+    val record = JSONObject()
+        .put("at", System.currentTimeMillis())
+        .put("then", then)
+        .put("imageModel", failure.optString("imageModel"))
+        .put("kind", failure.optString("kind"))
+        .put("imageKind", failure.optString("imageKind"))
+        .put("message", failure.optString("message").take(300))
+        .put("providerHttpStatus", failure.optInt("providerHttpStatus"))
+        .put("remoteRequestState", failure.optString("remoteRequestState"))
+        .put("providerRequestId", failure.optString("providerRequestId"))
+        .put("prompt", failure.optString("finalPrompt").ifBlank { failure.optString("compiledPrompt") }.take(3_000))
+    val all = (0 until (attempts?.length() ?: 0)).mapNotNull { attempts?.optJSONObject(it) } + record
+    return JSONArray(all.takeLast(6))
+}
 private const val AUTONOMOUS_PHOTO_TEXT_FALLBACK =
     "No photo was sent. Continue the conversation naturally in text; do not describe the provider error or claim that an image was delivered."
 
@@ -593,6 +616,13 @@ constructor(
                 "Do not invent a cause beyond the reason given above (no Wi-Fi/network/camera/phone/upload problem, no \"I pressed send\", no claim the photo sent/arrived/didn't save, no asking whether the user received it) unless this reason actually says so. " +
                 "Do not say you will try again or are about to — you cannot start another attempt yourself; only the user can ask for one."
         val reason = FailurePresenter.present(appContext, n, FailureOperation.IMAGE).title
+        // No claim of hers before the call is ever shown (TextTurn.provisionalProse; only sentences that claim nothing show early,
+        // LAT-01): there is nothing to take back, and the list of excuses to avoid was what she answered with — «Не хочу тебе
+        // обманювати, ніби щось прийшло», «Так шо не вигадую тобі нічого» (all five tool-call replies in the backups, 2026-10-19).
+        // The fact and whose it is, nothing to echo.
+        if (owner is ConversationScope.CharacterChat)
+            return "Tool result: no photo was made — $reason. That is the whole reason, and the user sees it in the chat. " +
+                "Do not call an image tool again in this turn; another photo is made only when the user asks again."
         return if (imageTerminal(n)) "Tool failed: $reason. The image was not created. Do not call an image tool again and do not rephrase the request in this turn; tell the user briefly in your own words. $correction"
         else "Tool failed: $reason. No image was created. Do not call an image tool again in this turn. $correction"
     }
@@ -1198,6 +1228,9 @@ constructor(
             // Moved inside try (was before it, same leak shape as the main run() path above): a
             // failure here must still reach finally's finishJob(), or the job leaks from
             // GenerationRuntime._running forever (stuck foreground notification/active count).
+            // The refused attempt stays on record: a successful «Альтернатива» used to drop it with the failure, and which request
+            // a provider had refused and why could no longer be read from a backup (Character System audit, 2026-10-20, DIAG-01).
+            meta.put(PHOTO_ATTEMPTS, keptAttempts(meta.optJSONArray(PHOTO_ATTEMPTS), failure, if (editedPrompt != null) "alternative" else "retry"))
             meta.remove("imageFailure")
             meta.put("mode", "image").put("imageProvider", job.provider).put("imageModel", job.model)
             dao.save(message.copy(status = GenerationState.ToolCall.name, meta = meta.toString(), diagnostics = ""))
@@ -1459,6 +1492,7 @@ constructor(
             try {
                 dao.save(answer)
                 lastSave = System.currentTimeMillis()
+                if (answer.text.isNotBlank()) trace.mark(RequestTrace.FIRST_SHOWN, lastSave)
                 trace.state(answer.status)
             } finally {
                 saveLock.unlock()
@@ -1546,6 +1580,14 @@ constructor(
          * back, so on a tool-capable model the main chat showed nothing until the answer was complete.
          */
         val provisionalProse get() = route.guardCharacterProse || (tools.isNotEmpty() && route.scopeNow is ConversationScope.CharacterChat)
+
+        /**
+         * How much of this step's prose is already on screen (LAT-01). A character's reply shows whole sentences as they arrive
+         * ([dev.flak.ai.domain.character.ProseReveal]) until the first one the step's end must decide; after a tool call or a
+         * failed photo in this turn everything waits as before, since the truth check may then cut any sentence.
+         */
+        var shownInStep = 0
+        val revealsEarly get() = provisionalProse && route.scopeNow is ConversationScope.CharacterChat && !anyToolCalls && !imageRefused
         val lastUserText = assembled.turns.lastOrNull { it.role == "user" }?.text.orEmpty()
     }
 
@@ -1880,6 +1922,7 @@ constructor(
         val calls = mutableListOf<ToolCall>()
         val opaque = mutableListOf<JSONObject>()
         val text = StringBuilder()
+        shownInStep = 0
         val modelStep = agentRun?.let { AgentRunStep(runId = it.id, type = "MODEL", name = activeModel.id, input = "step ${step + 1}").also { s -> runs.save(s) } }
         // A long agent run stays within its budget: the oldest tool results shrink to their start (block C).
         if (agentRun != null && step > 0) {
@@ -1900,17 +1943,21 @@ constructor(
         if (blockedAutonomousCall) {
             dev.flak.ai.domain.background.JobLog.event("MEDIA_ON_REQUEST_BLOCKED", jobId, "tools=${calls.joinToString(",") { it.name }}")
             calls.clear()
-            if (step + 1 < maxSteps) {
-                messages.put(JSONObject().put("role", "system").put("content",
-                    BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
-                return false
+            // Words already on screen stand as the reply (LAT-01); asking again would write the reply a second time below them.
+            if (shownInStep > 0) text.setLength(shownInStep)
+            else {
+                if (step + 1 < maxSteps) {
+                    messages.put(JSONObject().put("role", "system").put("content",
+                        BLOCKED_AUTONOMOUS_PHOTO_INSTRUCTION))
+                    return false
+                }
+                // No text of FlaK's in the character's mouth: the turn ends as a technical state.
+                text.clear()
+                meta.put(TECHNICAL_EMPTY, "media blocked by «Лише на прохання»; the model gave no text")
             }
-            // No text of FlaK's in the character's mouth: the turn ends as a technical state.
-            text.clear()
-            meta.put(TECHNICAL_EMPTY, "media blocked by «Лише на прохання»; the model gave no text")
         }
         if (calls.isEmpty() && provisionalProse) {
-            raw.append(text)
+            raw.append(text, shownInStep, text.length)
             if (!route.guardCharacterProse) applyRaw(complete = true)
             answer = answer.copy(status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name, diagnostics = "")
         }
@@ -1933,7 +1980,7 @@ constructor(
             return true
         }
         // What the model wrote before its call is part of its turn (already on screen outside a Character chat).
-        messages.put(assistantToolTurn(dialect, if (provisionalProse) "" else HiddenBlocks.visible(text.toString()), calls, opaque))
+        messages.put(assistantToolTurn(dialect, if (provisionalProse) HiddenBlocks.visible(text.substring(0, shownInStep)) else HiddenBlocks.visible(text.toString()), calls, opaque))
         val results = mutableListOf<Pair<ToolCall, String>>()
         // Independent reads of one step (several searches, pages, calculations) run together; anything
         // with a side effect, a confirmation or an image stays in the model's order, one at a time.
@@ -2058,9 +2105,14 @@ constructor(
                         if (firstToken == 0L) firstToken = System.currentTimeMillis() - start
                         if (reasoningFrom > 0L && !meta.has("thoughtMs")) meta.put("thoughtMs", System.currentTimeMillis() - reasoningFrom)
                         text.append(event.value)
-                        // A Character's prose is provisional until the step ends (TextTurn.provisionalProse).
-                        if (!provisionalProse) {
-                            raw.append(event.value)
+                        // A Character's prose is provisional until the step ends (TextTurn.provisionalProse); its safe sentences
+                        // show as they arrive (LAT-01).
+                        val newly = if (!provisionalProse) event.value
+                            else if (revealsEarly) dev.flak.ai.domain.character.ProseReveal.safeEnd(text, shownInStep).let { end ->
+                                text.substring(shownInStep, end).also { shownInStep = end }
+                            } else ""
+                        if (newly.isNotEmpty()) {
+                            raw.append(newly)
                             applyRaw(complete = false)
                             val status = if (answer.text.isBlank()) GenerationState.Thinking.name else GenerationState.Streaming.name
                             val first = answer.status != status
@@ -2095,6 +2147,7 @@ constructor(
                 }
             }
         } finally {
+            trace.markLatest(RequestTrace.STREAM_END)
             // Also when the step failed or was stopped after the provider reported usage: it was charged.
             if (stepUsage.length() > 0) UsageMath.add(usage, stepUsage)
         }
@@ -2539,6 +2592,8 @@ constructor(
                 ?: answer.copy(status = GenerationState.Cancelled.name, images = "[]", audio = "{}", diagnostics = "")
             agentRun = agentRun?.copy(status = "CANCELLED")
         }
+        // Held prose reaches the screen with the turn's last write.
+        if (answer.text.isNotBlank()) trace.mark(RequestTrace.FIRST_SHOWN)
         trace.mark(RequestTrace.FINISHED)
         trace.state(answer.status)
         meta.put("timings", trace.timings()).put("states", trace.statesJson())

@@ -129,6 +129,20 @@
     <string name="model_identity_title">Model details</string>
     <string name="model_identity_provider">Provider</string>
     <string name="model_identity_served_by">Answered by</string>
+    <string name="model_identity_timing">Answer time</string>
+    <string name="model_identity_timing_flak">FlaK before the request: %1$s s</string>
+    <string name="model_identity_timing_wait">Provider before answering: %1$s s</string>
+    <string name="model_identity_timing_thinking">Thinking before the first word: %1$s s</string>
+    <string name="model_identity_timing_writing">Writing: %1$s s</string>
+    <plurals name="model_identity_timing_writing_speed">
+        <item quantity="one">Writing: %1$s s · %2$d token/s</item>
+        <item quantity="other">Writing: %1$s s · %2$d tokens/s</item>
+    </plurals>
+    <string name="model_identity_timing_shown">Shown %1$s s after the first word</string>
+    <plurals name="model_identity_timing_reasoning_tokens">
+        <item quantity="one">Reasoning: %1$d token</item>
+        <item quantity="other">Reasoning: %1$d tokens</item>
+    </plurals>
     <string name="model_identity_flak_mark">FlaK\'s mark</string>
     <string name="model_identity_model">Model</string>
     <string name="model_identity_no_name">Provider doesn’t publish a name</string>

@@ -61,6 +61,10 @@ internal fun imageRequestPath(config: ProviderEntity): String =
 
 private val IMAGE_RESPONSE_KEY = Regex("[A-Za-z0-9_-]{1,40}")
 
+/** A helper request's Usage row: the upstream that answered it (OpenRouter `provider`) and the reasoning effort FlaK asked for. */
+const val SERVED_BY = "flak_served_by"
+const val REASONING_ASKED = "flak_reasoning_asked"
+
 interface ImageProvider {
     suspend fun generateImages(config: ProviderEntity, request: ImageRequest): ImageResult
 }
@@ -620,17 +624,25 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         // A stream can report usage in parts (input at the start, output at the end): merged
         // into one record per request. Recorded even when the caller stops early — it was charged.
         var usage: JSONObject? = null
+        var servedBy = ""
         try {
             rawChat(config, request).collect { event ->
                 if (event is StreamEvent.Usage) runCatching { JSONObject(event.raw) }.getOrNull()?.let { part ->
                     val merged = usage ?: JSONObject().also { usage = it }
                     part.keys().forEach { k -> merged.put(k, part.get(k)) }
                 }
+                if (event is StreamEvent.Served) servedBy = event.provider
                 emit(event)
             }
         } finally {
             // Helper requests of a chat are recorded here, per request (see CallCost); the reply's own steps by the turn.
-            usage?.let { meter?.record(currentCoroutineContext()[dev.flak.ai.domain.CallCost], config, request.model, it.toString(), System.currentTimeMillis() - started) }
+            // Which upstream answered and the reasoning FlaK asked for go with it: a decision asked for no reasoning came back with
+            // 1 592 reasoning tokens and took 9 s, and which provider ignored the setting could not be told (DIAG-02, 2026-10-20).
+            usage?.let { u ->
+                if (servedBy.isNotBlank()) u.put(SERVED_BY, servedBy)
+                request.options.reasoningEffort?.let { u.put(REASONING_ASKED, it) }
+                meter?.record(currentCoroutineContext()[dev.flak.ai.domain.CallCost], config, request.model, u.toString(), System.currentTimeMillis() - started)
+            }
         }
     }
 

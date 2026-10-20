@@ -135,6 +135,24 @@
     <string name="model_identity_title">О модели</string>
     <string name="model_identity_provider">Провайдер</string>
     <string name="model_identity_served_by">Ответил провайдер</string>
+    <string name="model_identity_timing">Время ответа</string>
+    <string name="model_identity_timing_flak">FlaK до запроса: %1$s с</string>
+    <string name="model_identity_timing_wait">Провайдер до ответа: %1$s с</string>
+    <string name="model_identity_timing_thinking">Размышление до первого слова: %1$s с</string>
+    <string name="model_identity_timing_writing">Текст: %1$s с</string>
+    <plurals name="model_identity_timing_writing_speed">
+        <item quantity="one">Текст: %1$s с · %2$d токен/с</item>
+        <item quantity="few">Текст: %1$s с · %2$d токена/с</item>
+        <item quantity="many">Текст: %1$s с · %2$d токенов/с</item>
+        <item quantity="other">Текст: %1$s с · %2$d токена/с</item>
+    </plurals>
+    <string name="model_identity_timing_shown">Показано через %1$s с после первого слова</string>
+    <plurals name="model_identity_timing_reasoning_tokens">
+        <item quantity="one">Размышление: %1$d токен</item>
+        <item quantity="few">Размышление: %1$d токена</item>
+        <item quantity="many">Размышление: %1$d токенов</item>
+        <item quantity="other">Размышление: %1$d токена</item>
+    </plurals>
     <string name="model_identity_flak_mark">Отметка FlaK</string>
     <string name="model_identity_model">Модель</string>
     <string name="model_identity_no_name">Провайдер не публикует название</string>

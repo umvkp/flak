@@ -203,8 +203,53 @@ class StreamingStateTest {
         respond(sse("Привіт, ", "я Міра.")) { setBodyDelay(800, TimeUnit.MILLISECONDS) }
         val c = Conversation.character(runBlocking { characters.character("mira")!! }).also { runBlocking { dao.save(it) } }
         val o = send(c, "Як справи?")
-        assertEquals("Character prose is held until runtime-truth verification completes", listOf("Preparing", "Connecting", "Thinking", "Completed"), states(o.answer))
+        assertEquals("a reply of one sentence shows when it is whole: only whole sentences show early (LAT-01)", listOf("Preparing", "Connecting", "Thinking", "Completed"), states(o.answer))
         assertEquals("Привіт, я Міра.", o.answer.text)
+    }
+
+    /**
+     * LAT-01: a character's reply shows its sentences as they arrive; a sentence the truth check may cut waits for the step's
+     * end, and what the check cut was never on screen. Before, the whole reply waited for its last word (Ksyusha, 2026-10-20
+     * 03:24: the first word at 5.7 s, the reply on screen at 13.3 s).
+     */
+    @Test
+    fun aCharacterReplyShowsItsSentencesAsTheyArriveAndAClaimWaitsForTheCheck() {
+        runBlocking { characters.save(Character(id = "mira", name = "Міра", memoryMode = "OFF")) }
+        val claim = "Я тобі скинула фото."
+        TestServer.unsupportedRuntimeSpans = { listOf(claim) }
+        val parts = listOf("data: ${Fixtures.chunk("Іди-іди, я вже чекаю 😌\n")}\n\n", "data: ${Fixtures.chunk("$claim ")}\n\n",
+            "data: ${Fixtures.chunk("Ти де?")}\n\ndata: ${Fixtures.finish()}\n\ndata: [DONE]\n\n")
+        // Each part is padded with an SSE comment to one throttle slice, so the three arrive 1.2 s apart.
+        val slice = parts.maxOf { it.toByteArray().size } + 8
+        val body = parts.joinToString("") { p -> p + ": " + " ".repeat(slice - p.toByteArray().size - 4) + "\n\n" }
+        respond(body) { throttleBody(slice.toLong(), 1200, TimeUnit.MILLISECONDS) }
+        val c = Conversation.character(runBlocking { characters.character("mira")!! }).also { runBlocking { dao.save(it) } }
+        lateinit var firstLine: Message
+        lateinit var withClaim: Message
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Я вже йду до тебе"))
+            val job = engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!
+            withTimeout(10_000) {
+                while (dao.history(c.id).lastOrNull { it.role == "assistant" }?.text?.contains("Іди-іди") != true) delay(10)
+            }
+            firstLine = dao.history(c.id).last { it.role == "assistant" }
+            // The claim arrived 1.2 s after the first line; the last part comes 1.2 s after it.
+            delay(1_600)
+            withClaim = dao.history(c.id).last { it.role == "assistant" }
+            withTimeout(15_000) { job.join(); engine.background.first { it == 0 } }
+        }
+        assertEquals("Streaming", firstLine.status)
+        assertTrue(firstLine.text, firstLine.text.startsWith("Іди-іди, я вже чекаю 😌"))
+        assertEquals("the claim waits for the step's end and its check", "Streaming", withClaim.status)
+        assertFalse(withClaim.text, withClaim.text.contains("скинула"))
+        val answer = runBlocking { dao.history(c.id) }.last { it.role == "assistant" }
+        assertEquals("Completed", answer.status)
+        assertTrue(answer.text, answer.text.startsWith("Іди-іди, я вже чекаю 😌") && answer.text.endsWith("Ти де?"))
+        assertFalse("the check cut the claim, which was never on screen", answer.text.contains("скинула"))
+        assertTrue(JSONObject(answer.meta).optBoolean("suppressedUnsupportedProse"))
+        val t = timings(answer)
+        assertTrue("on screen before the last word: $t", t.getLong(RequestTrace.FIRST_SHOWN) + 2_000 < t.getLong(RequestTrace.STREAM_END))
+        assertTrue(t.getLong(RequestTrace.STREAM_END) <= t.getLong(RequestTrace.FINISHED))
     }
 
     /**

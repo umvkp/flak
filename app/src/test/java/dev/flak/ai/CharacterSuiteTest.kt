@@ -543,6 +543,7 @@ class CharacterSuiteTest {
         // so a backend failure cannot occur before the user requests the photo.
         assertTrue("the model knows nothing was sent", toolResults.single().contains("No photo was actually taken or sent"))
         assertTrue("the model may offer it", toolResults.single().contains("agrees to that offer"))
+        assertFalse("CHR-13: nothing to take back — her prose before the call was never shown", toolResults.single().contains("say so plainly"))
         assertTrue("no backend was contacted", TestServer.requests.none { it.path!!.contains("/images") })
     }
 

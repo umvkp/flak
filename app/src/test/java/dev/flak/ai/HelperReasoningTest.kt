@@ -50,6 +50,7 @@ class HelperReasoningTest {
     private lateinit var model: ModelEntity
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var rejectReasoning = false
+    @Volatile private var servedAnswer = false
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -67,7 +68,12 @@ class HelperReasoningTest {
             bodies += body
             when {
                 rejectReasoning && body.contains("\"reasoning_effort\"") -> MockResponse().setResponseCode(400).setBody("""{"error":{"message":"reasoning is not supported","code":400}}""")
-                isExtraction(body) -> plain("""{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"declined_replies":[]}""")
+                isExtraction(body) -> if (!servedAnswer) plain("""{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"declined_replies":[]}""")
+                    // As OpenRouter answers: the upstream that served the call and what it spent, reasoning included.
+                    else MockResponse().setBody(JSONObject().put("provider", "Morph").put("choices", JSONArray().put(JSONObject().put("message", JSONObject()
+                        .put("role", "assistant").put("content", """{"memories":[],"out_of_character":false,"out_of_character_replies":[],"model_additions":[],"declined_replies":[]}"""))))
+                        .put("usage", JSONObject().put("prompt_tokens", 1600).put("completion_tokens", 1678)
+                            .put("completion_tokens_details", JSONObject().put("reasoning_tokens", 1592))).toString())
                 body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk("Привіт)"), Fixtures.finish(), "[DONE]")
                 else -> plain("{}")
             }
@@ -127,6 +133,29 @@ class HelperReasoningTest {
             options = dev.flak.ai.domain.GenerationOptions(reasoningEffort = HelperReasoning.effort(Dialect.OPENROUTER, info(null, listOf("reasoning")))),
             info = info(null, listOf("reasoning"))))
         assertEquals("none", body.getJSONObject("reasoning").getString("effort"))
+    }
+
+    /**
+     * DIAG-02 (Character System audit, 2026-10-20): a decision asked for no reasoning came back with 1 592 reasoning tokens in 9 s,
+     * and which upstream had ignored the setting could not be told. A helper's Usage row now keeps who answered and what FlaK asked.
+     */
+    @Test fun aHelpersUsageRowSaysWhoAnsweredAndWhatReasoningWasAsked() {
+        servedAnswer = true
+        turn(characterChat("served"), "Розкажи, що робиш")
+        val row = runBlocking {
+            withTimeout(5_000) {
+                var found: Usage? = null
+                while (found == null) {
+                    found = dao.usageSince(0).firstOrNull { it.raw.contains(dev.flak.ai.network.SERVED_BY) }
+                    if (found == null) kotlinx.coroutines.delay(20)
+                }
+                found
+            }
+        }
+        val raw = JSONObject(row.raw)
+        assertEquals("Morph", raw.getString(dev.flak.ai.network.SERVED_BY))
+        assertEquals("minimal", raw.getString(dev.flak.ai.network.REASONING_ASKED))
+        assertEquals(1592, raw.getJSONObject("completion_tokens_details").getInt("reasoning_tokens"))
     }
 
     @Test fun aProviderThatRejectsTheSettingGetsTheCallWithoutIt() {

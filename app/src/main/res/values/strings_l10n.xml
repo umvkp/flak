@@ -360,6 +360,8 @@
     <string name="trace_first_chunk">First data</string>
     <string name="trace_reasoning">Reasoning</string>
     <string name="trace_first_text">First text</string>
+    <string name="trace_stream_end">Last word</string>
+    <string name="trace_shown">On screen</string>
     <string name="trace_finished">Done</string>
     <string name="notif_channel_tasks">Running AI tasks</string>
     <string name="notif_channel_tasks_desc">Replies and images being generated while FlaK is in the background</string>

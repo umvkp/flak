@@ -24,6 +24,7 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | CHR-10 | A photo that failed or was refused is FlaK's fact for judging the replies, never a memory: the extraction is told so, and a retelling beyond the user's words in such a run is not stored; what the user said stays. *(failed on 5.0.0-rc.22: «…спроби заблоковані модерацією…» as her memory → «Голе фото я тобі не скину — не по мені це»)* | `PolicyContaminationTest#aRefusedPhotoNeverBecomesAMemory` |
 | CHR-11 | An attached image that is byte for byte a photo FlaK delivered as hers goes with FlaK's fact saying so (this chat or another, when); another picture gets none. *(failed on 5.0.0-rc.22: her own five photos → «Макс, це не я… не моє тіло»)* | `ImageRoutingTest#herOwnDeliveredPhotoAttachedBackIsToldAsHersAndAForeignOneIsNot` |
 | CHR-12 | A claim cut from her line leaves no stranded marks («не дійшло. .», «щось — .», «грудей... .»); her own words stay as written. *(Pixel 10, 2026-10-19)* | `RuntimeClaimGuardTest#aCutLeavesNoStrandedPunctuation` |
+| CHR-13 | An undelivered photo reaches her as FlaK's fact in one line: no photo was made, the real cause in plain words, «That is the whole reason», and that another one is made only when the user asks again. No line tells her what to say about it, so her next reply has nothing to take back or explain. *(the Ksyusha chat of 2026-10-20: «Не хочу тебе обманювати, ніби щось прийшло», «не вигадую тобі нічого» came from «say so plainly» and the list of excuses not to make)* | `PhotoClaimContextTest#aContentPolicyBlockNeverLetsTheCharacterInventATechnicalExcuse`, `PhotoClaimContextTest#aPhotoOfUnknownStatusIsToldAsThatFactWithNoLineToSay`, `CharacterVisualIsolationTest#aRefusedPhotoOfHerOwnCallIsToldAsAFactWithNothingToTakeBack`, `CharacterSuiteTest#aFailedPhotoToolCallCarriesAnExplicitCorrectionBackToTheModel` |
 
 ## IMG — Image generation (character chats included)
 
@@ -85,6 +86,20 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | IMG-22 | A photo is described as a coherent photographic scene without a forced sexualised register or a blanket ban on requested visible anatomy. The full requested view and specific anatomy reach the serialized generator request; a new frame does not release an explicit composition. Provider acceptance and output anatomy require a live check, never inferred from the scripted scene helper. *(user, 2026-10-15: restore the 14.10 photos; rc.5 chest correction produced a male-looking torso)* | `MediaRecoveryTest#theRequestedViewAndAnatomyAreAPhotographicSceneNotABanOrAnEscalation` |
 
 | IMG-23 | The character's scene brief uses the existing least-reasoning service call; the character's reply keeps the user's choice. A scene preparation failure still sends zero image requests and records NOT_SENT. *(Pixel 10 rc.6, 09:02–09:03: DeepSeek default HIGH, no scene in 45 s, before Seedream)* | `MediaRecoveryTest#thePhotoSceneUsesTheCharactersLeastReasoningServiceCall`, `MediaRecoveryTest#aPhotoWhoseSceneCouldNotBePreparedIsNeverSentWithoutItAndRetryPreparesItAgain`, `HelperReasoningTest` |
+
+## LAT — Latency (the Character System audit, 2026-10-20)
+
+| ID | Contract | Tests |
+|---|---|---|
+| LAT-01 | A character's reply shows its whole sentences and lines as they arrive, up to the first one the step's end must still decide: a completed photo action in the first person (the truth check may cut it), a bracketed or tagged line, a line about tools. That one and everything after it wait for the step's end; after a tool call or a failed photo in the turn the whole step waits, as before. A sentence the check cut was never on screen. *(2026-10-20 03:24: the first word at 5.7 s, the reply on screen at 13.3 s)* | `ProseRevealTest#wholeSentencesAndLinesShowAsTheyArrive`, `ProseRevealTest#aClaimTheTruthCheckCouldCutWaitsWithEverythingAfterIt`, `ProseRevealTest#planningAndProtocolLinesNeverShowEarly`, `StreamingStateTest#aCharacterReplyShowsItsSentencesAsTheyArriveAndAClaimWaitsForTheCheck`, `CharacterSuiteTest#provisionalToolPlanningNeverLeaksAlongsideTheCorrection` |
+
+## DIAG — Diagnostics (the Character System audit, 2026-10-20)
+
+| ID | Contract | Tests |
+|---|---|---|
+| DIAG-01 | A photo's attempts that did not deliver stay on its record after a Retry or an «Альтернатива» that delivers (`photoAttempts`, the newest six): what followed, the generator, the failure's kind, the provider's HTTP status and request id, whether the request reached it, and the prompt it was sent. *(the backups of 2026-10-19/20 kept no record of the refusals an «Альтернатива» had replaced)* | `AlternativeFlowTest#anAlternativeEditsTheGeneratorPromptAndGoesToTheSameGeneratorInPlace` |
+| DIAG-02 | Every model call's Usage row says which upstream answered it (`flak_served_by`) and what reasoning FlaK asked for (`flak_reasoning_asked`), so a helper that reasoned although FlaK asked for none is told by its provider. *(a decision with 1 592 reasoning tokens took 9 s, 2026-10-20)* | `HelperReasoningTest#aHelpersUsageRowSaysWhoAnsweredAndWhatReasoningWasAsked` |
+| DIAG-03 | The reply's model sheet says where its time went: FlaK before the request, the provider before answering, thinking before the first word, the writing with its speed, the reasoning tokens and, when FlaK held the text, how long after its first word it was on screen. *(the user, 2026-10-20: «персонажі іноді довго формують навіть звичайні текстові відповіді»)* | `ReplyTimingTest#theTurnsTimeSplitsIntoFlakTheProviderThinkingAndWriting`, `ReplyTimingTest#theModelSheetSaysWhereTheTimeWent`, `ReplyTimingTest#aReplyThatWaitedSaysHowLongAfterItsFirstWordItWasShown` |
 
 ## NET — Network
 

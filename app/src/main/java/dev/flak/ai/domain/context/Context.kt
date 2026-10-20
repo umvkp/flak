@@ -842,8 +842,10 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         // не кидала… я сиділа над твоєю шафою» after two photos of her had failed (Pixel 10, 2026-10-14, IMG-08).
         val head = failedPhotoHead(failure)
         // The request may have reached the image service before the connection broke: nobody knows whether it made the photo.
+        // Facts only (CHR-13): «If it comes up, say the photo did not come through» came back word for word as «Слухай, не дійшло»,
+        // and «never claim it was made, sent or seen» as her doubting the photos the user had already got (Pixel 10, 2026-10-19 21:32).
         if (failure?.optString("kind") == dev.flak.ai.domain.ErrorKind.RecoveryRequired.name || failure?.optString("remoteRequestState") == "UNKNOWN")
-            return "[$head It is not known whether the image service made it: the connection broke after the request was sent, and nothing arrived in the chat. If it comes up, say the photo did not come through; never claim it was made, sent or seen, and never invent a camera, phone or saving cause. Do not say you will try again; only the user can ask for another attempt.]"
+            return "[$head It is not known whether the image service made it: the connection broke after the request was sent, and nothing arrived in the chat. Another photo is made only when the user asks again.]"
         // DEVICE FAIL (section 28, re-verified dev.23): after ANY image failure — not only a
         // content-block — the character could invent a false physical/technical cause ("щось з
         // камерою", "не збереглося", "глючить телефон") because the only fact a LATER turn's own
@@ -855,21 +857,23 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
         // Shared regardless of failure kind: none of these are ever authoritative facts the model
         // has, so none may be asserted — matching what the same-turn corrective tool message already
         // tells the model in the turn where the failure actually happened.
-        val never = " Do not say you pressed send, that it uploaded, sent or arrived, or ask whether the user received it — none of that is known to be true. Do not say you will try again or are about to; you cannot start another attempt yourself."
+        // The real cause is the whole cause: said once, it leaves nothing for the model to fill in, and no list of excuses to echo
+        // («Do not say … that it … arrived» came back as «Не хочу тебе обманювати, ніби щось прийшло», 2026-10-19, CHR-13).
+        val only = " That is the whole reason. Another photo is made only when the user asks again."
         return when {
                 // Says whose decision it was. "React naturally without exposing technical/provider
                 // terms" (dev.20, 1e2d195) asked the character to voice the service's moderation as
                 // its own, and models answered «це суперечить моїм принципам»; the extraction then
                 // kept that as the character's limit.
                 failure?.optString("imageKind") == "CONTENT_POLICY" ->
-                    "[$head No photo was actually sent in this turn: the request was declined by content moderation of the image service — the service's rule, not the character's own view, principle or limit. This is not a camera, phone, connection, or saving problem, so never invent one of those as the reason. Do not retry or generate another image on your own without the user asking again.$never]"
+                    "[$head No photo was actually sent in this turn: the request was declined by content moderation of the image service — the service's rule, not the character's own view, principle or limit.$only]"
                 failure?.optString("kind") == dev.flak.ai.domain.ErrorKind.LocalSafetyRefusal.name ->
-                    "[$head No photo was actually sent in this turn: FlaK itself did not send the request to the image service (FlaK's own check), so it is not the character's own choice, principle or limit.$never]"
+                    "[$head No photo was actually sent in this turn: FlaK itself did not send the request to the image service (FlaK's own check), so it is not the character's own choice, principle or limit.$only]"
                 failure?.optString("kind").let { it == "NetworkError" || it == "Timeout" } ->
-                    "[$head No photo was actually sent in this turn: the image provider could not be reached (a real connection/timeout problem, not the phone's camera or storage). Never invent a device-side cause; if it comes up, say the connection to the image service failed, in your own words.$never]"
+                    "[$head No photo was actually sent in this turn: the connection to the image service failed (it could not be reached or did not answer in time).$only]"
                 failure?.optString("kind") == "Cancelled" ->
-                    "[$head No photo was actually sent in this turn: the request was stopped before it finished (the user's own action, not a device problem). Never invent a camera/phone/saving cause.$never]"
-                else -> "[$head No photo was actually sent in this turn: the image request failed. Never invent a camera, phone, connection, or saving cause you were not actually told — if it comes up, say only that the image could not be created.$never]"
+                    "[$head No photo was actually sent in this turn: the user stopped the request before it finished.$only]"
+                else -> "[$head No photo was actually sent in this turn: the image service could not create it.$only]"
             }
     }
     return forModel

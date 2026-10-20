@@ -19,6 +19,12 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
         marks.putIfAbsent(name, (at - created).coerceAtLeast(0))
     }
 
+    /** A mark that moves to the latest time it is reached (a turn's last stream end, after its tool steps). */
+    @Synchronized
+    fun markLatest(name: String, at: Long = System.currentTimeMillis()) {
+        marks[name] = (at - created).coerceAtLeast(0)
+    }
+
     @Synchronized
     fun has(name: String) = name in marks
 
@@ -78,6 +84,10 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
         const val FIRST_CHUNK = "first_chunk_received"
         const val FIRST_REASONING = "first_reasoning"
         const val FIRST_TEXT = "first_text_token"
+        /** The provider's last stream of the turn ended (its last word arrived); [FINISHED] is the turn's own end, after FlaK's checks. */
+        const val STREAM_END = "stream_end"
+        /** The reply's text was first on screen: right after [FIRST_TEXT] when it streams, later when a character's prose waited. */
+        const val FIRST_SHOWN = "first_shown"
         const val FINISHED = "stream_finished"
 
         /** Stage name = what the time up to this mark was spent on. */
@@ -109,6 +119,8 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
                 FIRST_CHUNK to "first chunk",
                 FIRST_REASONING to "first reasoning",
                 FIRST_TEXT to "first token",
+                STREAM_END to "stream end",
+                FIRST_SHOWN to "shown",
                 FINISHED to "completed",
             )
 
@@ -123,12 +135,13 @@ class RequestTrace(val created: Long = System.currentTimeMillis()) {
                 NetStage.FIRST_BYTE -> FIRST_CHUNK
             }
 
-        /** The recorded stages in order, as (stage, ms), for the message details' timeline. */
+        /** The recorded stages in time order, as (stage, ms), for the message details' timeline. */
         fun stages(timings: JSONObject?): List<Pair<String, Long>> {
             timings ?: return emptyList()
-            return listOf(CREATED, CONTEXT_READY, STARTED, CONNECTED, SENT, HEADERS, FIRST_CHUNK, FIRST_REASONING, FIRST_TEXT, FINISHED)
+            return listOf(CREATED, CONTEXT_READY, STARTED, CONNECTED, SENT, HEADERS, FIRST_CHUNK, FIRST_REASONING, FIRST_TEXT, STREAM_END, FIRST_SHOWN, FINISHED)
                 .filter { timings.has(it) }
                 .map { it to timings.optLong(it) }
+                .sortedBy { it.second }
         }
     }
 }

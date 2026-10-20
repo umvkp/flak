@@ -360,6 +360,8 @@
     <string name="trace_first_chunk">Перші дані</string>
     <string name="trace_reasoning">Міркування</string>
     <string name="trace_first_text">Перший текст</string>
+    <string name="trace_stream_end">Останнє слово</string>
+    <string name="trace_shown">На екрані</string>
     <string name="trace_finished">Готово</string>
     <string name="notif_channel_tasks">Завдання ШІ, що виконуються</string>
     <string name="notif_channel_tasks_desc">Генерація відповідей і зображень, поки FlaK згорнуто</string>

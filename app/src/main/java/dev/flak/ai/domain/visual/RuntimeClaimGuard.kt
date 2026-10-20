@@ -21,6 +21,9 @@ internal object RuntimeClaimGuard {
         "(?iu)((?<![\\p{L}])(фот\\p{L}*|селфі|селфи|знім(?:ок|ка|ку|ки|ків|ками|ках|ком)|сн[іи]м(?:ок|ка|ку|ки|ков|ками|ках|ком)|зображен\\p{L}*|изображен\\p{L}*|картин\\p{L}*|світлин\\p{L}*|кадр\\p{L}*|відео\\p{L}*|видео\\p{L}*|ролик\\p{L}*|кліп\\p{L}*|клип\\p{L}*|photo\\p{L}*|pics?|picture\\p{L}*|selfie\\p{L}*|image\\p{L}*|video\\p{L}*|clip\\p{L}*)(?![\\p{L}])|[\\x{1F4F7}\\x{1F4F8}\\x{1F5BC}\\x{1F3A5}\\x{1F933}\\x{1F4F9}])"
     )
 
+    /** Whether [sentence] could be a claim the truth check cuts (a completed media action said in the first person). */
+    fun mayClaim(sentence: String): Boolean = completedAction.containsMatchIn(sentence)
+
     fun candidates(prose: String, userText: String = ""): List<String> = if (!media.containsMatchIn(prose) && !media.containsMatchIn(userText)) emptyList()
         else prose.split(Regex("(?<=[.!?])\\s+|\\n+")).map(String::trim).filter { it.isNotBlank() && completedAction.containsMatchIn(it) }
 

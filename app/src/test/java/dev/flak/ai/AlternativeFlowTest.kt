@@ -246,5 +246,15 @@ class AlternativeFlowTest {
         assertTrue("in place of the refused card", JSONArray(dao.message(failed.id)!!.images).length() > 0)
         // The user, 2026-10-16: the photo says it is the nearest version after the refusal.
         assertTrue("marked as made after the refusal", JSONObject(dao.message(failed.id)!!.meta).getJSONObject("visual").optBoolean("afterRefusal"))
+        // DIAG-01 (Character System audit, 2026-10-20): the refusal stays on record after the alternative delivered — which prompt,
+        // which generator, what the provider answered. It used to go with the failure, and a backup no longer told why.
+        val attempts = JSONObject(dao.message(failed.id)!!.meta).getJSONArray(dev.flak.ai.domain.PHOTO_ATTEMPTS)
+        assertEquals(1, attempts.length())
+        val refused = attempts.getJSONObject(0)
+        assertEquals("alternative", refused.getString("then"))
+        assertEquals(prompt, refused.getString("prompt"))
+        assertEquals("openai/gpt-image-2.5-flare", refused.getString("imageModel"))
+        assertEquals("CONTENT_POLICY", refused.getString("imageKind"))
+        assertEquals("PROVIDER_RESPONSE", refused.getString("remoteRequestState"))
     }
 }
