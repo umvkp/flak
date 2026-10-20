@@ -1,3 +1,8 @@
+## 6.0.0-rc.19 (2026-10-20, VERSION_CODE 201): the room in her private chat
+
+- rc.18 (`6ce1156`, APK `ecd2377b…ad7a`) installed on Pixel 10. The user: «поганий звязок пероснажа в приватному чаті з румом. перевір ксюшу». Ksyusha's private chat (19:40, read on the device): she took the room for a visit («Вона прийшла, чай пила», «Ти прийшов, я вже вдома чекаю»), asked whether the user had read her messages, knew only fragments. Cause: the room came as «Shared chat» with its last 6 lines. ROOM-13: a group chat in the messenger, who wrote there, «not a meeting or a visit; the user is in it and read every line», 16 lines. The Network Inspector had no request of hers (process restarted by the install).
+- Note: the diagnostics' «Коміт» of rc.18 reads `e6ff386` — the APK was built before its commit (same sources).
+
 ## 6.0.0-rc.18 (2026-10-20, VERSION_CODE 200): the room checked on the device; stop in the menu, habits across chats
 
 - rc.17 (`e6ff386`, APK `dc5e08c6…7817`) installed and checked on Pixel 10 with the user's permission (paid, DeepSeek V4.1 Flash for both): text read in order (`app/build/readchat.sh`, typed with the ADB keyboard via `app/build/say.sh`). They see each other and answer to the point; the user's line sent while Ksyusha typed came after her finished line and Yulia answered it; «Зупинити чат» stopped them. Found: coffee again («сиджу з кавою», «і кава в мене ще тепла») → REP-02; an empty bubble «Міркування зупинено» after a stop → dropped; the user moved the stop into the ⋮ menu.

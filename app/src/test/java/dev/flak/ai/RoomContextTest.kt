@@ -101,7 +101,8 @@ class RoomContextTest {
         engine.generate(own, dao.providers().first().first(), dao.models().first().first(), ChatSettings())
         withTimeout(30_000) { while (own.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
         val private = last("Ксюша")
-        assertTrue("her private chat knows the room", private.contains("Shared chat «Ксюша, Юля»"))
+        assertTrue("her private chat knows the room as a written group chat the user is in (ROOM-13)",
+            private.contains("### Group chat «Ксюша, Юля» in the messenger: written messages of the user, Ксюша and Юля — a chat, not a meeting or a visit; the user is in it and read every line."))
         assertTrue("each line under its speaker", private.contains("Юля: Я тут, привіт усім") && private.contains("Ксюша: Ой, привіт"))
         assertFalse("the private chat is not called private in itself", private.contains("did not see it"))
     }
@@ -116,6 +117,21 @@ class RoomContextTest {
         }
         say(room, "@Ксюша як ти?")
         val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("Leave them out"); assertFalse("Yulia's «сонечко» is not Ksyusha's repeated word: $note", note.lowercase().contains("сонечко"))
+    }
+
+    /** ROOM-13 (Pixel 10 rc.17, 19:40: she knew only the room's end and took it for a visit): her private chat tells more of it. */
+    @Test fun herPrivateChatTellsMoreThanTheRoomsEnd() = runBlocking {
+        val room = room()
+        val t = System.currentTimeMillis() - 900_000
+        dao.save(Message(conversationId = room.id, role = "user", text = "Привіт дівчата", created = t))
+        repeat(12) { i -> dao.save(member(room, if (i % 2 == 0) yulia else ksyusha, "Репліка ${i + 1}", t + (i + 1) * 5_000)) }
+        val own = Conversation.character(ksyusha).also { dao.save(it) }
+        dao.save(Message(conversationId = own.id, role = "user", text = "Що там у кімнаті було?"))
+        engine.generate(own, dao.providers().first().first(), dao.models().first().first(), ChatSettings())
+        withTimeout(30_000) { while (own.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
+        val private = last("Ксюша")
+        assertTrue("the room's start too, not only its last six lines", private.contains("User: Привіт дівчата") && private.contains("Юля: Репліка 1"))
+        assertTrue(private.contains("Ксюша: Репліка 12"))
     }
 
     /** REP-02 (Pixel 10 rc.17, «бачиш знову були фрази про каву»): her habit from her own chat is named to her in the room. */

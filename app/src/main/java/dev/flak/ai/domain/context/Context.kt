@@ -553,15 +553,26 @@ class CharacterContextProvider @Inject constructor(
             // Only what was said after the user last cleared the character's memory (MEMORY_CLEARED_AT).
             val clearedAt = runCatching { JSONObject(chat.memoryConfig.ifBlank { "{}" }).optLong(dev.flak.ai.domain.character.MEMORY_CLEARED_AT) }.getOrDefault(0L)
             val summary = summaries.valid(chat.id)?.takeIf { it.text.isNotBlank() && it.createdAt > clearedAt }?.text
-            val lines = dao.recentHistory(chat.id, EARLIER_CHAT_LINES * 3)
+            // A room is told longer: its lines are several people's, and its last six were only the end of what she knew (ROOM-13).
+            val room = chat.kind == ConversationType.ROOM
+            val count = if (room) EARLIER_ROOM_LINES else EARLIER_CHAT_LINES
+            val lines = dao.recentHistory(chat.id, count * 3)
                 .filter { m -> m.created > clearedAt && (m.role == "user" || (m.role == "assistant" && m.status == GenerationState.Completed.name && !dev.flak.ai.domain.outOfRole(m) &&
                     dev.flak.ai.domain.replyingAgent(m) == null)) && HiddenBlocks.visible(m.text).isNotBlank() }
-                .takeLast(EARLIER_CHAT_LINES)
+                .takeLast(count)
                 .map { m -> (if (m.role == "user") "User" else dev.flak.ai.domain.roomSpeaker(m)?.second ?: c.name) + ": " + HiddenBlocks.visible(m.text).replace('\n', ' ').let { t -> if (t.length > EARLIER_LINE_CHARS) t.take(EARLIER_LINE_CHARS).trimEnd() + "…" else t } }
             if (summary == null && lines.isEmpty()) return@mapNotNull null
             buildString {
                 // A room is said as one, with who else was there; a private chat in a room is said as private (ROOM-07).
-                if (chat.kind == ConversationType.ROOM) append("### Shared chat «").append(chat.title).append("» (the user, ").append(c.name).append(" and other characters; each line names its speaker), last message ")
+                // What a room is: written messages in a group chat the user is in, never a visit or a meeting. Told only «shared
+                // chat», Ksyusha took it for an evening at home («Вона прийшла, чай пила») and asked whether the user had read her
+                // messages (Pixel 10 rc.17, 19:40; ROOM-13).
+                if (room) {
+                    val others = chat.config.room?.members.orEmpty().filter { it != c.id }.mapNotNull { characters.character(it)?.name }
+                    append("### Group chat «").append(chat.title).append("» in the messenger: written messages of the user, ").append(c.name)
+                    if (others.isNotEmpty()) append(" and ").append(others.joinToString(", "))
+                    append(" — a chat, not a meeting or a visit; the user is in it and read every line. Last message ")
+                }
                 else append("### Chat «").append(chat.title).append("»").append(if (inRoom) " (only you and the user; the other members of this shared chat did not see it)" else "").append(", last message ")
                 append(day.format(java.util.Date(chat.updated)))
                 summary?.let { append("\nWhat happened there: ").append(it) }
@@ -581,8 +592,9 @@ class CharacterContextProvider @Inject constructor(
 
 /** How many other chats of the character are told (CTX-03). */
 private const val EARLIER_CHATS = 3
-/** The last lines of each, and their length. */
+/** The last lines of each, and their length; a room's more (several people speak there). */
 private const val EARLIER_CHAT_LINES = 6
+private const val EARLIER_ROOM_LINES = 16
 private const val EARLIER_LINE_CHARS = 300
 
 /** The user's words a memory came from, on one line, cut as a reading's quote is. */
