@@ -93,6 +93,11 @@ data class ChatSettings(
     /** When the user tapped Send / Retry (T0 of the time-to-first-token trace); 0 = unknown. */
     val requestedAt: Long = 0,
     /**
+     * The id of the reply row, when the screen already shows its «Пише…» row from the tap (UI-23): the reply is written under
+     * it, so the list keeps the same item and nothing moves when the turn starts. Blank: a new id.
+     */
+    val answerId: String = "",
+    /**
      * The chat set its own temperature. It then wins over an agent's temperature and the global
      * raw JSON, which are otherwise merged after the typed value.
      */
@@ -1463,7 +1468,8 @@ constructor(
      * Completed; ToolCall between model steps; Failed / Cancelled from any active state.
      */
     private inner class Turn(val conversationId: String, val jobId: String, provider: ProviderEntity, model: ModelEntity, val settings: ChatSettings) {
-        var answer = Message(conversationId = conversationId, role = "assistant", status = GenerationState.Preparing.name, model = model.id, provider = provider.name)
+        var answer = Message(id = settings.answerId.ifBlank { dev.flak.ai.data.uid() }, conversationId = conversationId, role = "assistant",
+            status = GenerationState.Preparing.name, model = model.id, provider = provider.name)
         val meta = JSONObject()
         // Everything the model wrote; message text is its visible part (service blocks split off).
         val raw = StringBuilder()

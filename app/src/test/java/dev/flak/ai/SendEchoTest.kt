@@ -159,6 +159,36 @@ class SendEchoTest {
     }
 
     /**
+     * UI-23 (Pixel 10 rc.19, Yulia, «дьоргана анімація під час відправки повідомлення»): in a character chat her «Пише…» row
+     * comes with the sent message, so both glide up as one; the reply is written under the same id, never a second row.
+     */
+    @Test fun aCharactersWritingRowComesWithTheSentMessage() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        TestServer.semanticFixture = true
+        session.awaitRestored()
+        val yulia = Character(id = "yul", name = "Юля").also { characters.save(it) }
+        val c = Conversation.character(yulia).copy(modelOverride = "or|anthropic/claude-opus-5.5").also { dao.save(it) }
+        session.open(c.id)
+        val vm = chatViewModel().also { v -> v.viewModelScope.launch { v.state.collect {} } }
+        withTimeout(5_000) { while (vm.state.value.conversation?.id != c.id || vm.state.value.model == null) delay(20) }
+        vm.updateDraft("Привіт")
+        vm.send()
+        withTimeout(1_000) { while (shown(vm, "Привіт") == 0) delay(5) }
+        val first = vm.state.value.messages
+        assertEquals("her «Пише…» in the same state as the message", "assistant", first.last().role)
+        assertEquals("Preparing", first.last().status)
+        val pendingId = first.last().id
+        var most = 0
+        withTimeout(10_000) {
+            while (dao.history(c.id).none { it.role == "assistant" && it.status == "Completed" }) {
+                most = maxOf(most, vm.state.value.messages.count { it.role == "assistant" }); delay(5)
+            }
+        }
+        assertEquals("the reply is written under the row already shown", pendingId, dao.history(c.id).single { it.role == "assistant" }.id)
+        assertEquals("never two reply rows", 1, maxOf(most, vm.state.value.messages.count { it.role == "assistant" }))
+    }
+
+    /**
      * Pixel 10 rc.30: a new main chat with a provider but no default text model — Send said «Додайте провайдера», opened
      * nothing and kept the text; the main chat seemed not to work. Now Send opens the model picker and the draft stays. The chosen
      * model is the chat's own: it never becomes the global default (the user, 2026-10-18: a default cleared in Settings came back).

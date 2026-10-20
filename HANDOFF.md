@@ -1,3 +1,7 @@
+## 6.0.0-rc.20 (2026-10-20, VERSION_CODE 202): one glide on send in a character chat
+
+- The user asked for a main chat audit (pending: the request chain and the device pass with a real provider, paid) and then reported «дьоргана анімація під час відправки повідомлення» in Yulia's chat (rc.19). Logcat `FlakScroll`: `glide gap=153` for the sent message, then 0.3–0.46 s later `glide gap=263` for the «Пише…» row — two eased tweens, a stop between. UI-23: the VM shows her «Пише…» row with the echo (`PendingReply`), the engine writes the reply under its id (`ChatSettings.answerId`). Main, project and agent chats are anchored turns (the space is laid out at the send) and unaffected; rooms keep their speaker-named row (the first responder is not known at the tap).
+
 ## 6.0.0-rc.19 (2026-10-20, VERSION_CODE 201): the room in her private chat
 
 - rc.18 (`6ce1156`, APK `ecd2377b…ad7a`) installed on Pixel 10. The user: «поганий звязок пероснажа в приватному чаті з румом. перевір ксюшу». Ksyusha's private chat (19:40, read on the device): she took the room for a visit («Вона прийшла, чай пила», «Ти прийшов, я вже вдома чекаю»), asked whether the user had read her messages, knew only fragments. Cause: the room came as «Shared chat» with its last 6 lines. ROOM-13: a group chat in the messenger, who wrote there, «not a meeting or a visit; the user is in it and read every line», 16 lines. The Network Inspector had no request of hers (process restarted by the install).

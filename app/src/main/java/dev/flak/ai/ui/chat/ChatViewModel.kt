@@ -269,19 +269,37 @@ constructor(
     private data class Echo(val chat: String?, val message: Message)
     private val echo = MutableStateFlow<Echo?>(null)
 
+    /**
+     * A character chat's «Пише…» row from the tap until the engine writes the reply under the same id (UI-23). Pixel 10 rc.19,
+     * Yulia (20:00:05, 20:00:18): the sent message glided up 153 px and stopped, and 0.3–0.5 s later the reply row came and the
+     * list glided again by 263 px — a stop and a second start («дьоргана анімація під час відправки повідомлення»). Shown with
+     * the message, both glide up as one; the reply row then takes its place without a move.
+     */
+    private data class PendingReply(val chat: String?, val forMessage: String, val message: Message)
+    private val pendingReply = MutableStateFlow<PendingReply?>(null)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val messages =
         combine(
             combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) },
             session.current,
             echo,
-        ) { rows, current, pending ->
-            when {
+            pendingReply,
+        ) { rows, current, pending, reply ->
+            val shown = when {
                 pending == null -> rows
                 // Saved and emitted: the row itself is shown from now on.
                 rows.any { it.id == pending.message.id } -> { echo.compareAndSet(pending, null); rows }
                 pending.chat == null || pending.chat == current -> rows + pending.message
                 else -> rows
+            }
+            when {
+                reply == null -> shown
+                // The engine wrote the reply: its own row from now on, under the same id.
+                rows.any { it.id == reply.message.id } -> { pendingReply.compareAndSet(reply, null); shown }
+                // Under the message it answers, in the chat it was sent in.
+                (reply.chat == null || reply.chat == current) && shown.lastOrNull()?.id == reply.forMessage -> shown + reply.message
+                else -> shown
             }
         }
 
@@ -800,6 +818,7 @@ constructor(
             rooms?.stop(conversationId)
             engine.cancel(conversationId)
         }
+        pendingReply.value = null
     }
 
     /** Rooms whose members are talking now (the play/pause action). */
@@ -1248,6 +1267,12 @@ constructor(
                 images = JSONArray(files.filter { it.isImage }.map { it.value }).toString()).also { m ->
                 clearComposer()
                 echo.value = Echo(session.current.value, m)
+                // A character answers every line: her «Пише…» comes with the message (UI-23), with the model it will be written by.
+                // Not for «@агент» (another participant answers) — the engine says who.
+                state.value.model?.takeIf { characterChat && !text.contains('@') }?.let { model ->
+                    pendingReply.value = PendingReply(session.current.value, m.id, Message(conversationId = m.conversationId, role = "assistant",
+                        status = GenerationState.Preparing.name, model = model.entity.id, provider = model.providerName, created = m.created + 1))
+                }
             }
         else null
         var saved = false
@@ -1258,6 +1283,7 @@ constructor(
             // composer unless something was typed meanwhile, and the shown message goes.
             if (sent != null && !saved) {
                 echo.compareAndSet(echo.value?.takeIf { it.message.id == sent.id }, null)
+                pendingReply.value?.takeIf { it.forMessage == sent.id }?.let { pendingReply.compareAndSet(it, null) }
                 if (draft.value.isEmpty() && attachments.value.isEmpty()) {
                     draftEditRevision++
                     draft.value = text
@@ -1470,7 +1496,15 @@ constructor(
         )
         consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() }, clearField = sent == null)
         if (target == null) rooms?.userSpoke(c.id, chatSettings())
-        else engine.generate(dao.conversation(c.id) ?: c, target.first, target.second, chatSettings())
+        else {
+            // The reply is written under the «Пише…» row already shown (UI-23); the row goes when the turn ends without it.
+            val reply = pendingReply.value?.takeIf { sent != null && it.forMessage == sent.id && agentTarget == null }
+            if (reply != null && reply.chat == null) pendingReply.compareAndSet(reply, reply.copy(chat = c.id))
+            val job = engine.generate(dao.conversation(c.id) ?: c, target.first, target.second,
+                chatSettings().copy(answerId = reply?.message?.id.orEmpty()))
+            if (job == null) pendingReply.value?.takeIf { it.forMessage == sent?.id }?.let { pendingReply.compareAndSet(it, null) }
+            else job.invokeOnCompletion { pendingReply.value?.takeIf { it.forMessage == sent?.id }?.let { pendingReply.compareAndSet(it, null) } }
+        }
         return true
     }
 
