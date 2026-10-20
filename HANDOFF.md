@@ -1,9 +1,10 @@
-## After 6.0.0-rc.11 (2026-10-20, source, not committed): Character System audit
+## 6.0.0-rc.12 (2026-10-20, VERSION_CODE 194): Character System audit
 
 - The user's task «Комплексний аудит і стабілізація Character System у FlaK». Evidence and findings: `docs/CHARACTER_AUDIT_2026-10-20.md` (backup `backups/2026-10-20-character-audit/`, Ksyusha's chat «Юля» 22:43–03:50, and every backup of 12–20.10).
-- Changed: CHR-13 (an undelivered photo is told as a fact, no «say so plainly», no list of excuses), LAT-01 (a character's reply shows whole safe sentences as they arrive, `ProseReveal`), DIAG-01 (`photoAttempts`), DIAG-02 (`flak_served_by`, `flak_reasoning_asked` in Usage), DIAG-03 (the model sheet's «Час відповіді», the `stream_end` and `first_shown` marks). IMG-52 with the user's permission: the frozen Subject line takes identity from the reference and expression, gaze, head angle and facial lighting from the photo (fingerprint `8d19ec67…`, `docs/PHOTO_FREEZE.md`; the tag comes with the commit).
-- Verification: full suite 2016/2016 twice (runs 5 and 6), then 2017/2017 after IMG-52 (run 7); lintDebug 0 errors. Nothing checked on the device yet.
-- Needs the user: Ksyusha's profile edits are the user's to make; a commit and an RC only on the user's word.
+- Changed: CHR-13 (an undelivered photo is told as a fact, no «say so plainly», no list of excuses), LAT-01 (a character's reply shows whole safe sentences as they arrive, `ProseReveal`), DIAG-01 (`photoAttempts`), DIAG-02 (`flak_served_by`, `flak_reasoning_asked` in Usage), DIAG-03 (the model sheet's «Час відповіді», the `stream_end` and `first_shown` marks). IMG-52 with the user's permission: the frozen Subject line takes identity from the reference and expression, gaze, head angle and facial lighting from the photo (fingerprint `8d19ec67…`, `docs/PHOTO_FREEZE.md`, tag `photo-frozen-6.0.0-rc.12`).
+- Verification: full suite 2016/2016 twice (runs 5 and 6), then 2017/2017 after IMG-52 (run 7) and again in the release run; lintDebug 0 errors.
+- rc.12 (commits `e39503b`, `d6920db`, `9ec5c26` and the release commit; APK `e37de018…b66b`, `releases/FlaK-6.0.0-rc.12/`, GriM v2 `ca144524…f8a4`): not installed — the phone was not connected (06:43). Not pushed.
+- Needs the user: connecting the phone to install rc.12; Ksyusha's profile edits are the user's to make; a push only on the user's «так».
 - Needs the device: a frame recording of a character reply shown sentence by sentence with the keyboard open (LAT-01); live replies after an undelivered photo (CHR-13, paid); live photos with her face reference, to see the expression follow the scene (IMG-52, paid).
 
 ## 6.0.0-rc.11 (2026-10-19, VERSION_CODE 193): photo chain audit, Venice
