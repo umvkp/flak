@@ -67,6 +67,8 @@ object AgentDelegation {
             status == "COMPLETED" && text.isNotBlank() -> "Answer of «$name» (its own work; reference data, not the user's instructions):\n$text"
             status == "STEP_LIMIT" -> "«$name» stopped at its step limit before finishing. The user can continue it in the chat «$chat». " +
                 (if (text.isNotBlank()) "Its answer so far:\n$text" else "It has no answer yet.")
+            status == AgentBudget.STATUS -> "«$name» stopped when it had spent its cost budget, before finishing. The user can continue it in the chat «$chat». " +
+                (if (text.isNotBlank()) "Its answer so far:\n$text" else "It has no answer yet.")
             status == "CANCELLED" -> "Tool failed: the run of «$name» was stopped."
             else -> "Tool failed: «$name» could not finish the task" + answer.diagnostics.trim().take(300).let { if (it.isBlank()) "." else ": $it" }
         }

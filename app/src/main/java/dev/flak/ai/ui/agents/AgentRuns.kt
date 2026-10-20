@@ -171,6 +171,7 @@ private fun statusLabel(status: String) = stringResource(when (status) {
     "FAILED" -> R.string.agent_run_failed
     "CANCELLED" -> R.string.agent_run_cancelled
     "STEP_LIMIT" -> R.string.agent_run_step_limit
+    dev.flak.ai.domain.agent.AgentBudget.STATUS -> R.string.agent_run_budget_limit
     "INTERRUPTED" -> R.string.agent_run_interrupted
     else -> R.string.agent_run_unknown
 })
@@ -179,7 +180,7 @@ private fun statusState(status: String) = when (status) {
     "RUNNING" -> StatusState.Connecting
     "COMPLETED" -> StatusState.Connected
     "FAILED" -> StatusState.Error
-    "STEP_LIMIT", "INTERRUPTED" -> StatusState.Warning
+    "STEP_LIMIT", dev.flak.ai.domain.agent.AgentBudget.STATUS, "INTERRUPTED" -> StatusState.Warning
     else -> StatusState.Disconnected
 }
 
@@ -222,7 +223,9 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
                 if (work.isNotEmpty()) {
                     Text(stringResource(R.string.agent_run_steps_title), style = MaterialTheme.typography.labelMedium)
                     work.forEach { s ->
-                        Text("• ${toolBadge(s.name)} — ${stepStatus(s.status)}" + s.output.takeIf { s.status == "FAILED" && it.isNotBlank() }?.let { ": ${it.take(160)}" }.orEmpty(),
+                        // How long each step took: the slow search or page is seen in the run, not guessed (AGT-15).
+                        val took = (s.finished - s.started).takeIf { s.finished > 0 && it >= 0 }?.let { " · " + duration(it) }.orEmpty()
+                        Text("• ${toolBadge(s.name)} — ${stepStatus(s.status)}$took" + s.output.takeIf { s.status == "FAILED" && it.isNotBlank() }?.let { ": ${it.take(160)}" }.orEmpty(),
                             style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -231,7 +234,7 @@ internal fun RunCard(stats: AgentRunStats, steps: List<AgentRunStep>, origin: Ru
                     Text(stringResource(R.string.agent_run_verify), style = MaterialTheme.typography.labelMedium)
                     Text(if (said == "ok") stringResource(R.string.agent_run_verify_ok) else said, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 }
-                if (run.status in setOf("FAILED", "STEP_LIMIT", "INTERRUPTED", "CANCELLED")) {
+                if (run.status in setOf("FAILED", "STEP_LIMIT", dev.flak.ai.domain.agent.AgentBudget.STATUS, "INTERRUPTED", "CANCELLED")) {
                     val why by produceState("", run.id) { value = detail() }
                     if (why.isNotBlank()) Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }

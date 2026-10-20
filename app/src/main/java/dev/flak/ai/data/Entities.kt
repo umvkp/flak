@@ -367,7 +367,7 @@ data class AgentRun(
     val agentId: String?,
     val conversationId: String,
     val messageId: String,
-    /** RUNNING | COMPLETED | FAILED | CANCELLED | STEP_LIMIT | INTERRUPTED (the process died mid-run) */
+    /** RUNNING | COMPLETED | FAILED | CANCELLED | STEP_LIMIT | BUDGET_LIMIT (its cost budget spent) | INTERRUPTED (the process died mid-run) */
     val status: String = "RUNNING",
     val model: String = "",
     val usage: String = "{}",

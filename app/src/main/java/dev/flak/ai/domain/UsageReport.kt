@@ -54,8 +54,10 @@ object UsageReport {
             .put("requests_without_price", unpricedRequests)
     }
 
-    fun totals(row: Usage, price: Price?): Totals {
-        val o = runCatching { JSONObject(row.raw) }.getOrDefault(JSONObject())
+    fun totals(row: Usage, price: Price?): Totals = totals(runCatching { JSONObject(row.raw) }.getOrDefault(JSONObject()), price)
+
+    /** One usage record's numbers: the provider's reported cost, else FlaK's estimate from [price]; Usage and an agent's budget read it. */
+    fun totals(o: JSONObject, price: Price?): Totals {
         val requests = UsageMath.requests(o)
         val input = o.optLong("prompt_tokens", o.optLong("input_tokens"))
         val output = o.optLong("completion_tokens", o.optLong("output_tokens"))

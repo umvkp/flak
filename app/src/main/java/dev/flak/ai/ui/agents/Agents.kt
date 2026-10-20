@@ -306,6 +306,8 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
     var advanced by remember(a) { mutableStateOf(sections.values.any { it.isNotBlank() }) }
     var memoryMode by remember(a) { mutableStateOf(a.memoryMode) }
     var verify by remember(a) { mutableStateOf(dev.flak.ai.domain.agent.AgentVerification.enabled(config)) }
+    var budget by remember(a) { mutableStateOf(dev.flak.ai.domain.agent.AgentBudget.of(config)?.let { b -> java.math.BigDecimal.valueOf(b).stripTrailingZeros().toPlainString() }.orEmpty()) }
+    val budgetValid = budget.isBlank() || budget.replace(',', '.').toDoubleOrNull()?.let { it > 0 } == true
     var deviceGroups by remember(a) { mutableStateOf(config.optJSONArray("androidTools")?.let { arr -> dev.flak.ai.domain.android.ActionGroup.parse((0 until arr.length()).map { arr.getString(it) }) } ?: emptySet()) }
     var picking by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -322,6 +324,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
         if (schema.isBlank()) c.remove("outputSchema") else c.put("outputSchema", JSONObject(schema))
         if (deviceGroups.isEmpty()) c.remove("androidTools") else c.put("androidTools", JSONArray(deviceGroups.map { it.name }))
         if (verify) c.put(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY, true) else c.remove(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY)
+        budget.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let { c.put(dev.flak.ai.domain.agent.AgentBudget.CONFIG_KEY, it) } ?: c.remove(dev.flak.ai.domain.agent.AgentBudget.CONFIG_KEY)
         if (baseUrl.isBlank()) c.remove("http") else c.put("http", JSONObject().put("baseUrl", baseUrl.trim()).put("methods", JSONArray(methods.toList())))
         return a.copy(
             name = name.trim(),
@@ -350,7 +353,7 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
                 TextButton({
                     dismissKeyboard()
                     vm.save(build(), headers, onBack)
-                }, enabled = name.isNotBlank() && schemaValid && rawValid && (steps.toIntOrNull() ?: 0) > 0) { Text(stringResource(R.string.agent_save)) }
+                }, enabled = name.isNotBlank() && schemaValid && rawValid && budgetValid && (steps.toIntOrNull() ?: 0) > 0) { Text(stringResource(R.string.agent_save)) }
             })
         }
     ) { padding ->
@@ -431,6 +434,12 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
                     SettingsField {
                         OutlinedTextField(steps, { steps = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.agent_ed_steps)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    }
+                    // AGT-14: what a run may spend; empty, no money limit (the step limit above still holds).
+                    SettingsField {
+                        OutlinedTextField(budget, { budget = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(8) }, Modifier.fillMaxWidth().testTag("agent-budget"),
+                            label = { Text(stringResource(R.string.agent_ed_budget)) }, supportingText = { Text(stringResource(R.string.agent_ed_budget_hint)) },
+                            isError = !budgetValid, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                     }
                     // AGT-13: the answer checked against the task and the tools' results before the run ends.
                     SettingsSwitch(stringResource(R.string.agent_ed_verify), stringResource(R.string.agent_ed_verify_hint), verify, modifier = Modifier.testTag("agent-verify")) { verify = it }

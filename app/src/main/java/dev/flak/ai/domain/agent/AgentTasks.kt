@@ -222,9 +222,9 @@ constructor(
         if (status == null || status == "COMPLETED" || status == "CANCELLED") return
         val job = jobs.forMessage(answer.id) ?: return
         if (job.notified || !shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, conversationId)) return
-        if (status == "STEP_LIMIT")
+        if (status == "STEP_LIMIT" || status == AgentBudget.STATUS)
             Notifications.result(context, job.copy(state = JobState.COMPLETED.name, kind = GenerationJob.KIND_CHAT), sender,
-                AppLanguageSettings.text(context, R.string.agent_task_step_limit_notice))
+                AppLanguageSettings.text(context, if (status == AgentBudget.STATUS) R.string.agent_task_budget_notice else R.string.agent_task_step_limit_notice))
         else Notifications.result(context, job, sender)
         jobs.save(job.copy(notified = true))
     }

@@ -4,6 +4,7 @@
     <string name="agent_delegation_chat">Delegated tasks</string>
     <string name="agent_task_chat">Scheduled tasks</string>
     <string name="agent_task_step_limit_notice">The scheduled task stopped at its step limit. Open the chat to continue it.</string>
+    <string name="agent_task_budget_notice">The scheduled task stopped when it had spent its budget. Open the chat to continue it.</string>
     <string name="agent_runs_title">Tasks and analytics</string>
     <string name="agent_tasks_section">Scheduled tasks</string>
     <string name="agent_tasks_empty">No scheduled tasks. A task runs as an ordinary run of this agent in its own chat.</string>
@@ -24,6 +25,7 @@
     <string name="agent_run_failed">Failed</string>
     <string name="agent_run_cancelled">Stopped</string>
     <string name="agent_run_step_limit">Step limit</string>
+    <string name="agent_run_budget_limit">Budget spent</string>
     <string name="agent_run_interrupted">Interrupted</string>
     <string name="agent_run_unknown">Unknown</string>
     <string name="agent_run_scheduled">Scheduled</string>
@@ -89,6 +91,8 @@
     <string name="agent_ed_group_run">Run</string>
     <string name="agent_ed_steps">Maximum steps per run</string>
     <string name="agent_ed_steps_footer">A run that reaches it stops with its plan and steps kept; «Continue» goes on from there. Change it freely.</string>
+    <string name="agent_ed_budget">Run budget, $</string>
+    <string name="agent_ed_budget_hint">A run stops before its next step once it has spent this, its plan and steps kept, as at the step limit. Counted from the cost the provider reports, else from catalog prices; the agents it hands tasks to count too. Empty: no money limit.</string>
     <string name="agent_ed_verify">Check the answer</string>
     <string name="agent_ed_verify_hint">Before the run ends, the agent\'s model checks its answer against the task and what the tools found, and the agent fixes what it finds. One more request per run.</string>
     <string name="agent_ed_group_tools">Tools</string>

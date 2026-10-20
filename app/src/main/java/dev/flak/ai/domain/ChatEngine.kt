@@ -1431,7 +1431,9 @@ constructor(
     /** Keep final response classification and optional voice delivery outside the large streaming state machine. */
     private suspend fun completeTextTurn(answer: Message, run: AgentRun?, meta: JSONObject, usage: JSONObject,
         done: Boolean, anyToolCalls: Boolean, finishReason: String, maxSteps: Int, scope: ConversationScope,
-        lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity, serviceText: String = ""): Pair<Message, AgentRun?> {
+        lastUser: Message?, jobId: String, provider: ProviderEntity, model: ModelEntity, serviceText: String = "",
+        /** The run stopped on its money budget (AGT-14): what it spent and the budget, for its notice. */
+        budgetStop: Pair<Double, Double>? = null): Pair<Message, AgentRun?> {
         val cost = usage.optDouble("cost").takeIf { !it.isNaN() }
         val failedImage = meta.optJSONObject("imageFailure")?.takeIf { JSONArray(answer.images).length() == 0 }
         // FlaK never writes the character's reply for it: a turn left without text is a technical state.
@@ -1455,10 +1457,13 @@ constructor(
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
         val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
-            diagnostics = if (done) "" else ui(dev.flak.ai.R.string.agent_step_limit_reached, maxSteps), meta = meta.toString())
+            diagnostics = if (done) "" else budgetStop?.let { (spent, budget) ->
+                ui(dev.flak.ai.R.string.agent_budget_reached, dev.flak.ai.domain.agent.AgentBudget.format(spent), dev.flak.ai.domain.agent.AgentBudget.format(budget))
+            } ?: ui(dev.flak.ai.R.string.agent_step_limit_reached, maxSteps), meta = meta.toString())
         val voiced = if (done && scope is ConversationScope.CharacterChat)
             voiceTurn.render(scope.character, lastUser, completed, jobId, provider, model) else completed
-        return voiced to run?.copy(status = if (done) "COMPLETED" else "STEP_LIMIT", usage = usage.toString(), cost = cost, model = model.id)
+        return voiced to run?.copy(status = if (done) "COMPLETED" else if (budgetStop != null) dev.flak.ai.domain.agent.AgentBudget.STATUS else "STEP_LIMIT",
+            usage = usage.toString(), cost = cost, model = model.id)
     }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -1594,6 +1599,14 @@ constructor(
         var planChecked = false
         // An agent's answer is checked at most once per run (AGT-13).
         var verified = false
+        // AGT-14: the agent's money budget for this run, what its steps and the agents it delegated to cost so far, and whether
+        // the run stopped on it.
+        val budget = agent?.let { dev.flak.ai.domain.agent.AgentBudget.of(agentConfig) }
+        private var spentUsd = 0.0
+        val spent: Double get() = synchronized(this) { spentUsd }
+        var budgetStopped = false
+        fun spend(usd: Double?) { if (usd != null && usd > 0) synchronized(this) { spentUsd += usd } }
+        val overBudget: Boolean get() = budget != null && spent >= budget
         val usage = JSONObject()
         // A provider can emit an image tool call even when no image tool was offered. Leave
         // one text-only step to recover without creating an image job or showing a failure.
@@ -1925,6 +1938,12 @@ constructor(
             runs.save(agentRun!!)
         }
         for (step in 0 until x.maxSteps) {
+            // AGT-14: no step starts once the run spent its budget; it stops as at its step limit, its work kept.
+            if (step > 0 && x.overBudget) {
+                x.budgetStopped = true
+                dev.flak.ai.domain.background.JobLog.event("AGENT_BUDGET_REACHED", jobId, "spent=${x.spent} budget=${x.budget} step=$step")
+                break
+            }
             if (!modelStep(x, step, settings)) continue
             if (x.done) break
         }
@@ -2200,7 +2219,10 @@ constructor(
         } finally {
             trace.markLatest(RequestTrace.STREAM_END)
             // Also when the step failed or was stopped after the provider reported usage: it was charged.
-            if (stepUsage.length() > 0) UsageMath.add(usage, stepUsage)
+            if (stepUsage.length() > 0) {
+                UsageMath.add(usage, stepUsage)
+                spend(dev.flak.ai.domain.agent.AgentBudget.cost(stepUsage, UsageReport.Price.of(activeModel.raw)))
+            }
         }
     }
 
@@ -2483,6 +2505,8 @@ constructor(
         }
         val answer = dao.recentHistory(conversation.id, 20).lastOrNull { it.role == "assistant" && it.created >= task.created }
         val run = runs.latest(conversation.id)?.takeIf { it.messageId == answer?.id }
+        // What the delegated agent spent is this run's too (AGT-14).
+        run?.let { x.spend(it.cost ?: dev.flak.ai.domain.agent.AgentBudget.cost(runCatching { JSONObject(it.usage) }.getOrDefault(JSONObject()), UsageReport.Price.of(modelTarget.model.raw))) }
         // Several delegations of one step finish on their own threads (AGT-11): the list is read and written as one.
         synchronized(meta) {
             meta.put("delegations", (meta.optJSONArray("delegations") ?: JSONArray()).put(JSONObject().put("agentId", target.id)
@@ -2608,7 +2632,8 @@ constructor(
         val serviceText = if (answer.text.isNotBlank()) "" else HiddenBlocks.split(raw.toString()).hidden
             .filter { it.tag !in HiddenBlocks.REASONING_TAGS && it.text.isNotBlank() }.joinToString(" ") { "<${it.tag}>${it.text}" }.take(400)
         completeTextTurn(answer, agentRun, meta, usage, done, anyToolCalls, finishReason, maxSteps, scopeNow,
-            route.lastUser, jobId, activeProvider, activeModel, serviceText).let { (finalAnswer, finalRun) ->
+            route.lastUser, jobId, activeProvider, activeModel, serviceText,
+            budgetStop = if (budgetStopped && budget != null) spent to budget else null).let { (finalAnswer, finalRun) ->
             answer = finalAnswer
             agentRun = finalRun
         }

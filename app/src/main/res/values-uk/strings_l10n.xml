@@ -714,6 +714,7 @@
     <string name="char_tpl_story">Сюжетний персонаж</string>
     <string name="char_tpl_story_desc">Персонаж історії: вигадані події сцени дозволені (один рядок). Більше нічого.</string>
     <string name="agent_step_limit_reached">Агент дійшов до ліміту кроків (%1$d). Натисніть «Продовжити», щоб почати наступний запуск з того місця, де цей зупинився.</string>
+    <string name="agent_budget_reached">Агент витратив бюджет запуску ($%1$s із $%2$s). Натисніть «Продовжити», щоб почати наступний запуск з того місця, де цей зупинився.</string>
     <string name="err_kind_prompt_preview">Лише промпт</string>
     <string name="fail_prompt_preview">Лише промпт: генератору не надіслано</string>
     <string name="fail_prompt_preview_body">Сцену й промпт фото підготовлено, але не надіслано (налаштування розробника «Фото: лише промпт»). Відкрийте «Промпт», щоб прочитати.</string>

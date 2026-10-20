@@ -59,6 +59,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Agent run budget, step times (2026-10-21, 7.0.1)
+- AGT-14: `config.budgetUsd` (`AgentBudget`): the run loop starts no step once `TextTurn.spent` reaches it and ends as at the step limit with status `BUDGET_LIMIT` (`AgentProgress.CONTINUED`, run card, scheduled-task notice, delegation result). A step's cost is `UsageReport.totals(raw, price)` — one reading of cost for Usage and the budget; never a second cost formula. Delegated runs' cost is added after `child.join()`.
+- AGT-15: the run card shows each step's duration. Measured, not changed: `MessageContent.parse` per streamed frame costs 0.3/1/1.5 ms on the JVM for 5k/30k/60k characters — profile on Pixel 10 before any incremental parse (UI-01 is at stake).
+
 ### Main chat and agents audit (2026-10-21, 7.0.0, `docs/AUDIT_2026-10-21.md`)
 - UI-25 (the user: «коли швидко зявляється текст таке враження наче миготить»): a fading word is opaque after 360 ms or once 24 characters of the reply are shown after it (`FADE_CHARS`, counted over the whole reply through `RevealFront`, provided by `SmoothMarkdown`); at ~900 characters a second 234 characters were fading at once. A word's alpha only grows. Never fade by time alone again, and never count the front per paragraph or list item.
 - UI-26: the main, project and agent chats' writing row is the model's state only («Міркую…»); character chats keep «Пише… · …», rooms «Юля пише… · …» (`LocalBrandedWaiting`).

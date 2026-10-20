@@ -62,7 +62,7 @@ object AgentProgress {
         plan.joinToString("\n") { "- [" + when (it.status) { "done" -> "x"; "in_progress" -> "~"; else -> " " } + "] " + it.title }
 
     /** Runs whose work the next run gets: unfinished ones. A completed run's result is in the chat already. */
-    val CONTINUED = setOf("STEP_LIMIT", "INTERRUPTED", "FAILED", "CANCELLED")
+    val CONTINUED = setOf("STEP_LIMIT", AgentBudget.STATUS, "INTERRUPTED", "FAILED", "CANCELLED")
 
     /**
      * The note for the run after [run], or null unless [run] ended before its task was done (step limit, the app
@@ -80,6 +80,7 @@ object AgentProgress {
                 "INTERRUPTED" -> append("Your previous run in this chat was interrupted (the app was closed) before the task was finished. ")
                 "FAILED" -> append("Your previous run in this chat ended with a provider or network error before the task was finished. ")
                 "CANCELLED" -> append("Your previous run in this chat was stopped by the user before the task was finished. ")
+                AgentBudget.STATUS -> append("Your previous run in this chat stopped when it had spent its cost budget, before the task was finished. ")
                 else -> append("Your previous run in this chat stopped at its step limit before the task was finished. ")
             }
             // After a failure or a Stop the user may have moved on: the new message decides.

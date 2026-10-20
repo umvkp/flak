@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
@@ -254,5 +255,23 @@ class AgentTasksTest {
         compose.onNodeWithText("- [x] Collect\n- [~] Report").assertIsDisplayed()
         compose.onNodeWithTag("agent-run-stop-${run.id}").performClick()
         assertTrue(stopped)
+    }
+
+    /** AGT-15, AGT-13, AGT-14: an opened run tells how long each step took, what the answer check said, and a run stopped on its budget. */
+    @Test fun theRunCardTellsEachStepsTimeTheCheckAndTheBudgetStop() {
+        val run = AgentRun(agentId = "a", conversationId = "c", messageId = "m", status = dev.flak.ai.domain.agent.AgentBudget.STATUS, finished = 1)
+        val steps = listOf(
+            AgentRunStep(runId = run.id, type = "SEARCH", name = "web_search", status = "DONE", started = 1_000, finished = 3_300),
+            AgentRunStep(runId = run.id, type = dev.flak.ai.domain.agent.AgentVerification.STEP_TYPE, name = dev.flak.ai.domain.agent.AgentVerification.STEP_NAME,
+                status = "DONE", output = "The total misses March.", started = 3_300, finished = 4_000),
+        )
+        compose.setContent { FlakTheme { dev.flak.ai.ui.agents.RunCard(AgentRunStats.of(run, steps), steps, null, running = false, detail = { "" }, stop = {}, open = {}) } }
+        compose.onNodeWithText("Budget spent").assertIsDisplayed()
+        compose.onNodeWithTag("agent-run-${run.id}").performClick()
+        compose.onNodeWithText("• Web search — done · 2.3 s").assertIsDisplayed()
+        compose.onNodeWithText("Answer check").assertIsDisplayed()
+        compose.onNodeWithText("The total misses March.").assertIsDisplayed()
+        // The check is no tool of the agent's: not a step line of its own.
+        assertTrue(compose.onAllNodesWithText("verify_answer", substring = true).fetchSemanticsNodes().isEmpty())
     }
 }

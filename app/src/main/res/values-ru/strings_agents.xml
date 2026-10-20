@@ -4,6 +4,7 @@
     <string name="agent_delegation_chat">Делегированные задачи</string>
     <string name="agent_task_chat">Запланированные задачи</string>
     <string name="agent_task_step_limit_notice">Запланированная задача остановилась на лимите шагов. Откройте чат, чтобы продолжить.</string>
+    <string name="agent_task_budget_notice">Задача по расписанию остановилась, потратив свой бюджет. Откройте чат, чтобы продолжить.</string>
     <string name="agent_runs_title">Задачи и аналитика</string>
     <string name="agent_tasks_section">Запланированные задачи</string>
     <string name="agent_tasks_empty">Запланированных задач нет. Задача выполняется как обычный запуск этого агента в собственном чате.</string>
@@ -24,6 +25,7 @@
     <string name="agent_run_failed">Ошибка</string>
     <string name="agent_run_cancelled">Остановлено</string>
     <string name="agent_run_step_limit">Лимит шагов</string>
+    <string name="agent_run_budget_limit">Бюджет исчерпан</string>
     <string name="agent_run_interrupted">Прервано</string>
     <string name="agent_run_unknown">Неизвестно</string>
     <string name="agent_run_scheduled">По расписанию</string>
@@ -93,6 +95,8 @@
     <string name="agent_ed_group_run">Выполнение</string>
     <string name="agent_ed_steps">Максимум шагов за запуск</string>
     <string name="agent_ed_steps_footer">Запуск, дошедший до предела, останавливается с сохранённым планом и шагами; «Продолжить» идёт дальше с того места. Меняйте свободно.</string>
+    <string name="agent_ed_budget">Бюджет запуска, $</string>
+    <string name="agent_ed_budget_hint">Запуск останавливается перед следующим шагом, как только потратил эту сумму, и сохраняет план и шаги, как на пределе шагов. Считается по цене, которую сообщил провайдер, иначе — по ценам каталога; агенты, которым он передал задачи, тоже считаются. Пусто — без денежного предела.</string>
     <string name="agent_ed_verify">Проверять ответ</string>
     <string name="agent_ed_verify_hint">Перед завершением запуска модель агента сверяет ответ с задачей и с тем, что нашли инструменты, а агент исправляет найденное. Один дополнительный запрос на запуск.</string>
     <string name="agent_ed_group_tools">Инструменты</string>

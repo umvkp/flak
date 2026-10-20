@@ -110,6 +110,16 @@ class AgentEditorUiTest {
         compose.waitUntil(5_000) { runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optBoolean(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY) } }
     }
 
+    /** AGT-14: «Бюджет запуску, $» is saved with the agent; a comma reads as the decimal point. */
+    @Test fun theRunBudgetIsSavedWithTheAgent() {
+        AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.UKRAINIAN)
+        open("Відкрити меню", "Агенти")
+        compose.onNodeWithTag("agent-editor").performScrollToNode(hasTestTag("agent-budget"))
+        compose.onNodeWithTag("agent-budget").performTextInput("0,5"); idle()
+        compose.onNodeWithText("Зберегти").performClick(); idle()
+        compose.waitUntil(5_000) { runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optDouble(dev.flak.ai.domain.agent.AgentBudget.CONFIG_KEY) == 0.5 } }
+    }
+
     @Test fun theEditorFollowsTheAppLanguage() {
         AppLanguageSettings.set(ApplicationProvider.getApplicationContext(), AppLanguage.ENGLISH)
         open("Open menu", "Agents")
