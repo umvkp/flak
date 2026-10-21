@@ -2249,7 +2249,9 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Новий чат").performTouchInput { longClick() }
-        compose.onNodeWithText("Тимчасовий чат").assertIsDisplayed()
+        // The drawer closes and the temporary chat opens over a few frames: waited for, not read in the first one (under the full
+        // suite's load it was not there yet, 2026-10-21).
+        waitFor { runCatching { compose.onNodeWithText("Тимчасовий чат").assertIsDisplayed() }.isSuccess }
         compose.onNodeWithContentDescription("Повідомлення").performTextInput("Секретне питання")
         compose.onNodeWithContentDescription("Надіслати").performClick()
         waitFor { lastAssistant()?.status == "Completed" }
