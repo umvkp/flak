@@ -364,6 +364,29 @@ object MemoryGrounding {
         return names.flatMap { MemoryRanker.tokens(it) }.any { name -> words.any { same(it, name) || (name.length >= 4 && it.length >= 3 && it.commonPrefixWith(name).length >= name.length - 2) } }
     }
 
+    /** Words in a row a memory shares with a reply to be that reply retold. */
+    const val BORROWED_RUN = 3
+
+    /**
+     * The memory retells the character's reply in its words (MEM-15): [BORROWED_RUN] words in a row that a reply of the exchange
+     * has and no user line has, one of them a word of four letters or more no user line has. On the user's «Люблю тебе. Дуже
+     * сильно» Ksyusha answered «Так, що аж десь під грудьми тягне», and the memory «Ксюша каже, що любить Макса дуже сильно, так,
+     * що аж під грудьми тягне» went with every request: «аж під грудьми стиснуло» five times more (backup 2026-10-21). The same
+     * words in a row from the user's line («на море влітку» in both) and the user's own words she repeated («я тебе люблю») stay the user's.
+     */
+    fun borrowsReply(content: String, replies: List<String>, userLines: List<String>): Boolean {
+        val runs = words(content).windowed(BORROWED_RUN)
+        if (runs.isEmpty()) return false
+        val said = userLines.map(::words)
+        val heard = said.flatten()
+        val hers = replies.flatMap { words(it).windowed(BORROWED_RUN) }.toSet()
+        val his = said.flatMap { it.windowed(BORROWED_RUN) }.toSet()
+        return runs.any { run -> run in hers && run !in his && run.any { w -> w.length >= 4 && heard.none { same(w, it) } } }
+    }
+
+    private val word = Regex("[\\p{L}\\p{N}'’ʼ]+")
+    private fun words(text: String) = word.findAll(text.lowercase()).map { it.value }.toList()
+
     fun isReading(content: String, source: String?, names: Collection<String> = emptyList()): Boolean {
         if (source.isNullOrBlank()) return false
         val said = MemoryRanker.tokens(source) + (names + generic).flatMap { MemoryRanker.tokens(it) }
@@ -976,7 +999,10 @@ constructor(
                 // MEM-11 (the user, 2026-10-17, the memory model of the character audit): what happens in a scene is the conversation's —
                 // the history, its summary and the other chats' summaries keep it. Stored again as memories, it was a second copy of
                 // the rows: 28 of 49 of Ksyusha's memories were moments of one scene («Макс обійняв Ксюху», «Зараз 6 ранку»).
-                if (ownerType == "CHARACTER") append("What happens in a scene or a story — what either of them did, said or asked for there, a moment of the day, what is going on now — is never a memory: the conversation and its summary keep it. Remember only what lasts beyond the moment: facts about the user (PREFERENCE: a lasting liking; LONG_TERM: a personal fact, a plan, a job, a place they live) and what is between the two of them (RELATIONSHIP: a declaration, a promise, a decision about their relationship). A user's line inside a role-play or intimate scene is never a PREFERENCE or LONG_TERM fact about the user. ")
+                // MEM-14: offered only the lasting kinds, the model filed the scene's moments as LONG_TERM («Макс увімкнув вібратор на
+                // 5-й режим», «Макс несе Ксюшу на руках у ванну», «Макс витяг руку», backup 2026-10-21): a moment has its own type
+                // now, and FlaK leaves it to the conversation (SCENE_TYPES).
+                if (ownerType == "CHARACTER") append("What happens in a scene or a story — what either of them did, said or asked for there, a moment of the day, what is going on now — is never a memory: the conversation and its summary keep it; give such a line the type EVENT and FlaK leaves it to the conversation. Remember only what lasts beyond the moment: facts about the user (PREFERENCE: a lasting liking; LONG_TERM: a personal fact, a plan beyond today, a job, a place they live) and what is between the two of them (RELATIONSHIP: a declaration, a promise, a decision about their relationship). A user's line inside a role-play or intimate scene is never a PREFERENCE or LONG_TERM fact about the user. Write a memory about what the user said in your own words, never in the words of ").append(ownerName).append("'s replies. ")
                 else append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
                 // Ksyusha (DeepSeek V4.1 Flash, 2026-10-12): one instruction («рабиня Макса…»), and the model added love,
@@ -1034,7 +1060,7 @@ constructor(
                 // Memories are updated, not only added (CTX-04, the user, 2026-10-16): a new fact that changes a known one marks it as
                 // no longer current, so «живу в Києві» and «переїхав до Львова» are not both told as true.
                 append("When a new memory updates, corrects or contradicts a known memory below (the user moved, changed a liking, corrected a fact, a plan was cancelled or done), list that known memory's label in its \"supersedes\". When the user explicitly withdraws a known fact without a new one («це вже не так», «забудь, що…»), list its label in \"retracted\". Only the user's own words in this exchange can do either; never for a memory marked USER-ENTERED. ")
-                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"").append(if (ownerType == "CHARACTER") "PREFERENCE|LONG_TERM|RELATIONSHIP" else "PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER").append("\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\",\"supersedes\":[\"M1\"]}],\"retracted\":[]")
+                append("Return JSON only: {\"memories\":[{\"content\":\"...\",\"subject\":\"USER|OWNER|BOTH|OTHER|UNKNOWN\",\"type\":\"").append(if (ownerType == "CHARACTER") "PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT" else "PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT|OTHER").append("\",\"certainty\":\"CONFIRMED|INFERENCE|FICTIONAL\",\"importance\":1-5,\"source_quote\":\"exact user quote\",\"supersedes\":[\"M1\"]}],\"retracted\":[]")
                 if (withState) append(",\"out_of_character\":false,\"out_of_character_replies\":[],\"model_additions\":[],\"declined_replies\":[],\"open_loops\":[{\"summary\":\"...\",\"type\":\"QUESTION|PROMISE|CONFLICT|PLAN|TOPIC|TASK\",\"source\":\"R1|user\"}],\"resolved_loops\":[\"id\"],\"state\":{\"mood\":\"word\",\"energy\":0,\"stress\":0,\"irritation\":0,\"enthusiasm\":0,\"openness\":0},\"relationship\":{\"trust\":0,\"tension\":0,\"closeness\":0},\"stances\":[{\"topic\":\"...\",\"kind\":\"PREFERENCE|STRONG_PREFERENCE|OPINION|DESIRE|INTENTION|DISCOMFORT|UNCERTAINTY|BOUNDARY\",\"position\":\"...\",\"cause\":\"\",\"resolved\":false,\"source\":\"R1|user\"}],\"scene\":null|{\"location\":\"\",\"clothing\":\"\",\"activity\":\"\",\"present\":\"\",\"source\":\"R1|user\"}")
                 append("}\n\nKnown memories:\n")
                 knownMemories.forEachIndexed { i, it ->
@@ -1145,6 +1171,8 @@ constructor(
         // what it says about the character is that reply retold. Yulia (4.2.0-rc.12): «Юля м'яко відмовила: тілесне лишає
         // на зустріч», quoting the user's request as its source.
         val untrustedRun = (outOfRoleIds + additionIds + declinedIds).isNotEmpty()
+        val replyTexts = recent.filter { it.role == "assistant" }.map { HiddenBlocks.visible(it.text) }
+        val userTexts = recent.filter { it.role == "user" }.map { it.text }
         val disabled = memory.disabled(ownerType, ownerId)
         val accepted = ExtractionParser.accept(
             parsed.memories,
@@ -1158,6 +1186,8 @@ constructor(
             if (ownerType == "CHARACTER" && candidate.type in SCENE_TYPES) return@filter false
             if (untrustedRun && ownerType == "CHARACTER" && MemoryGrounding.mentions(candidate.content, listOf(ownerName))) return@filter false
             val source = CharacterMemoryAuthority.source(candidate, material) ?: return@filter false
+            // Her reply retold in her words is not what the user said, whatever quote it carries (MEM-15).
+            if (ownerType == "CHARACTER" && MemoryGrounding.borrowsReply(candidate.content, replyTexts, userTexts)) return@filter false
             // A request FlaK carried out as a photo or a video is recorded by the chat itself (MEM-10).
             if (ownerType == "CHARACTER" && source.id in mediaLines) return@filter false
             // A long note authorised by a few quoted words (18 words on «Згоден)») is the model's prose, not a fact the user gave.

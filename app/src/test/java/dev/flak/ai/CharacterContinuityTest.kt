@@ -500,7 +500,8 @@ class CharacterContinuityTest {
         assertTrue("the refresh is in flight in the background", bodies.count(::isSummary) == 2)
         hold.countDown()
         runBlocking { withTimeout(15_000) { engine.background.first { it == 0 } } }
-        assertEquals("SUMMARY-2", IncrementalSummary.decode(runBlocking { prefs.values.first()["summaryState.${c.id}"] })?.text)
+        // The refresh lands in the background as the account's next part, after the one the answer used (CTX-13).
+        assertEquals(listOf("SUMMARY-1", "SUMMARY-2"), IncrementalSummary.decode(runBlocking { prefs.values.first()["summaryState.${c.id}"] })?.parts)
         assertTrue("T0…T7 breakdown recorded", JSONObject(answer.meta).optJSONObject("ttft")?.optString("bottleneck").orEmpty().isNotBlank())
     }
 

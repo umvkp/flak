@@ -17,8 +17,27 @@ class IncrementalSummaryTest {
             IncrementalSummary.decode(IncrementalSummary("Old facts and a new decision", 107).encode()))
         assertNull(IncrementalSummary.decode(""))
         assertNull(IncrementalSummary.decode("{\"format\":2,\"cursor\":107}"))
-        assertEquals(IncrementalSummary("Old facts", 107),
+        // A state of an older format keeps its number: a character's is told again as an account (CTX-13).
+        assertEquals(IncrementalSummary("Old facts", 107, format = 3),
             IncrementalSummary.decode("{\"format\":3,\"text\":\"Old facts\",\"cursor\":107}"))
+    }
+
+    /** CTX-13: the account is stored as its parts, oldest first; the text is their join. */
+    @Test fun theAccountRoundTripsAsItsParts() {
+        val account = IncrementalSummary("", 9).plus("Вечір: вони зустрілися.").plus("Ніч: домовилися про суботу.")
+        assertEquals(listOf("Вечір: вони зустрілися.", "Ніч: домовилися про суботу."), account.parts)
+        assertEquals("Вечір: вони зустрілися.\n\nНіч: домовилися про суботу.", account.text)
+        assertEquals(account, IncrementalSummary.decode(account.encode()))
+        val condensed = account.plus("Ранок.").condensed("Вечір і ніч коротко.")
+        assertEquals(listOf("Вечір і ніч коротко.", "Ніч: домовилися про суботу.", "Ранок."), condensed.parts)
+    }
+
+    /** A batch is sent the newest parts within REFERENCE_CHARS, the newest always: a failing condensation never grows every request. */
+    @Test fun aBatchIsGivenTheNewestPartsForReference() {
+        val account = IncrementalSummary("", 9).plus("a".repeat(7_000)).plus("b".repeat(5_000)).plus("c".repeat(4_000))
+        assertEquals("b".repeat(5_000) + "\n\n" + "c".repeat(4_000), account.reference())
+        assertEquals("the newest part is given whole", "d".repeat(20_000), account.plus("d".repeat(20_000)).reference())
+        assertEquals("", IncrementalSummary("", 9).reference())
     }
 
     @Test fun provenanceAndVersionPersistAtomicallyWithSummaryCursor() {

@@ -70,8 +70,8 @@ class ContextPipelineTest {
             bodies += body
             when {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
-                // The summarizer echoes a marker plus every FACT_ token it was given.
-                isSummary(body) -> TestServer.sse(Fixtures.chunk("SUMMARY_TEXT " + Regex("FACT_[A-Z]+").findAll(body).map { it.value }.distinct().joinToString(" ")), Fixtures.finish(), "[DONE]")
+                // The summarizer tells what the new turns add (CTX-13): a marker plus every FACT_ token of its NEW TURNS.
+                isSummary(body) -> TestServer.sse(Fixtures.chunk("SUMMARY_TEXT " + Regex("FACT_[A-Z]+").findAll(body.substringAfter("NEW TURNS:")).map { it.value }.distinct().joinToString(" ")), Fixtures.finish(), "[DONE]")
                 else -> TestServer.sse(Fixtures.chunk(reply), Fixtures.finish(), "[DONE]")
             }
         }
@@ -135,7 +135,7 @@ class ContextPipelineTest {
         val summaryRequest = bodies.first(::isSummary)
         assertTrue("the oldest fact goes into the summary", summaryRequest.contains("FACT_BUBLYK my dog is named Bublyk"))
         val stored = runBlocking { storedSummary(c) }!!
-        assertEquals("SUMMARY_TEXT FACT_BUBLYK", stored.text)
+        assertEquals("the oldest fact opens the account", "SUMMARY_TEXT FACT_BUBLYK", stored.parts.first())
 
         val second = send(c, "What is my dog called?")
         assertEquals(1, Regex("SUMMARY_TEXT FACT_BUBLYK").findAll(system(second)).count())

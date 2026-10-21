@@ -1,10 +1,20 @@
 package dev.flak.ai.domain.context
 
+import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.SummaryRow
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
-/** One preference value commits the summary, provenance, and last incorporated message together. */
+/**
+ * One preference value commits the summary, provenance, and last incorporated message together.
+ *
+ * The summary is an account in the order it was written (CTX-13): one part per batch of turns, told by the summary model,
+ * and FlaK only adds the next part after the others. Before (format 4 and earlier) the model was asked to rewrite the whole
+ * summary with every batch and its answer replaced it: DeepSeek told only the new turns, and Ksyusha's summary of 417
+ * messages told the last 20 of them, the whole evening gone (backup 2026-10-21, the same in the backups of 17.10). [text]
+ * is the parts joined; once it is longer than [ACCOUNT_CHARS], the oldest parts are condensed into one ([CONDENSE_KEEP]
+ * newest stay as written).
+ */
 data class IncrementalSummary(
     val text: String,
     val cursor: Long,
@@ -21,10 +31,33 @@ data class IncrementalSummary(
      * that was already running read it — so the summary is dropped and rebuilt from what is left.
      */
     val coveredCount: Int = -1,
+    /** The account's parts, oldest first; their join is [text]. A state of format 4 or earlier is one rewritten text. */
+    val parts: List<String> = listOf(text).filter { it.isNotBlank() },
+    /** The format it was stored in: [FORMAT], or the older one it was read from. */
+    val format: Int = FORMAT,
 ) {
+    /** The next part of the account added after the others. */
+    fun plus(part: String) = (parts + part.trim()).let { copy(text = it.joinToString(PART_GAP), parts = it, format = FORMAT) }
+
+    /** The parts before the [CONDENSE_KEEP] newest replaced by [condensed]. */
+    fun condensed(condensed: String) = (listOf(condensed.trim()) + parts.takeLast(CONDENSE_KEEP)).let { copy(text = it.joinToString(PART_GAP), parts = it, format = FORMAT) }
+
+    /**
+     * What the summary model is given for reference with the next batch: the newest parts within [REFERENCE_CHARS], the newest
+     * always. An account whose condensation keeps failing (refused, empty) never makes every later request longer.
+     */
+    fun reference(): String {
+        var chars = 0
+        return parts.asReversed().takeWhile { part -> (chars == 0 || chars + part.length <= REFERENCE_CHARS).also { chars += part.length } }
+            .asReversed().joinToString(PART_GAP)
+    }
+
+    /** Long enough that its oldest parts are condensed, and there is an older part to condense. */
+    val overBudget: Boolean get() = text.length > ACCOUNT_CHARS && parts.size > CONDENSE_KEEP
+
     fun encode(): String = JSONObject()
-        .put("format", 4)
-        .put("text", text)
+        .put("format", FORMAT)
+        .put("parts", org.json.JSONArray(parts))
         .put("cursor", cursor)
         .put("summaryVersion", summaryVersion)
         .put("summaryThroughMessageId", summaryThroughMessageId)
@@ -37,13 +70,29 @@ data class IncrementalSummary(
         .toString()
 
     companion object {
+        const val FORMAT = 5
+
+        /** Above this length the account's oldest parts are condensed (about 2 000 tokens of Ukrainian). */
+        const val ACCOUNT_CHARS = 6_000
+
+        /** At most this much of the account goes with a batch for reference (twice [ACCOUNT_CHARS]). */
+        const val REFERENCE_CHARS = 2 * ACCOUNT_CHARS
+
+        /** The newest parts a condensation leaves as they were written. */
+        const val CONDENSE_KEEP = 2
+
+        private const val PART_GAP = "\n\n"
+
         fun decode(raw: String?): IncrementalSummary? = runCatching {
             val json = JSONObject(raw.orEmpty())
-            if (json.optInt("format") !in 3..4 || !json.has("cursor")) null
+            val format = json.optInt("format")
+            if (format !in 3..FORMAT || !json.has("cursor")) null
             else {
                 val range = json.optJSONObject("sourceRange")
+                val parts = json.optJSONArray("parts")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }
+                    ?: listOf(json.optString("text")).filter { it.isNotBlank() }
                 IncrementalSummary(
-                    text = json.optString("text"),
+                    text = parts.joinToString(PART_GAP),
                     cursor = json.getLong("cursor"),
                     summaryVersion = json.optInt("summaryVersion", 1),
                     summaryThroughMessageId = json.optString("summaryThroughMessageId"),
@@ -52,6 +101,8 @@ data class IncrementalSummary(
                     createdAt = json.optLong("createdAt"),
                     tokenEstimate = json.optInt("tokenEstimate"),
                     coveredCount = json.optInt("coveredCount", -1),
+                    parts = parts,
+                    format = format,
                 )
             }
         }.getOrNull()
@@ -91,6 +142,10 @@ class ConversationSummaries @javax.inject.Inject constructor(
         if (state.summaryThroughMessageId.isNotBlank() &&
             (dao.message(state.summaryThroughMessageId) == null || !dao.deliveredAfterContextReset(conversationId, state.summaryThroughMessageId))) return null
         if (lostCoveredTurn(conversationId, state) || markedOutOfRoleSince(conversationId, state)) return null
+        // A character's or a room's summary written before the account (CTX-13) was rewritten by the model with every batch: it
+        // told the last batch, the rest gone, with her lines quoted. It is told again from the chat's turns. A main, project or
+        // agent chat keeps its text as the account's first part: told no scene, and a long work chat's rebuild would be paid for.
+        if (state.format < IncrementalSummary.FORMAT && dao.conversation(conversationId)?.kind.let { it == ConversationType.CHARACTER || it == ConversationType.ROOM }) return null
         return state
     }
 

@@ -122,8 +122,41 @@ class CharacterMemoryModelTest {
         assertFalse("a moment of the day is no memory: $stored", stored.any { it.contains("6 ранку") })
         val prompt = bodies.last { it.contains("You maintain long-term memory") }
         assertTrue("the extraction is told so", prompt.contains("is never a memory: the conversation and its summary keep it"))
-        assertTrue("and offered only the lasting kinds", prompt.contains("\\\"type\\\":\\\"PREFERENCE|LONG_TERM|RELATIONSHIP\\\""))
+        // MEM-14: offered only the lasting kinds, the model filed the scene's moments as LONG_TERM (backup 2026-10-21). A moment
+        // has its own type, which FlaK leaves to the conversation; no other kind is offered.
+        assertTrue("a moment has a type of its own", prompt.contains("\\\"type\\\":\\\"PREFERENCE|LONG_TERM|RELATIONSHIP|EVENT\\\""))
+        assertTrue("and FlaK does not keep it", prompt.contains("give such a line the type EVENT and FlaK leaves it to the conversation"))
         assertFalse("the extraction is not asked for a scene focus any more", prompt.contains("\\\"focus\\\""))
+    }
+
+    /**
+     * MEM-15 (backup 2026-10-21): on the user's «Люблю тебе. Дуже сильно» Ksyusha answered «Так, що аж десь під грудьми тягне»,
+     * and the memory «Ксюша каже, що любить Макса дуже сильно, так, що аж під грудьми тягне» went with every request — her
+     * «аж під грудьми стиснуло» came back five times. A memory in her words is her reply retold, not what the user said.
+     */
+    @Test fun aMemoryInHerWordsIsHerReplyRetold() {
+        val c = ksyusha()
+        val chat = chat(c)
+        lines(chat, System.currentTimeMillis() - 60_000,
+            "user" to "Люблю тебе. Дуже сильно", "assistant" to "І я тебе. Так, що аж десь під грудьми тягне ❤️ Стою тут у коридорі, посміхаюсь як дурна",
+            "user" to "Я хочу з тобою на море влітку", "assistant" to "На море влітку? Я за!",
+            "user" to "Я працюю водієм автобуса", "assistant" to "Водієм? Серйозно? Ого.")
+        extraction = JSONObject().put("memories", JSONArray()
+            .put(candidate("Ксюха каже, що любить Макса дуже сильно, так, що аж під грудьми тягне.", "RELATIONSHIP", "Люблю тебе. Дуже сильно").put("subject", "OWNER"))
+            .put(candidate("Макс хоче поїхати з Ксюхою на море влітку.", "PREFERENCE", "Я хочу з тобою на море влітку"))
+            .put(candidate("Макс працює водієм автобуса.", "LONG_TERM", "Я працюю водієм автобуса")))
+        runBlocking { withTimeout(20_000) { continuity.extract("CHARACTER", c.id, c.name, dao.conversation(chat.id)!!, provider, model, withState = true) } }
+        val stored = runBlocking { memory.active("CHARACTER", c.id) }.map { it.content }
+        assertFalse("her words are her reply retold: $stored", stored.any { it.contains("грудьми") })
+        assertTrue("words in a row from the user's own line stay his: $stored", stored.any { it.contains("на море влітку") })
+        assertTrue("a fact she only echoed stays: $stored", stored.any { it.contains("водієм автобуса") })
+        val prompt = bodies.last { it.contains("You maintain long-term memory") }
+        assertTrue(prompt.contains("never in the words of Ксюха's replies"))
+        // The rule itself: three words in a row of hers that no user line has, one of them a word the user never used.
+        val replies = listOf("І я тебе люблю, Максе. Так, що аж під грудьми тягне")
+        assertTrue(dev.flak.ai.domain.character.MemoryGrounding.borrowsReply("Ксюша любить так, що аж під грудьми тягне", replies, listOf("Люблю тебе")))
+        assertFalse("the user's words she repeated are the user's", dev.flak.ai.domain.character.MemoryGrounding.borrowsReply("Макс сказав: я тебе люблю", replies, listOf("Я тебе люблю")))
+        assertFalse("short words of hers alone are no phrase of hers", dev.flak.ai.domain.character.MemoryGrounding.borrowsReply("так що аж", replies, listOf("Люблю тебе")))
     }
 
     /** A moment stored before MEM-11 with whatever certainty the model gave it stays in its chat; a lasting fact goes everywhere. */

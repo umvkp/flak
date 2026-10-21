@@ -14,6 +14,16 @@ The budget still preserves required owner context and the most recent eight mess
 
 Raw conversation turns keep their `user` / `assistant` roles. Character context spells out whose first-person words belong to each role, preserves third-person antecedents, and treats ambiguous old records as unresolved. Character summaries use speaker labels and explicit subject tags; ambiguous family references stay unresolved instead of being normalized to the Character or user.
 
+## The summary is an account (7.0.3, CTX-13)
+
+The earlier conversation is summarized in batches of up to 40 turns. For each batch, the summary model writes only what the new turns add. FlaK adds that part after the earlier parts and stores them in order (`IncrementalSummary.parts`, format 5). The earlier summary is sent to the model for reference only. The model is told never to repeat or rewrite it, and to say when a new turn corrects or closes something the earlier parts tell.
+
+When the account is longer than `ACCOUNT_CHARS` (6 000 characters), one request retells its oldest parts shorter. The two newest parts stay as they were written. A condensation is kept only if it is shorter and still at least a fifth of what it condenses; otherwise the parts stay as they are.
+
+Character and room summaries are told as events, in the model's own words, without quoting the lines.
+
+Before 7.0.3, every batch asked the model to rewrite the whole summary, and its answer replaced the stored one. Ksyusha's summary claimed to cover 417 messages but told only the last 20 of them. A character's or room's summary of format 4 or earlier is therefore dropped and told again from the chat's turns. A main, project or agent chat keeps its old text as the account's first part.
+
 Long-term memory records now have a `subject`: `USER`, `OWNER`, `BOTH`, `OTHER`, or `UNKNOWN`. The v27→v28 migration assigns `UNKNOWN` to every existing row. Extraction must cite an exact user-message span, provide a subject, and leave ambiguous references unknown. Consolidation only combines records with the same subject. The Character memory editor and portable Character files retain the subject choice.
 
 ## Character voice
