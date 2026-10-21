@@ -328,7 +328,9 @@ class ResearchEngine(
             val fresh = rdao.source(s.id) ?: return
             storeRead(fresh, doc)
         } catch (e: CancellationException) {
-            rdao.source(s.id)?.let { rdao.save(it.copy(status = SourceStatus.QUEUED.name)) }
+            // Written past the cancellation: a suspend write in a cancelled coroutine never ran, and a paused run showed the source
+            // as being read (a resumed run requeues it anyway, requeueInterrupted).
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { rdao.source(s.id)?.let { rdao.save(it.copy(status = SourceStatus.QUEUED.name)) } }
             throw e
         } catch (e: FetchException) {
             rdao.source(s.id)?.let { rdao.save(it.copy(status = if (e.blocked) SourceStatus.BLOCKED.name else SourceStatus.FAILED.name, error = e.message.orEmpty().take(300), retrievedAt = now())) }
