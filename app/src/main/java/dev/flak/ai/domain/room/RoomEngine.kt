@@ -44,6 +44,7 @@ constructor(
     private val resolver: ConversationResolver,
     private val models: ModelResolver,
     private val learning: RoomLearning,
+    private val visibility: dev.flak.ai.domain.background.AppVisibility,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val loops = ConcurrentHashMap<String, Job>()
@@ -175,6 +176,11 @@ constructor(
                 ?: run { JobLog.event("ROOM_NO_MODEL", detail = "member=$speaker"); null }
             // A member with no model says nothing; the next one gets the word.
             if (target == null) { silent += speaker; continue }
+            // ROOM-16: a line starts while FlaK is on screen. Minimized between two lines, the next one started from the background,
+            // where Android lets no foreground service start and cuts the network: «Unable to resolve host», «connection abort», six
+            // lines in a row (Pixel 10, 7.0.2, 09:41–09:52), paid for while nobody read them. A line being written finishes (its job
+            // keeps the service); the room goes on when the user is back.
+            if (!visibility.visible.value) { JobLog.event("ROOM_WAITS_FOR_SCREEN", detail = "room=$roomId"); visibility.visible.first { it } }
             // The tap starts only the first answer to the user; every later line starts now (its time to the first word).
             val turnSettings = settings.copy(roomSpeaker = speaker, requestedAt = if (fromUser && since == 0) settings.requestedAt else System.currentTimeMillis())
             val job = engine.generate(room.conversation, target.provider, target.model, turnSettings) ?: return

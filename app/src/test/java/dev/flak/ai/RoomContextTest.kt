@@ -46,6 +46,7 @@ class RoomContextTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var rooms: RoomEngine
+    @Inject lateinit var visibility: dev.flak.ai.domain.background.AppVisibility
     private val bodies = CopyOnWriteArrayList<String>()
     private val ksyusha = Character(id = "ksy", name = "Ксюша", memoryMode = "AUTOMATIC")
     private val yulia = Character(id = "yul", name = "Юля", memoryMode = "AUTOMATIC")
@@ -58,6 +59,8 @@ class RoomContextTest {
         rooms.random = object : kotlin.random.Random() { override fun nextBits(bitCount: Int) = 0 }
         // The limit is what is checked, not fifty paid-looking lines a test (RoomTurnsTest checks the fifty).
         rooms.maxAutonomous = 10
+        // A room speaks while FlaK is on screen (ROOM-16).
+        while (!visibility.visible.value) visibility.started()
         runBlocking { Fixtures.seedProvider(dao, prefs); characters.save(ksyusha); characters.save(yulia) }
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8(); bodies += body
@@ -156,7 +159,8 @@ class RoomContextTest {
         val room = room()
         say(room, "@Юля привіт")
         say(room, "@Ксюша а ти?")
-        assertFalse(last("Ксюша").contains("language model"))
+        // Her refusal itself; FlaK's own line that Ksyusha is a person names «a language model» too (CHR-14).
+        assertFalse(last("Ксюша").contains("As an AI language model, I can't continue"))
     }
 
     /** ROOM-08 (Pixel 10 rc.16, 16:19): the history ended at the user's «Ау», so each member greeted it again, blind to the other. */

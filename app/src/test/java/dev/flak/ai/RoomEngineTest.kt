@@ -56,6 +56,7 @@ class RoomEngineTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var rooms: RoomEngine
+    @Inject lateinit var visibility: dev.flak.ai.domain.background.AppVisibility
     @Inject lateinit var session: Session
     @Inject lateinit var notices: Notices
     @Inject lateinit var models: ModelRepository
@@ -94,6 +95,8 @@ class RoomEngineTest {
         rooms.random = object : kotlin.random.Random() { override fun nextBits(bitCount: Int) = 0 }
         // The limit is what is checked, not fifty paid-looking lines a test (RoomTurnsTest checks the fifty).
         rooms.maxAutonomous = 10
+        // A room speaks while FlaK is on screen (ROOM-16).
+        while (!visibility.visible.value) visibility.started()
         runBlocking {
             Fixtures.seedProvider(dao, prefs)
             characters.save(ksyusha)
@@ -333,5 +336,24 @@ class RoomEngineTest {
             Dispatchers.resetMain()
             session.open(null)
         }
+    }
+
+    /** ROOM-16: minimized, the room starts no line; back on screen, it goes on. */
+    @Test
+    fun theRoomStartsALineOnlyWhileFlakIsOnScreen() = runBlocking {
+        val c = room(autonomous = true)
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Ксюша привіт"))
+        while (visibility.visible.value) visibility.stopped()
+        delay(5)
+        rooms.userSpoke(c.id, ChatSettings())
+        delay(800)
+        assertTrue("no line while FlaK is in the background", dao.history(c.id).none { roomSpeaker(it) != null })
+        assertTrue("the room still talks", c.id in rooms.talking.value)
+        visibility.started()
+        withTimeout(30_000) {
+            while (c.id in rooms.talking.value || c.id in engine.active.value) delay(20)
+            engine.background.first { it == 0 }
+        }
+        assertEquals("Ксюша", speakers(dao.history(c.id)).first())
     }
 }
