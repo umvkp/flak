@@ -56,6 +56,8 @@ class DeviceMediaTest {
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var bridge: ActivityBridge
     @Inject lateinit var gate: ConfirmationGate
+    @Inject lateinit var executor: dev.flak.ai.domain.android.AndroidActionExecutor
+    @Inject lateinit var visibility: dev.flak.ai.domain.background.AppVisibility
 
     private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -140,5 +142,31 @@ class DeviceMediaTest {
         assertFalse(said(listOf("CAMERA", "APPS")).contains("camera is off"))
         assertFalse("no tools, no camera: nothing to say", said(listOf("CONTACTS"), tools = false).contains("camera"))
         assertEquals("a character with nothing on keeps its request as it was", "", said(emptyList(), assistant = false))
+    }
+
+    /**
+     * ACT-03: an action that opens a screen and needs no confirmation (the alarm list, a map, a picker) runs while FlaK is on
+     * screen. Minimized, Android blocked the start without a word and the model was told «Alarm list opened».
+     */
+    @Test fun aScreenIsOpenedOnlyWhileFlakIsOnIt() = runBlocking {
+        val pm = shadowOf(app.packageManager)
+        pm.addResolveInfoForIntent(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "clock"; name = "clock.Main" } })
+        val activity = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup().get()
+        bridge.attach(activity)
+        try {
+            while (visibility.visible.value) visibility.stopped()
+            executor.screenWaitMs = 300
+            val away = executor.execute("show_alarms", "{}", null, "FlaK")
+            assertEquals(dev.flak.ai.domain.android.ActionStatus.UNAVAILABLE, away.status)
+            assertTrue(away.message, away.message.startsWith("Not done: FlaK was not on screen"))
+            assertNull("nothing was started from the background", shadowOf(activity).nextStartedActivity)
+            visibility.started()
+            val back = executor.execute("show_alarms", "{}", null, "FlaK")
+            assertEquals(dev.flak.ai.domain.android.ActionStatus.OPENED_UI, back.status)
+            assertNotNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            bridge.detach(activity)
+            executor.screenWaitMs = dev.flak.ai.domain.android.SCREEN_WAIT_MS
+        }
     }
 }

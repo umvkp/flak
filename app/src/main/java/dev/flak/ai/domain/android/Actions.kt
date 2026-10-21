@@ -370,6 +370,12 @@ class AndroidToolRegistry @Inject constructor(@ApplicationContext private val co
     }
 }
 
+/** How long an action that opens a screen waits for FlaK to be on screen again (ACT-03). */
+const val SCREEN_WAIT_MS = 60_000L
+
+/** Actions that open no screen: they run while FlaK is in the background (ACT-03). */
+private val OFF_SCREEN = setOf("set_flashlight", "copy_to_clipboard", "show_notification", "set_reminder")
+
 /** Runs one validated, confirmed device action and reports what really happened. */
 @Singleton
 class AndroidActionExecutor
@@ -384,7 +390,11 @@ constructor(
     private val deferred: DeferredDeviceActions,
     private val resolver: ConversationResolver,
     private val dao: LumaDao,
+    private val visibility: dev.flak.ai.domain.background.AppVisibility,
 ) {
+    /** How long an action that opens a screen waits for FlaK to be on screen again (ACT-03); tests make it short. */
+    internal var screenWaitMs = SCREEN_WAIT_MS
+
     /**
      * [onAwaitingConfirmation] runs right before the confirmation sheet is requested, so the caller
      * can show the action as pending (never as cancelled) while the user decides.
@@ -414,6 +424,12 @@ constructor(
             val decision = gate.request(title, detail, button, action.risk, requester)
             if (decision != ConfirmationDecision.CONFIRMED) return ActionResult.notConfirmed(decision)
         }
+        // ACT-03: an action that opens a screen runs while FlaK is on it. Minimized, Android blocks the start without a word, and
+        // the model was told «Map app opened», «No contact picked» (as if the user had cancelled). A confirmed action already waited
+        // for the user; one that needs no confirmation waits here for FlaK to come back, then says it was not done.
+        if (action.name !in OFF_SCREEN && bridge.hasActivity && !visibility.visible.value &&
+            kotlinx.coroutines.withTimeoutOrNull(screenWaitMs) { visibility.visible.first { it } } == null)
+            return ActionResult(ActionStatus.UNAVAILABLE, "Not done: FlaK was not on screen, and Android does not let it open another screen from the background. Nothing was opened; the user can ask again with FlaK open.")
         return try {
             run(action, args)
         } catch (e: SecurityException) {
@@ -539,7 +555,11 @@ constructor(
                 val file = File(context.filesDir, "media/${uid()}.mp4").apply { parentFile!!.mkdirs() }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                 val ok = bridge.launch(ActivityResultContracts.CaptureVideo(), uri)
-                if (ok == true && file.length() > 0) ActionResult(ActionStatus.SUCCESS, "Video recorded and saved in the app (${file.length() / 1024} KB)", JSONObject().put("file", file.name))
+                // ACT-03: kept only in the app's own folder, the video was nowhere the user could see it.
+                if (ok == true && file.length() > 0) when (val saved = dev.flak.ai.ui.components.MediaSaver.save(context, file, "video/mp4", dev.flak.ai.ui.components.SavedMedia.VIDEO)) {
+                    is dev.flak.ai.ui.components.MediaSaver.Result.Saved -> ActionResult(ActionStatus.SUCCESS, "Video recorded (${file.length() / 1024} KB) and saved to the phone's gallery, Movies/FlaK. You cannot watch it.", JSONObject().put("file", file.name).put("gallery", saved.uri.toString()))
+                    else -> ActionResult(ActionStatus.SUCCESS, "Video recorded (${file.length() / 1024} KB) but not saved to the gallery; it is only in FlaK's own storage. You cannot watch it.", JSONObject().put("file", file.name))
+                }
                 else { file.delete(); ActionResult(ActionStatus.CANCELLED, "No video was recorded") }
             }
             "capture_screen" -> capture.captureDevice(a.int("delay_seconds", 0) ?: 0)
