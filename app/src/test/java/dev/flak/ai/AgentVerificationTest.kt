@@ -47,10 +47,13 @@ class AgentVerificationTest {
 
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
     private var check = """{"ok":true}"""
+    /** How the check's reply arrives; by default at once. */
+    private var checkReply: () -> MockResponse = { TestServer.sse(Fixtures.chunk(check), Fixtures.finish(), usage, "[DONE]") }
+    /** A stream's usage comes in its last part, as a provider sends it. */
+    private val usage = JSONObject().put("choices", JSONArray()).put("usage", JSONObject().put("prompt_tokens", 120).put("completion_tokens", 12)).toString()
 
-    private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
-        .put("message", JSONObject().put("role", "assistant").put("content", content))))
-        .put("usage", JSONObject().put("prompt_tokens", 120).put("completion_tokens", 12)).toString())
+    private fun reasoning(text: String) = JSONObject().put("choices", JSONArray().put(JSONObject().put("index", 0)
+        .put("delta", JSONObject().put("reasoning", text)))).toString()
 
     @Before fun setUp(): Unit = runBlocking {
         hilt.inject()
@@ -60,7 +63,7 @@ class AgentVerificationTest {
             bodies += body
             when {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
-                body.contains("You check an agent's finished answer") -> plain(check)
+                body.contains("You check an agent's finished answer") -> checkReply()
                 body.contains("A check of your answer before it reaches the user found") ->
                     TestServer.sse(Fixtures.chunk("Виправлено: 6 × 7 = 42."), Fixtures.finish(), "[DONE]")
                 else -> TestServer.sse(Fixtures.chunk("Відповідь: 6 × 7 = 41."), Fixtures.finish(), "[DONE]")
@@ -117,6 +120,38 @@ class AgentVerificationTest {
         assertEquals("Відповідь: 6 × 7 = 41.", reply.text.trim())
         assertEquals(0, bodies.count { it.contains("A check of your answer before it reaches the user found") })
         assertEquals("ok", AgentRunStats.of(runs.latest(c.id)!!, runs.steps(runs.latest(c.id)!!.id)).verification)
+    }
+
+    /**
+     * AGT-17 (Kirk, 2026-10-21: DeepSeek V4.1 Flash, 25 tool steps, «no usable answer» after exactly 60 s): the check is streamed
+     * with the run's own reasoning choice; a check that reasons for longer than one quiet gap still gives its answer.
+     */
+    @Test fun aCheckThatReasonsForLongStillGivesItsAnswer(): Unit = runBlocking {
+        engine.streamIdleTimeout = kotlin.time.Duration.parse("1s")
+        check = """{"ok":false,"problems":["6 × 7 is 42, not 41."]}"""
+        // About 3 s in all, never more than 0.4 s without a part.
+        checkReply = { TestServer.sse(*(Array(8) { reasoning("Перевіряю крок $it. ") } + arrayOf(Fixtures.chunk(check), Fixtures.finish(), usage, "[DONE]")))
+            .throttleBody(120, 400, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        val c = run(verify = true)
+        val checkBody = JSONObject(bodies.first { it.contains("You check an agent's finished answer") })
+        assertTrue("the check is streamed like the run's steps", checkBody.optBoolean("stream"))
+        assertFalse("the check searches nothing", checkBody.has("plugins") || checkBody.has("tools"))
+        assertEquals("6 × 7 is 42, not 41.", AgentRunStats.of(runs.latest(c.id)!!, runs.steps(runs.latest(c.id)!!.id)).verification)
+        assertTrue(dao.history(c.id).last { it.role == "assistant" }.text.trimEnd().endsWith("Виправлено: 6 × 7 = 42."))
+    }
+
+    /** A check whose stream stops is skipped: its step fails, the answer stands and the run ends as it would without it. */
+    @Test fun aCheckWhoseStreamStopsIsSkippedAndTheAnswerStands(): Unit = runBlocking {
+        engine.streamIdleTimeout = kotlin.time.Duration.parse("1s")
+        check = """{"ok":false,"problems":["never read"]}"""
+        checkReply = { TestServer.sse(Fixtures.chunk(check), Fixtures.finish(), "[DONE]").setBodyDelay(4, java.util.concurrent.TimeUnit.SECONDS) }
+        val c = run(verify = true)
+        val run = runs.latest(c.id)!!
+        assertEquals("COMPLETED", run.status)
+        val step = runs.steps(run.id).single { it.type == AgentVerification.STEP_TYPE }
+        assertEquals("FAILED", step.status)
+        assertEquals("no usable answer", step.output)
+        assertEquals("Відповідь: 6 × 7 = 41.", dao.history(c.id).last { it.role == "assistant" }.text.trim())
     }
 
     @Test fun withTheCheckOffNoRequestIsMade(): Unit = runBlocking {

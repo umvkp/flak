@@ -2,9 +2,9 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current state — 2026-10-19
+## Current state — 2026-10-21
 
-**FlaK 7.0.4** (code 208), built from `0def850` on `claude/chat-text-flickering-a4b7a1` (off `main`): APK SHA-256 `14e334aa4a0536fa976e4e7ed30c6eb4bb7a7b1df28de68322cc42735c5bef3a` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-7.0.4/`; installed on Pixel 10. 7.0: the main chat's fast text without shimmer and «Міркую…» without «Пише…», agents working in parallel with an optional answer check and a money budget, agent files of any size read in parts, public Telegram channels with monitoring, Deep Research checked against 30 sources, a selfie's «Альтернатива» without a third hand, the conversation summary as an account, memory without her words or a scene's moments, a person character who stays one, a room's Retry and members (`docs/AUDIT_2026-10-21.md`). Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
+**FlaK 7.0.5** (code 209) on `claude/chat-text-flickering-a4b7a1` (off `main`): APK in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-7.0.5/` (hash in `HANDOFF.md`); 7.0.4 is installed on Pixel 10. 7.0: the main chat's fast text without shimmer and «Міркую…» without «Пише…», agents working in parallel with an optional answer check and a money budget, agent files of any size read in parts, public Telegram channels with monitoring, Deep Research checked against 30 sources, a selfie's «Альтернатива» without a third hand, the conversation summary as an account, memory without her words or a scene's moments, a person character who stays one, a room's Retry and members (`docs/AUDIT_2026-10-21.md`). Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
 
 ## Earlier — 2026-10-14
 

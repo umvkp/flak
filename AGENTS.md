@@ -59,6 +59,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Back in a chat; Kirk's live run (7.0.5, `docs/AUDIT_2026-10-21.md` § 9)
+- UI-27 (the user: «Отут не працює свайп назад»; then «багато чатів і хуй вийдеш з додатку» of a chat history, and chose «the chat list, then leave»): Back in a chat opens the drawer (`listFromBack` in `Shell`), Back on that list leaves FlaK (no handler: the system's), a list the user opened closes on Back. Two steps from any chat — never a Back that walks through chats. Never push a second `chat` entry onto the NavHost for a chat (two ChatScreens on one session).
+- OSINT-03: a post is a forward by the preview's «Forwarded from» mark, never by its name (t.me served it empty for @suspilnenews); `telegram_posts` has `forwarded`, `forwarded_link`, `edited`, `views_count`, added to an older table by `ALTER TABLE` (its rows stay). Insert by named columns.
+- AGT-17: the answer check is streamed with the run's own reasoning choice under `streamIdleTimeout`, within `verifyLimit` (240 s); a `TimeoutCancellationException` from the stream is a skipped check, never a cancelled run. A fixed wait for a non-streamed reply ended Kirk's check at 60.0 s.
+
 ### The user's list of 2026-10-21 and the agent platform (7.0.4, `docs/AUDIT_2026-10-21.md` § 8)
 - Retry in a room writes its last line again, by the member who wrote it (`RoomEngine.retry`, ROOM-14); before, it deleted every line after the user's last one. Never delete more than the line a Retry is on.
 - A character saved as a person is told she is one (identity block, «the person you are» in the reminder) and the judge marks a reply that agrees she is an AI or a made character; no memory, position or topic says so (`ExtractionContract.fits(person)`, CHR-14 — the user: «персонаж осознав що він ші.. це не припустимо»). One saved as an AI (`OutOfRoleText.savedAsAi`) is told nothing of the kind.

@@ -63,7 +63,6 @@ internal const val SHOWN_MEDIA_NOTE = "FlaK: what the device action you called b
 private const val CONDENSED_MIN_SHARE = 5
 
 /** How long an agent's answer check may take before the answer stands unchecked (AGT-13). */
-private const val VERIFY_TIMEOUT_MS = 60_000L
 
 /**
  * Replaces the OpenRouter `web` plugin's default "incorporate and cite these results" note in a
@@ -355,6 +354,9 @@ constructor(
      * `TimeoutCancellationException` handling in [run] — it never sets `cancelled = true`).
      */
     var streamIdleTimeout: kotlin.time.Duration = kotlin.time.Duration.parse("120s")
+
+    /** The longest an answer check (AGT-13) may take as a whole; within it, [streamIdleTimeout] ends a stream that stopped. */
+    var verifyLimit: kotlin.time.Duration = kotlin.time.Duration.parse("240s")
 
     init {
         scope.launch {
@@ -2559,13 +2561,22 @@ constructor(
             name = dev.flak.ai.domain.agent.AgentVerification.STEP_NAME, input = "").also { runs.save(it) }
         val reply = try {
             dev.flak.ai.domain.metered(CallCost.AGENT_VERIFY) {
-                withTimeoutOrNull(VERIFY_TIMEOUT_MS) {
+                // Streamed with the run's own reasoning choice, like its steps: a check reasoning over a long run is still working
+                // while its reasoning arrives, and only a stream that stops ends it. One 60 s wait for a whole non-streamed reply
+                // ended Kirk's check with nothing (DeepSeek V4.1 Flash, 25 tool steps, 2026-10-21; AGT-17).
+                withTimeoutOrNull(verifyLimit) {
                     val out = StringBuilder()
-                    client.chat(activeProvider, ChatRequest(activeModel.id, turnsJson(listOf(Turn("user", prompt)), dialect == Dialect.ANTHROPIC), stream = false))
+                    client.chat(activeProvider, ChatRequest(activeModel.id, turnsJson(listOf(Turn("user", prompt)), dialect == Dialect.ANTHROPIC),
+                        options = GenerationOptions(reasoningEffort = options.reasoningEffort), info = activeInfo))
+                        .idleTimeout(streamIdleTimeout)
                         .collect { if (it is StreamEvent.Text) out.append(it.value) }
                     out.toString()
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            // The stream stopped making progress: the check is skipped, the answer stands.
+            dev.flak.ai.domain.background.JobLog.warn("AGENT_ANSWER_CHECK_FAILED", "run=${run.id} idle", e)
+            null
         } catch (e: CancellationException) {
             // Stopped during the check: its step ends with the run, never left running in the run log.
             withContext(NonCancellable) { runs.save(record.copy(status = "FAILED", output = "stopped", finished = System.currentTimeMillis())) }

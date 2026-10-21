@@ -32,18 +32,36 @@ object TelegramWeb {
         return s.takeIf { NAME.matches(it) }
     }
 
+    /**
+     * One post as the preview shows it. [forwarded] is the preview's «Forwarded from» mark: its name and link are sometimes
+     * empty in the markup (@suspilnenews, 2026-10-21), so the mark alone says it. [viewsCount] is [views] («58.3K») as a number.
+     */
     data class Post(
         val channel: String, val id: Long, val url: String, val publishedAt: String, val text: String, val views: String,
         val links: List<String>, val forwardedFrom: String, val media: List<String>, val edited: Boolean,
+        val forwarded: Boolean = forwardedFrom.isNotBlank(), val forwardedLink: String = "", val viewsCount: Long? = count(views),
     ) {
         fun toJson(textChars: Int = Int.MAX_VALUE): JSONObject = JSONObject().put("id", id).put("url", url).put("published_at", publishedAt)
             .put("text", if (text.length > textChars) text.take(textChars).trimEnd() + "…" else text).put("views", views)
             .apply {
+                viewsCount?.let { put("views_count", it) }
                 if (links.isNotEmpty()) put("links", JSONArray(links))
+                if (forwarded) put("forwarded", true)
                 if (forwardedFrom.isNotBlank()) put("forwarded_from", forwardedFrom)
+                if (forwardedLink.isNotBlank()) put("forwarded_link", forwardedLink)
                 if (media.isNotEmpty()) put("media", JSONArray(media))
                 if (edited) put("edited", true)
             }
+    }
+
+    private val COUNT = Regex("""^(\d+(?:[.,]\d+)?)\s*([KMB]?)$""", RegexOption.IGNORE_CASE)
+
+    /** «865» → 865, «58.3K» → 58 300, «1.2M» → 1 200 000; null for what is no count. */
+    fun count(shown: String): Long? {
+        val m = COUNT.find(shown.trim()) ?: return null
+        val n = m.groupValues[1].replace(',', '.').toBigDecimal()
+        val scale = when (m.groupValues[2].uppercase()) { "K" -> 1_000L; "M" -> 1_000_000L; "B" -> 1_000_000_000L; else -> 1L }
+        return n.multiply(scale.toBigDecimal()).toLong()
     }
 
     data class Page(val channel: String, val title: String, val subscribers: String, val posts: List<Post>)
@@ -77,6 +95,8 @@ object TelegramWeb {
             text = text, views = m.selectFirst(".tgme_widget_message_views")?.text().orEmpty(), links = links,
             forwardedFrom = m.selectFirst(".tgme_widget_message_forwarded_from_name")?.text().orEmpty(), media = media,
             edited = m.selectFirst(".tgme_widget_message_meta")?.text().orEmpty().contains("edited"),
+            forwarded = m.selectFirst(".tgme_widget_message_forwarded_from") != null,
+            forwardedLink = m.selectFirst("a.tgme_widget_message_forwarded_from_name[href]")?.absUrl("href").orEmpty(),
         )
     }
 }

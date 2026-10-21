@@ -157,10 +157,12 @@ constructor(
         // OSINT-01/02: public Telegram channels through their web preview, kept in the chat's tables for monitoring.
         add(ToolSpec("telegram_channel",
             "Read a public Telegram channel through its web preview (t.me/s/<name>), as anyone sees it without an account: posts with id, url, " +
-                "published_at, text, views, links, forwarded_from and media kinds, oldest first. channel: @name, name or a t.me link. Without " +
+                "published_at, text, views (as shown, «58.3K») and views_count (a number), links, forwarded (the post is a forward; its source's name " +
+                "forwarded_from and link forwarded_link when the preview shows them), media kinds and edited (Telegram marks it edited), oldest first. channel: @name, name or a t.me link. Without " +
                 "before/after: the newest posts; before: posts older than that id (read on into the past with older_before); after: posts newer " +
                 "than that id; query: search inside the channel. limit: 1–200, default 20. save: true keeps them in this chat's table telegram_posts " +
-                "(one row a post; an edited post keeps its earlier text in telegram_post_versions) and returns only the posts new or edited since " +
+                "(one row a post, these columns, collected_at/updated_at and versions — the texts FlaK has seen; an edited post keeps its earlier text " +
+                "in telegram_post_versions) and returns only the posts new or edited since " +
                 "the last save — use it to monitor a channel on a schedule, then analyse with dataset_query. A private channel, or one without a " +
                 "preview, is said so; read nothing into an empty or failed read.",
             schema("""{"type":"object","properties":{"channel":{"type":"string"},"before":{"type":"integer"},"after":{"type":"integer"},"query":{"type":"string"},

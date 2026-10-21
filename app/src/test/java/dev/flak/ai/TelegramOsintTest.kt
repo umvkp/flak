@@ -64,10 +64,11 @@ class TelegramOsintTest {
     private fun message(id: Long, text: String) = """
         <div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="news_ua/$id" data-view="x">
           ${if (id % 10 == 3L) """<div class="tgme_widget_message_forwarded_from accent_color">Forwarded from <a class="tgme_widget_message_forwarded_from_name" href="https://t.me/other/9">Інший канал</a></div>""" else ""}
+          ${if (id % 10 == 7L) FORWARD_WITHOUT_NAME else ""}
           ${if (id % 10 == 4L) """<a class="tgme_widget_message_photo_wrap" href="https://t.me/news_ua/$id" style="background-image:url('x')"></a>""" else ""}
           <div class="tgme_widget_message_text js-message_text" dir="auto">${text.replace("\n", "<br/>")} <a href="https://example.org/a/$id">джерело</a></div>
           <div class="tgme_widget_message_footer compact js-message_footer"><div class="tgme_widget_message_info short js-message_info">
-            <span class="tgme_widget_message_views">${id * 10}</span>
+            <span class="tgme_widget_message_views">${if (id % 10 == 9L) "58.3K" else "${id * 10}"}</span>
             <span class="tgme_widget_message_meta">${if (id % 10 == 5L) "edited " else ""}<a class="tgme_widget_message_date" href="https://t.me/news_ua/$id"><time datetime="2026-10-${(10 + id % 15).toString().padStart(2, '0')}T08:00:00+00:00" class="time">08:00</time></a></span>
           </div></div>
         </div></div>"""
@@ -113,8 +114,18 @@ class TelegramOsintTest {
         assertEquals(listOf("photo"), p.media)
         assertEquals("1040", p.views)
         assertEquals("2026-10-24T08:00:00+00:00", p.publishedAt)
+        assertEquals(1040L, p.viewsCount)
+        assertFalse(p.forwarded)
         assertEquals("Інший канал", page.posts.first { it.id == 113L }.forwardedFrom)
+        assertEquals("https://t.me/other/9", page.posts.first { it.id == 113L }.forwardedLink)
+        assertTrue(page.posts.first { it.id == 113L }.forwarded)
+        // @suspilnenews, 2026-10-21: the preview marked a forward with an empty name and no link; Kirk counted no forwards.
+        with(page.posts.first { it.id == 117L }) { assertTrue(forwarded); assertEquals("", forwardedFrom); assertEquals("", forwardedLink) }
+        assertEquals("58.3K", page.posts.first { it.id == 119L }.views)
+        assertEquals(58_300L, page.posts.first { it.id == 119L }.viewsCount)
         assertTrue(page.posts.first { it.id == 115L }.edited)
+        assertEquals(1_200_000L, TelegramWeb.count("1.2M")); assertEquals(12_500L, TelegramWeb.count("12,5K")); assertEquals(865L, TelegramWeb.count("865"))
+        assertNull(TelegramWeb.count("")); assertNull(TelegramWeb.count("views"))
         listOf("@news_ua", "news_ua", "t.me/news_ua", "https://t.me/s/news_ua", "https://t.me/news_ua/104", "telegram.me/news_ua").forEach { assertEquals(it, "news_ua", TelegramWeb.channel(it)) }
         listOf("", "ab", "https://example.org/news", "@1abc", "t.me/+invitehash").forEach { assertNull(it, TelegramWeb.channel(it)) }
     }
@@ -171,6 +182,28 @@ class TelegramOsintTest {
         assertEquals(2, datasets.query(chat.id, "SELECT versions FROM telegram_posts WHERE id = 118").getJSONArray("rows").getJSONArray(0).getInt(0))
     }
 
+    @Test fun aTableSavedBeforeGetsTheNewColumnsAndKeepsItsRows() = runBlocking {
+        val chat = Conversation.main().also { dao.save(it) }
+        // telegram_posts as 7.0.4 made it (Kirk's table on the phone): no forwarded, edited or views_count.
+        val dir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, AgentDatasets.DIR).apply { mkdirs() }
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(java.io.File(dir, AgentDatasets.fileName(chat.id)), null).use { db ->
+            db.execSQL("CREATE TABLE telegram_posts (channel TEXT NOT NULL, id INTEGER NOT NULL, url TEXT, published_at TEXT, collected_at INTEGER, " +
+                "updated_at INTEGER, text TEXT, views TEXT, links TEXT, forwarded_from TEXT, media TEXT, versions INTEGER, PRIMARY KEY (channel, id))")
+            // 117 as saved then (its text as read now: no change), 5 a post this read does not reach.
+            db.execSQL("INSERT INTO telegram_posts VALUES ('news_ua', 117, 'https://t.me/news_ua/117', '', 1, 1, ?, '1170', '', '', '', 1)",
+                arrayOf<Any?>(TelegramWeb.parse(page(null, null, null), "news_ua").posts.first { it.id == 117L }.text))
+            db.execSQL("INSERT INTO telegram_posts VALUES ('news_ua', 5, 'https://t.me/news_ua/5', '', 1, 1, 'Старий пост', '50', '', '', '', 1)")
+        }
+        withContext(CallCost(chat.id, "t", CallCost.PURPOSE_TURN)) {
+            tools.run(ToolCall("c", "telegram_channel", JSONObject().put("channel", "news_ua").put("save", true).toString()), null)
+        }
+        val rows = datasets.query(chat.id, "SELECT id, forwarded, edited, views_count FROM telegram_posts WHERE id IN (5, 113, 115, 117, 119) ORDER BY id").getJSONArray("rows")
+        val got = (0 until rows.length()).map { rows.getJSONArray(it).let { r -> listOf(r.get(0), r.opt(1), r.opt(2), r.opt(3)).joinToString() } }
+        assertEquals(listOf("5, null, null, null", "113, 1, 0, 1130", "115, 0, 1, 1150", "117, 1, 0, 1170", "119, 0, 0, 58300"), got)
+        // 103, 107 (no name), 113, 117 (no name) of the 20 read.
+        assertEquals(4, datasets.query(chat.id, "SELECT COUNT(*) FROM telegram_posts WHERE forwarded = 1").getJSONArray("rows").getJSONArray(0).getInt(0))
+    }
+
     /** The scripted agent: calls the tool once, then answers with what the tool returned. */
     private fun agentReply(body: String): MockResponse =
         if (body.contains("\"role\":\"tool\"")) TestServer.sse(Fixtures.chunk("Зібрано: " + Regex("\\\\\"new\\\\\":(\\d+)").find(body)?.groupValues?.get(1)), Fixtures.finish(), "[DONE]")
@@ -190,5 +223,10 @@ class TelegramOsintTest {
         assertEquals("Зібрано: 20", answer.text)
         assertTrue(requests.any { it.contains("/s/news_ua") })
         assertEquals(20, datasets.query(chat.id, "SELECT COUNT(*) AS n FROM telegram_posts").getJSONArray("rows").getJSONArray(0).getInt(0))
+    }
+
+    private companion object {
+        /** The forward mark exactly as t.me/s/suspilnenews served it on 2026-10-21: no name, no link. */
+        const val FORWARD_WITHOUT_NAME = """<div class="tgme_widget_message_forwarded_from accent_color">Forwarded from&nbsp;<span class="tgme_widget_message_forwarded_from_name"><span dir="auto"></span></span></div>"""
     }
 }

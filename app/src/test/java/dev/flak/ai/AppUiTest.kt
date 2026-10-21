@@ -769,6 +769,8 @@ class AppUiTest {
      * times. The chat is the NavHost root and opening any chat pops back to it, so the navigation
      * never held two chat entries; the copies were whole MainActivity instances, one per launch
      * that was not the launcher's, stacked in the task with the default launch mode.
+     * UI-27 (the user's choice, 2026-10-21): Back in a chat first shows the chat list, Back on it leaves — still never the
+     * same chat again, and two steps from any chat.
      */
     @Test
     fun oneOpenChatIsOneBackStepForPlainCharacterAndAgentChats() {
@@ -793,11 +795,15 @@ class AppUiTest {
             waitFor { runBlocking { session.current.value?.let { id -> dao.history(id).let { h -> h.size >= before + 2 && h.last().status == "Completed" } } == true } }
         }
         fun backLeavesTheChat(kind: String) {
+            val chat = session.current.value
+            scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor { runCatching { compose.onNodeWithTag("drawer-title").assertIsDisplayed() }.isSuccess }
+            assertEquals("$kind: Back shows the chat list, not the chat again", chat, session.current.value)
             scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
             var finishing = false
             scenario!!.onActivity { finishing = it.isFinishing }
-            assertTrue("$kind: one Back leaves the chat instead of showing it again", finishing || scenario!!.state == androidx.lifecycle.Lifecycle.State.DESTROYED)
+            assertTrue("$kind: Back on the list leaves the chat instead of showing it again", finishing || scenario!!.state == androidx.lifecycle.Lifecycle.State.DESTROYED)
             scenario!!.close()
         }
 

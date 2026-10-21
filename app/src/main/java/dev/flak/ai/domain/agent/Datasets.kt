@@ -96,23 +96,32 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
             try {
                 db.execSQL("CREATE TABLE IF NOT EXISTS telegram_posts (channel TEXT NOT NULL, id INTEGER NOT NULL, url TEXT, published_at TEXT, " +
                     "collected_at INTEGER, updated_at INTEGER, text TEXT, views TEXT, links TEXT, forwarded_from TEXT, media TEXT, versions INTEGER, PRIMARY KEY (channel, id))")
+                // Columns added after the first tables were saved (Kirk on @suspilnenews, 2026-10-21: a forward with no name
+                // counted as none, no edited mark, views as text): a table of before gets them, its rows stay.
+                val columns = db.rawQuery("PRAGMA table_info(telegram_posts)", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(1)) } }
+                TELEGRAM_COLUMNS.filterKeys { it !in columns }.forEach { (name, type) -> db.execSQL("ALTER TABLE telegram_posts ADD COLUMN $name $type") }
                 db.execSQL("CREATE TABLE IF NOT EXISTS telegram_post_versions (channel TEXT NOT NULL, id INTEGER NOT NULL, text TEXT, replaced_at INTEGER)")
                 posts.forEach { p ->
                     val old = db.rawQuery("SELECT text FROM telegram_posts WHERE channel=? AND id=?", arrayOf(p.channel, p.id.toString())).use { c -> if (c.moveToFirst()) c.getString(0) else null }
                     when {
                         old == null -> {
-                            db.execSQL("INSERT INTO telegram_posts VALUES (?,?,?,?,?,?,?,?,?,?,?,1)", arrayOf<Any?>(p.channel, p.id, p.url, p.publishedAt, now, now, p.text, p.views,
-                                p.links.joinToString("\n"), p.forwardedFrom, p.media.joinToString(",")))
+                            db.execSQL("INSERT INTO telegram_posts (channel, id, url, published_at, collected_at, updated_at, text, views, views_count, links, " +
+                                "forwarded, forwarded_from, forwarded_link, media, edited, versions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                                arrayOf<Any?>(p.channel, p.id, p.url, p.publishedAt, now, now, p.text, p.views, p.viewsCount, p.links.joinToString("\n"),
+                                    if (p.forwarded) 1 else 0, p.forwardedFrom, p.forwardedLink, p.media.joinToString(","), if (p.edited) 1 else 0))
                             changed += "new" to p
                         }
                         old != p.text -> {
                             db.execSQL("INSERT INTO telegram_post_versions VALUES (?,?,?,?)", arrayOf<Any?>(p.channel, p.id, old, now))
-                            db.execSQL("UPDATE telegram_posts SET text=?, views=?, links=?, media=?, updated_at=?, versions=versions+1 WHERE channel=? AND id=?",
-                                arrayOf<Any?>(p.text, p.views, p.links.joinToString("\n"), p.media.joinToString(","), now, p.channel, p.id))
+                            db.execSQL("UPDATE telegram_posts SET text=?, views=?, views_count=?, links=?, media=?, edited=?, forwarded=?, forwarded_link=?, " +
+                                "updated_at=?, versions=versions+1 WHERE channel=? AND id=?", arrayOf<Any?>(p.text, p.views, p.viewsCount, p.links.joinToString("\n"),
+                                p.media.joinToString(","), if (p.edited) 1 else 0, if (p.forwarded) 1 else 0, p.forwardedLink, now, p.channel, p.id))
                             changed += "edited" to p
                         }
                         else -> {
-                            db.execSQL("UPDATE telegram_posts SET views=? WHERE channel=? AND id=?", arrayOf<Any?>(p.views, p.channel, p.id))
+                            // A row saved before the new columns gets them from the same post read again.
+                            db.execSQL("UPDATE telegram_posts SET views=?, views_count=?, edited=?, forwarded=?, forwarded_link=? WHERE channel=? AND id=?",
+                                arrayOf<Any?>(p.views, p.viewsCount, if (p.edited) 1 else 0, if (p.forwarded) 1 else 0, p.forwardedLink, p.channel, p.id))
                             unchanged++
                         }
                     }
@@ -213,10 +222,12 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
         const val QUERY_MS = 30_000L
         /** A file an agent imports from the web or a chat: at most this many bytes. */
         const val MAX_FILE_BYTES = 150 * 1024 * 1024
+        /** telegram_posts columns of 7.0.5: the preview's forward mark and link, its edited mark, the views as a number. */
+        private val TELEGRAM_COLUMNS = linkedMapOf("views_count" to "INTEGER", "forwarded" to "INTEGER", "forwarded_link" to "TEXT", "edited" to "INTEGER")
 
         private fun quote(name: String) = "\"" + name.replace("\"", "\"\"") + "\""
 
-        private fun fileName(conversationId: String) = conversationId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80) + ".db"
+        internal fun fileName(conversationId: String) = conversationId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80) + ".db"
 
         /**
          * Tables of chats that no longer exist are deleted (at app start). Returns how many files went. Only a file last changed

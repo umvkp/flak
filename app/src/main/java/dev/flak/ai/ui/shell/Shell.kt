@@ -467,7 +467,17 @@ private fun Shell(shell: ShellViewModel) {
         if (target == Routes.CHAT) nav.popBackStack(Routes.CHAT, inclusive = false)
         else nav.navigate(target) { launchSingleTop = true }
     }
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    // Back in a chat shows the chat list; Back on that list leaves FlaK, as a messenger does (UI-27, the user's choice). Every
+    // chat is this one destination, so Back left FlaK from any chat at once. A list the user opened closes on Back as before.
+    var listFromBack by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(drawer.isClosed) { if (drawer.isClosed) listFromBack = false }
+    BackHandler(drawer.isOpen && !listFromBack) { scope.launch { drawer.close() } }
+    BackHandler(route == Routes.CHAT && drawer.isClosed) {
+        listFromBack = true
+        scope.launch { drawer.open() }
+    }
+    // Left from the list: FlaK comes back to the chat, not to the list.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { if (listFromBack) scope.launch { drawer.snapTo(DrawerValue.Closed) } }
     LaunchedEffect(Unit) { shell.navigation.collect { go(it) } }
     val chatRequest by shell.chatRequest.collectAsStateWithLifecycle()
     LaunchedEffect(chatRequest) {
