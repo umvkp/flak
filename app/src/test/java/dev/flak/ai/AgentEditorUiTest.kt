@@ -95,8 +95,13 @@ class AgentEditorUiTest {
         // Checking a tool is one row tap, saved with the agent.
         scrollTo("Читання сторінки чи документа")
         compose.onNodeWithText("Читання сторінки чи документа").performClick(); idle()
+        // The row took the tap before Save is asked: a timeout below then means the save, not the tap.
+        compose.onNode(hasText("Читання сторінки чи документа") and isToggleable()).assertIsOn()
         compose.onNodeWithText("Зберегти").performClick(); idle()
-        compose.waitUntil(5_000) { runBlocking { dao.agent("ed")!!.tools.split(',').contains("url_reader") } }
+        // The save runs on the main thread: the looper is let run while waiting, as `ready` does (waited without it, the save
+        // came only when 250 ms of idle() were enough, and under the full suite's load they were not).
+        runCatching { compose.waitUntil(10_000) { idle(); runBlocking { dao.agent("ed")!!.tools.split(',').contains("url_reader") } } }
+            .onFailure { throw AssertionError("not saved in 10 s: tools=${runBlocking { dao.agent("ed")?.tools }}", it) }
         assertTrue(runBlocking { dao.agent("ed")!!.tools }.contains("calculator"))
     }
 
@@ -107,7 +112,7 @@ class AgentEditorUiTest {
         scrollTo("Перевіряти відповідь")
         compose.onNodeWithText("Перевіряти відповідь").performClick(); idle()
         compose.onNodeWithText("Зберегти").performClick(); idle()
-        compose.waitUntil(5_000) { runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optBoolean(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY) } }
+        compose.waitUntil(10_000) { idle(); runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optBoolean(dev.flak.ai.domain.agent.AgentVerification.CONFIG_KEY) } }
     }
 
     /** AGT-14: «Бюджет запуску, $» is saved with the agent; a comma reads as the decimal point. */
@@ -117,7 +122,7 @@ class AgentEditorUiTest {
         compose.onNodeWithTag("agent-editor").performScrollToNode(hasTestTag("agent-budget"))
         compose.onNodeWithTag("agent-budget").performTextInput("0,5"); idle()
         compose.onNodeWithText("Зберегти").performClick(); idle()
-        compose.waitUntil(5_000) { runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optDouble(dev.flak.ai.domain.agent.AgentBudget.CONFIG_KEY) == 0.5 } }
+        compose.waitUntil(10_000) { idle(); runBlocking { org.json.JSONObject(dao.agent("ed")!!.config).optDouble(dev.flak.ai.domain.agent.AgentBudget.CONFIG_KEY) == 0.5 } }
     }
 
     @Test fun theEditorFollowsTheAppLanguage() {
