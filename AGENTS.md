@@ -61,6 +61,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ### A selfie's «Альтернатива» covers with no hand (2026-10-21, 7.0.2, IMG-55, frozen pipeline with the user's permission)
 - The user: «Дозволяю змінити заморожену «Альтернативу»: у кадрі, де одна рука тримає телефон (селфі, дзеркальне селфі), не прикривати рукою — лише волоссям, тканиною чи рушником зі сцени або тінню. Інші кадри як зараз.» `suggestAlternative` reads the refused prompt's Capture line (`PHONE_IN_HAND`: `Capture: SELFIE` / `Capture: MIRROR SELFIE`, what the generator was told) and then offers no hand or arm as a cover (`PHONE_HAND_COVER`); every other frame's text is byte for byte as before. The fingerprint is unchanged (the alternative is not in its three scenes). Tag `photo-frozen-7.0.2`.
+- 7.0.2/206 from `de180a7`: APK SHA-256 `453271101ae78cb5f5fbb30dd318142d9364d00961cbafe00a88c200b4beed3b` (GriM v2), `releases/FlaK-7.0.2/`; full suite 2088/2088, lint 0 errors; not installed, not pushed; the alternative not checked with a live generator.
 
 ### Agent run budget, step times (2026-10-21, 7.0.1)
 - AGT-14: `config.budgetUsd` (`AgentBudget`): the run loop starts no step once `TextTurn.spent` reaches it and ends as at the step limit with status `BUDGET_LIMIT` (`AgentProgress.CONTINUED`, run card, scheduled-task notice, delegation result). A step's cost is `UsageReport.totals(raw, price)` — one reading of cost for Usage and the budget; never a second cost formula. Delegated runs' cost is added after `child.join()`.

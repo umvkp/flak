@@ -1,3 +1,8 @@
+## 7.0.2 (2026-10-21, VERSION_CODE 206): a selfie's «Альтернатива» covers with no hand
+
+- The user's permission for the frozen pipeline: «Дозволяю змінити заморожену «Альтернативу»: у кадрі, де одна рука тримає телефон (селфі, дзеркальне селфі), не прикривати рукою — лише волоссям, тканиною чи рушником зі сцени або тінню. Інші кадри як зараз.» Done as IMG-55 (`suggestAlternative` reads the refused prompt's Capture line; other frames' text unchanged), the test failed on the old text first; fingerprint unchanged; tag `photo-frozen-7.0.2`; backup `releases/PHOTO-FROZEN-7.0.2/` (the pipeline files, the patch, the APK, SHA-256); `docs/PHOTO_FREEZE.md` history row.
+- 7.0.2 (commit `de180a7`, APK `45327110…ed3b`, `releases/FlaK-7.0.2/` with `mapping.txt`, GriM v2): full suite 2088/2088, lintDebug 0 errors. Not installed (the phone was not connected), not pushed. Not checked on the device: a selfie's alternative with a live generator (paid). Still open: the agent reply cut at «(фай» (a device backup).
+
 ## 7.0.1 (2026-10-21, VERSION_CODE 205): an agent run's money budget, step times
 
 - The user: «роби роботу» — taken as the go-ahead for what needs neither the phone nor the frozen pipeline (a general command is no permission for the third-hand change, AGENTS.md «Frozen»). Local `main` fast-forwarded to the 7.0.0 commits (not pushed).
