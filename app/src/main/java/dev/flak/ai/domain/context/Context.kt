@@ -494,7 +494,7 @@ class CharacterContextProvider @Inject constructor(
             // below every newer turn.
             val visualState = visual.state(scope.conversation.id)
             val photoAt = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
-            val world = CharacterWorld.parse(visualState?.world).now(photoAt, request.previousAt, request.now)
+            val world = CharacterWorld.parse(visualState?.world).now(photoAt, request.previousAt, request.now, request.clearedAt)
             if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
                 PartKind.SHARED_WORLD,
                 "The scene as the conversation last set it, before the turns below (where each of you is, what ${scope.character.name} wears and does, who is there; " +

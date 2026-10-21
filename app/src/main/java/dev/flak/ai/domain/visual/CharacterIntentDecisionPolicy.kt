@@ -9,7 +9,9 @@ object CharacterIntentDecisionPolicy {
     private val greeting = Regex("(?iu)^\\s*(привіт|вітаю|добр(ий|ого|а|ої)|hello|hi|hey)(?=$|[^\\p{L}])")
     // Photo/image keywords are always treated as image requests — without them users have to say
     // "зроби" + noun together, which breaks casual requests like "фото", "селфі", "фотку".
-    private val photoCue = Regex("(?iu)(?<![\\p{L}])(фото|фотку|фотка|фоток|селфі|selfie|photo|picture|pic|снімок|знімок|кадр|зображення|image|малюнок|art)(?![\\p{L}])")
+    // ROUTE-16 (Pixel 10, 7.0.4, 17:40, Ksyusha): «Я хочу фоточку твоєї волосатої(…» — the router saw a photo («фот»), this list
+    // knew only «фото/фотку/фотка/фоток», and the turn was final talk with no decision. Every form of the photo nouns.
+    private val photoCue = Regex("(?iu)(?<![\\p{L}])(фото\\p{L}*|фотк\\p{L}*|фоточ\\p{L}*|фотограф\\p{L}*|світлин\\p{L}*|селфі|selfie|photo\\p{L}*|picture|pics?|снімок|знімок|знімк\\p{L}*|кадр|зображення|image|малюнок|art)(?![\\p{L}])")
     // Video keywords: explicit "зняти відео", "відео", "clip", "movie", "запис" + video context.
     private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie)(?![\\p{L}])")
     // Voice/audio: "скажи", "озвуч", "голосове", "voice message", "audio reply".
@@ -19,11 +21,14 @@ object CharacterIntentDecisionPolicy {
     // which reads what it would show from the character's latest line (`current_state_quote`). The decision says whether
     // it is a photo at all («скинеш рецепт?» is not); the router itself never starts one on these words.
     private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look|" +
-        "скинеш|скинете|покажеш|покажете|покажешся|надішлеш|надішлете|пришлеш|кинеш|сфоткаєш\\p{L}*|сфотографуєш\\p{L}*|скинешь|покажешь|пришлёшь|пришлешь|отправишь)(?![\\p{L}])")
+        "скинеш|скинете|покажеш|покажете|покажешся|надішлеш|надішлете|пришлеш|кинеш|сфоткаєш\\p{L}*|сфотографуєш\\p{L}*|скинешь|покажешь|пришлёшь|пришлешь|отправишь|" +
+        // ROUTE-16: «Показуй» after her «хочеш побачити?» and «Ну дивись тоді 👇» with no photo (18:10) went to words.
+        "показуй|показуйся|показуйте|показывай)(?![\\p{L}])")
     // A continuation ("ще", "давай", "тепер", "інший", "again", "try"): it can only continue or
     // correct a photo that is among the recent turns. Without one, «що тепер?» or «давай поговоримо»
     // is conversation and buys no paid decision.
-    private val afterPhotoCue = Regex("(?iu)(?<![\\p{L}])(бачит\\p{L}*|подивит\\p{L}*|видеть|увидеть|посмотреть|see|look at|" +
+    // ROUTE-16: «Кохана ну пісю ж ни видно.» right after her photo (17:43) is the photo corrected; it went to words.
+    private val afterPhotoCue = Regex("(?iu)(?<![\\p{L}])(бачит\\p{L}*|бачу|подивит\\p{L}*|видн\\p{L}*|видеть|увидеть|посмотреть|не видать|see|look at|" +
         "вдягни\\p{L}*|одягни\\p{L}*|надінь\\p{L}*|переодягни\\p{L}*|зніми|роздягни\\p{L}*|надень\\p{L}*|оденься|переоденься|сними|разденься|put on|take off|wear)(?![\\p{L}])")
     private val continuationCue = Regex("(?iu)(?<![\\p{L}])(ще|давай|зроби|спробуй|тепер|інший|інше|такий|таку|зроби-бо|роби|same|again|another|make|try)(?![\\p{L}])")
     // A physical place the user establishes. The decision's world_update also feeds the text context
@@ -109,9 +114,13 @@ object CharacterIntentDecisionPolicy {
     private val TALK_REASONS = setOf("no image request", "question about the topic", "asks for text", "how-to / definition question")
 
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
-        unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false): Boolean {
+        unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false, undeliveredOpen: Boolean = false): Boolean {
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason !in TALK_REASONS) return true
-        if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || context.pendingCharacterPhoto || context.pendingImageCorrection || context.attachedImages > 0) return true
+        // [undeliveredOpen]: an undelivered photo is still the chat's open item (MediaLedger: the user's next turns may take it up).
+        // Only the turn right after it reached the decision: «Ще разок зай» and «Зай візьми у футболці і … рукою прикрий» a few lines
+        // later went to words (ROUTE-17, Pixel 10, 7.0.4, 17:40–17:41).
+        if (pendingPhotoOffer || pendingClarification || unresolvedFailedModification || undeliveredOpen || context.pendingCharacterPhoto ||
+            context.pendingImageCorrection || context.attachedImages > 0) return true
         // Words about her previous photo («Повтори», «зроби так само») are the decision's to read (IMG-31).
         if (photoCue.containsMatchIn(text) || ShotCommands.commands(text)) return true
         if (videoCue.containsMatchIn(text)) return true

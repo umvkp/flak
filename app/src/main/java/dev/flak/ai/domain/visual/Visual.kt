@@ -601,14 +601,16 @@ constructor(
             return base.copy(shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
         }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
-        if (!characterCalledMedia && !CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null))
+        if (!characterCalledMedia && !CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null, failedImage != null))
             return base to ctx
         fun clarify(reason: String) = RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, reason, clarify = true)
         val target = textTarget ?: models.text(scope)?.let { it.provider to it.model } ?: return if (force) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode") to ctx else clarify("semantic action decision unavailable") to ctx
         val state = earlyState ?: visual.state(scope.conversation.id)
         val snapshot = state?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
         val scene = state?.scene?.let { runCatching { JSONObject(it).apply { remove("updated") }.toString() }.getOrNull() }.orEmpty()
-        val world = CharacterWorld.parse(state?.world)
+        // The decision reads and writes the scene of the chat since its last clear (CTX-14): a delta written onto the old one gave
+        // the old details a new date.
+        val world = CharacterWorld.parse(state?.world).sinceClear(dao.lastContextResetAt(scope.conversation.id) ?: 0L)
         val photoType = snapshot?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }.orEmpty()
         val effectiveImageRoute = imageRoute ?: models.imageResolution(scope)
         // run() has already inserted the in-progress assistant row before semantic routing. It
@@ -1992,7 +1994,7 @@ internal fun continuesScene(text: String, intent: ImageIntent, afterHerPhoto: Bo
 }
 
 /** Words that ask for the undelivered photo itself: again, rework it, the same one, it did not come. */
-private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
+private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз(?:ок|очок)?|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
 
 /**
  * The turn asks for a photo of its own rather than for the undelivered one again: it names a photo and says none of the words
@@ -2001,6 +2003,9 @@ private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+
  */
 internal fun asksForANewPhotoNotARetry(text: String): Boolean =
     CharacterIntentDecisionPolicy.namesPhoto(text) && !RETRY_WORDS.containsMatchIn(text)
+
+/** The turn asks for the undelivered photo again («Ще разок зай», «спробуй ще раз», «повтори»). */
+internal fun asksAgain(text: String): Boolean = RETRY_WORDS.containsMatchIn(text)
 
 /** Reference photo descriptions kept per app run (VisualEngine.describeReference). */
 private const val MAX_REFERENCE_BRIEFS = 32

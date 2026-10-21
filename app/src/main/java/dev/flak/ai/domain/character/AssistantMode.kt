@@ -78,10 +78,13 @@ object CharacterCapabilities {
             // ACT-02 (Pixel 10, 7.0.2, Ksyusha: «Сфоткай мене» → «я тебе не бачу»; «Ти маєш доступ до камери» → «Не маю»; «Маєш, я
             // надав» → «у мене такого доступу немає»): the camera was off in her device actions, and nothing said so or where it is
             // turned on. A fact about this chat, only next to the facts it already has (OFF keeps the context unchanged).
+            // ACT-04 (Pixel 10, 7.0.4, 18:09, Ksyusha, MiniMax M3: «Сюрприз де?» → «Камера в мене зараз вимкнена, тож мусиш уявити все
+            // сам»): «you cannot … take a photo of them» was read as «I cannot send photos». It is the user's phone camera and
+            // seeing the user through it; photos of her are made apart from it.
             val groups = runCatching { org.json.JSONObject(character.autonomyConfig.ifBlank { "{}" }).optJSONArray("androidTools") }.getOrNull()
                 ?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             if (tools && (permissions.assistant || groups.isNotEmpty()) && "CAMERA" !in groups)
-                add("The phone's camera is off for you in this chat: you cannot see the user or take a photo of them now. The user can turn it on in your profile, under real device actions → Camera.")
+                add("The camera of the user's phone is not open to you in this chat, so you cannot see the user through it now; the user can turn it on in your profile, under real device actions → Camera. It is only the user's phone camera, not how photos of you are made.")
         }
         return lines.joinToString("\n").ifBlank { null }
     }

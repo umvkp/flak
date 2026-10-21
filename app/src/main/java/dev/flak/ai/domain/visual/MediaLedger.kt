@@ -54,8 +54,11 @@ object MediaLedger {
         offer(rows)?.let { return it }
         val event = rows.lastOrNull { it.role == "assistant" && (failure(it) != null || images(it) > 0) } ?: return null
         val after = rows.dropWhile { it.id != event.id }.drop(1)
-        // The turn being answered counts: it may be at most the OPEN_USER_TURNS-th user turn since the failure.
-        if (after.count { it.role == "user" } + (if (current != null) 1 else 0) > OPEN_USER_TURNS) return null
+        // The turn being answered counts: it may be at most the OPEN_USER_TURNS-th user turn since the failure. A turn that asks for
+        // a photo or for that one again is about it and uses none of them (ROUTE-17, Pixel 10, 7.0.4, 17:38–17:40: after a refusal,
+        // «Заай((», «Я хочу фоточку…», «Давай» closed it, and «Ще разок зай» — the decision's RETRY_FAILED — found nothing to retry).
+        fun counts(m: Message) = !CharacterIntentDecisionPolicy.namesPhoto(m.text) && !asksAgain(m.text)
+        if (after.count { it.role == "user" && counts(it) } + (if (current != null && counts(current)) 1 else 0) > OPEN_USER_TURNS) return null
         if (event.status != GenerationState.Failed.name) return null
         val f = failure(event) ?: return null
         if (characterChat && !ImageIntent.of(f.optString("intent")).isCharacter) return null

@@ -138,13 +138,20 @@ class DeviceMediaTest {
         assertTrue("and is told so", unseen.contains("cannot see images"))
     }
 
-    /** ACT-02: a character whose camera is off is told so, and where the user turns it on; one whose camera is on is not. */
+    /**
+     * ACT-02: a character whose camera is off is told so, and where the user turns it on; one whose camera is on is not. ACT-04
+     * (Pixel 10, 7.0.4, 18:09, Ksyusha: «Сюрприз де?» → «Камера в мене зараз вимкнена, тож мусиш уявити все сам»): it is the
+     * user's phone camera and seeing the user through it, never «you cannot take a photo».
+     */
     @Test fun aCharacterKnowsWhetherHerCameraIsOn() {
         fun said(groups: List<String>, assistant: Boolean = true, tools: Boolean = true) = dev.flak.ai.domain.character.CharacterCapabilities.render(
             Character(name = "Ксюша", assistantMode = assistant, autonomyConfig = JSONObject().put("androidTools", JSONArray(groups)).toString()),
             dev.flak.ai.domain.WebAccess.OFF, files = false, tools = tools).orEmpty()
-        assertTrue(said(listOf("CONTACTS", "APPS")).contains("The phone's camera is off for you in this chat"))
-        assertTrue(said(listOf("CONTACTS", "APPS")).contains("real device actions → Camera"))
+        val off = said(listOf("CONTACTS", "APPS"))
+        assertTrue(off, off.contains("The camera of the user's phone is not open to you in this chat, so you cannot see the user through it now"))
+        assertTrue(off.contains("real device actions → Camera"))
+        assertTrue("her photos are not this camera", off.contains("not how photos of you are made"))
+        assertFalse("never «cannot take a photo»", off.contains("take a photo"))
         assertFalse(said(listOf("CAMERA", "APPS")).contains("camera is off"))
         assertFalse("no tools, no camera: nothing to say", said(listOf("CONTACTS"), tools = false).contains("camera"))
         assertEquals("a character with nothing on keeps its request as it was", "", said(emptyList(), assistant = false))

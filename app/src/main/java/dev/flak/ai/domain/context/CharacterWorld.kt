@@ -75,8 +75,16 @@ data class CharacterWorld(
         if (lastMessageAt <= 0 || now - lastMessageAt < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated !in 1..lastMessageAt) this
         else copy(characterClothing = "", characterActivity = "", present = "", pausedHours = ((now - lastMessageAt) / 3_600_000L).toInt())
 
-    /** «Now» next to her photo delivered at [photoAt] and after a pause since [lastMessageAt] ([since], [afterPause]). */
-    fun now(photoAt: Long, lastMessageAt: Long, now: Long): CharacterWorld = since(photoAt).afterPause(lastMessageAt, now)
+    /**
+     * The world after the user cleared the chat's context at [clearedAt] (CTX-14): a scene set before it is the old conversation's,
+     * and the chat starts like a new one — as the scene focus did before `CharacterWorld` replaced it. Ksyusha, Pixel 10, 7.0.4:
+     * cleared at 17:59 while the afternoon's scene had Max at work; at 18:08 she said «ти на роботі залипаєш» and then called the
+     * scene they had just played «свої фантазії».
+     */
+    fun sinceClear(clearedAt: Long): CharacterWorld = if (updated in 1 until clearedAt) CharacterWorld() else this
+
+    /** «Now» after the last clear, next to her photo delivered at [photoAt] and after a pause since [lastMessageAt]. */
+    fun now(photoAt: Long, lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).since(photoAt).afterPause(lastMessageAt, now)
 
     fun describe(characterName: String): String {
         fun place(location: String, owner: String) =

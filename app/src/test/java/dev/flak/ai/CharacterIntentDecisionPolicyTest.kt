@@ -45,6 +45,27 @@ class CharacterIntentDecisionPolicyTest {
     }
 
     /**
+     * ROUTE-16 (Pixel 10, 7.0.4, Ksyusha, MiniMax M3; backup 2026-10-21 18:42): her photo asked for in the user's own words went
+     * to words with no decision, and she answered «тримай» or «генератор не пускає» with no photo. The phrases as the user typed them.
+     */
+    @Test fun herPhotoInTheUsersOwnWordsReachesTheDecision() {
+        // 17:40 — «фоточку»: the router saw a photo, the decision rule knew only «фото/фотку/фотка/фоток», and the turn was final talk.
+        val wanted = "Я хочу фоточку твоєї волосатої( хочу щоб в мене було щось. А під душем? "
+        assertTrue(wanted, CharacterIntentDecisionPolicy.namesPhoto(wanted))
+        listOf("скинь фоточки", "Фотографію хочу", "ще світлину", "photos please").forEach { assertTrue(it, CharacterIntentDecisionPolicy.namesPhoto(it)) }
+        listOf("Сфоткай мене", "Я так скучив", "Яка ж ти в мене класна").forEach { assertFalse(it, CharacterIntentDecisionPolicy.namesPhoto(it)) }
+        // 17:43 — right after her photo: «you can't see it» corrects that photo.
+        assertTrue("Кохана ну пісю ж ни видно. ", needs("Кохана ну пісю ж ни видно. "))
+        assertTrue("Не бачу попу", needs("Не бачу попу"))
+        // 18:10 — «Показуй» after her «Ну дивись тоді, якщо дуже цікаво 👇» with no photo before it.
+        val noPhoto = context.copy(hasActiveImage = false, lastTurnWasImage = false, activeImageIsCharacter = false, visualTopic = false)
+        assertTrue("Показуй", needs("Показуй", noPhoto))
+        // Talk stays talk.
+        listOf("Я тебе так кохаю", "Готуй попу", "Цілую").forEach { assertFalse(it, needs(it, noPhoto)) }
+        assertFalse("without a photo just before, «не видно» is talk", needs("Тебе щось не видно сьогодні в мережі", noPhoto))
+    }
+
+    /**
      * An indirect request (Multimodal Scene Continuity, 2026-10-13): «Я купила сукню й приміряю» → «Скинеш?» reaches the
      * decision with no photo before it; the decision reads the dress from the character's line. The router never starts a
      * photo on these words alone (TextNeverStartsAnImageTest).

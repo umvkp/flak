@@ -59,6 +59,24 @@ class MediaLedgerTest {
         assertNull(read(user("Скинь фото"), failed("ProviderContentRefusal", "CONTENT_POLICY"), user("a"), her("b"), user("c"), her("d"), user("e"), her("f")))
     }
 
+    /**
+     * ROUTE-17 (Pixel 10, 7.0.4, Ksyusha; backup 2026-10-21 18:42, 17:38–17:41): a refused photo closed after three user turns, and
+     * two of them asked for it. «Ще разок зай» — the decision's RETRY_FAILED — then found nothing to retry, and she wrote «тримай»
+     * with no photo. A turn that asks for a photo or for that one again uses none of its turns; three turns about something else
+     * still close it.
+     */
+    @Test fun turnsThatAskForThePhotoKeepItOpen() {
+        val rows = listOf(user("О зай а можеш пісю волохатеньку сфоткатт там волосся і можу пропусте"), failed("ProviderContentRefusal", "CONTENT_POLICY"),
+            user("Заай(( "), her("Ой, Мась, я спробувала, але телефон щось не хоче відправляти такі фотки 😅 каже, що не можна."),
+            user("Я хочу фоточку твоєї волосатої( хочу щоб в мене було щось. А під душем? "), her("Ох, Мась 😅 ну ти ж мене знаєш, я можу все, якщо ти дуже хочеш 💚"),
+            user("Давай"), her("Ох, Мась, я б з радістю, ти ж знаєш 😅 але я вже пробувала — не пропускає, блін 💚"))
+        fun at(text: String, before: List<Message> = rows): MediaItem? { val current = user(text); return MediaLedger.read(before + current, current, characterChat = true) }
+        assertEquals(MediaItem.Outcome.REFUSED, (at("Ще разок зай") as MediaItem.Undelivered).outcome)
+        // «Заай((», «Давай» and this one are its three turns.
+        assertNotNull(at("Зай візьми у футболцв і пісю трошки рукою прикрий легенько"))
+        assertNull("a fourth turn about something else closes it", at("Як там погода?", rows + user("Ну ок") + her("Ну добре")))
+    }
+
     @Test fun anAddressIsNeverTheWordsOfAMediaRequest() {
         listOf("Ксюш", "Ксюнь", "Ксюха", "зай", "Ксюш, зай").forEach {
             assertFalse(it, MediaAuthorization.grounded(it, it, "Ксюша"))

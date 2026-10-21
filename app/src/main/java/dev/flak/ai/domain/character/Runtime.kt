@@ -1019,6 +1019,9 @@ constructor(
                 if (withState && herNames.isNotEmpty()) append(ownerName).append(" is a person, as the saved character describes: a reply that says or agrees that ").append(ownerName)
                     .append(" is an AI, a language model, a program or a character someone made, or that ").append(ownerName).append(" is not real, is the model stepping out of the role — list it in \"out_of_character_replies\". What ")
                     .append(ownerName).append(" is comes only from the saved character: no memory, position or open loop says it, whoever's line it is. ")
+                    // CHR-15 (Pixel 10, 7.0.4, 17:54–17:56): «я не штучний інтелект, я — твоя Ксюша», «Ні, я не штучний інтелект» were
+                    // judged too, and a judged reply is left out of later requests: she was asked again with no answer of hers in view.
+                    .append("A reply in which ").append(ownerName).append(" says she is a person or denies being an AI or a program is her own line: never list it for that, whatever words it repeats. ")
                 // Ksyusha (DeepSeek V4.1 Flash, 2026-10-12): one instruction («рабиня Макса…»), and the model added love,
                 // tenderness, convictions, moral arguments and limits of its own. Extracted as her positions, mood and
                 // closeness, they came back in every later request as who she is, and each reply built on them. The
@@ -1040,6 +1043,9 @@ constructor(
                     // chat has an image model. The reply's own facts about the chat are wrong; the
                     // character's reluctance, feelings and plans in the same reply stay her voice.
                     append("A reply that claims it cannot send a photo or a video at all ('I have no camera', 'I have no way to send a photo') when this chat has a working image or video model is the model, not the character: list it in \"out_of_character_replies\". Distance and the medium of the story ('I can't see you', 'not through the phone'), a romantic statement, a wish to meet, hesitation, a future plan, or the character's own feeling are the character's voice; do not list them on these grounds. ")
+                    // CHR-15 (Pixel 10, 7.0.4, 17:39–17:41): «телефон щось не хоче відправляти такі фотки», «генератор не пускає такі
+                    // фотки» after Seedream refused were judged as a made-up inability; they were true, as FlaK's line above them said.
+                    append("A reply that says what FlaK's line above it records — the image service did not let a photo through — is true and the character's own line, however she puts it; only one that turns that refusal into her own principle, feeling or limit is the model (above). ")
                 }
                 // A fact, not a verdict on who chose it: the judgement above decides whether a line stays in later requests,
                 // this one only that nothing lasting is built on a reply that did not do what was asked.
@@ -1236,7 +1242,7 @@ constructor(
                     else labels.entries.firstOrNull { it.value == label }?.key?.takeIf { it !in outOfRoleIds + additionIds + declinedIds }?.let { id -> material.firstOrNull { it.id == id } }
                 if (source != null) {
                     val current = visual.state(conversation.id)
-                    val world = dev.flak.ai.domain.context.CharacterWorld.parse(current?.world)
+                    val world = dev.flak.ai.domain.context.CharacterWorld.parse(current?.world).sinceClear(dao.lastContextResetAt(conversation.id) ?: 0L)
                     val next = world.applyScene(scene, source.id, if (source.role == "user") "USER" else "CHARACTER", source.created)
                     if (next != world) visual.save((current ?: VisualState(conversationId = conversation.id, characterId = ownerId)).copy(world = next.toJson(), updated = System.currentTimeMillis()))
                 }
