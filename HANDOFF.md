@@ -1,6 +1,7 @@
 ## 7.0.8 (2026-10-21, VERSION_CODE 212): a selected preset is her photo's style
 
-- The user's permission for the frozen pipeline: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.» IMG-56 (`characterPhotoInput(presetStyle)`, `ImagePresetCompiler.styleLine`, `compile(styleInPrompt)`); the test failed on the 7.0.7 code with her «RAW-like» line under REAL_PHOTO. Fingerprint unchanged. `docs/PHOTO_FREEZE.md` history row, tag `photo-frozen-7.0.8`, backup `releases/PHOTO-FROZEN-7.0.8/`.
+- The user's permission for the frozen pipeline: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.» IMG-56 (`characterPhotoInput(presetStyle)`, `ImagePresetCompiler.styleLine`, `compile(styleInPrompt)`); the test failed on the 7.0.7 code with her «RAW-like» line under REAL_PHOTO. Fingerprint unchanged. `docs/PHOTO_FREEZE.md` history row, tag `photo-frozen-7.0.8`, backup `releases/PHOTO-FROZEN-7.0.8/` (pipeline files, `IMG-56.patch`, the APK, SHA-256).
+- 7.0.8 (commit `3d878ed`, APK SHA-256 `7be94a436be48377498a19912ae96b35a648297875882d5cf2c8f554ee87734a`, `releases/FlaK-7.0.8/` with `mapping.txt`, GriM v2): full suite 2132/2132 (308 classes), lintDebug 0 errors. Not installed (the phone was not connected), not pushed. Not checked with a live generator: how Seedream draws each preset (paid).
 
 ## 7.0.7 (2026-10-21, VERSION_CODE 211): a room with two Ksyushas; presets in a character chat
 

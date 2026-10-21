@@ -61,6 +61,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ### A selected preset is her photo's style (7.0.8, IMG-56, frozen pipeline with the user's permission)
 - The user: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.» `characterPhotoInput(presetStyle)`: with no style named in the request, a CUSTOM preset is the «Style:» line (`ImagePresetCompiler.styleLine`, one owner of what a preset means), and `compile(styleInPrompt)` says its cues no more; AUTO is unchanged. The fingerprint is unchanged (its scenes have no preset). Tag `photo-frozen-7.0.8`.
+- 7.0.8/212 from `3d878ed`: APK SHA-256 `7be94a436be48377498a19912ae96b35a648297875882d5cf2c8f554ee87734a` (GriM v2), `releases/FlaK-7.0.8/`; full suite 2132/2132, lint 0 errors; not installed, not pushed.
 
 ### A room with two Ksyushas; presets in a character chat (7.0.7, `docs/AUDIT_2026-10-21.md` § 11)
 - ROOM-18: a word that fits several members' names names the one of them who spoke last (`RoomTurns.one`), a whole name names her, none of them spoke — none; never the first of the list.
