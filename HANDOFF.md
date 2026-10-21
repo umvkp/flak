@@ -4,6 +4,7 @@
 - ROOM-18 (`RoomTurns.one`): a name several members fit names the one who spoke last; a whole name names her. With «Ксюша · копія» first in the list every «Ксюш» went to the copy (Ksyusha 5 of 32 lines).
 - Presets — diagnosed, not changed: every character photo prompt carries her «Style: RAW-like phone snapshot…» line (frozen `characterPhotoInput`); REAL_PHOTO adds one line that says the same, CANDID is skipped whenever the brief writes «Composition» (`ImagePresetCompiler`, rc.21). A preset that changes her photos must replace that line: frozen, needs the user's permission.
 - Live tests of Ksyusha and Kirk asked by the user: not done yet — the phone disconnected.
+- 7.0.7 (commit `aba4288`, APK SHA-256 `83aa59e4a8f4227ff8bd5194433da0b3ca7da127630fae16a9af598c86dd78b1`, `releases/FlaK-7.0.7/` with `mapping.txt`, GriM v2): full suite 2131/2131 (308 classes), lintDebug 0 errors. Not installed (the phone was not connected), not pushed.
 
 ## 7.0.6 (2026-10-21, VERSION_CODE 210): five FlaK problems of Ksyusha's chat
 

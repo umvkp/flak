@@ -62,6 +62,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 ### A room with two Ksyushas; presets in a character chat (7.0.7, `docs/AUDIT_2026-10-21.md` § 11)
 - ROOM-18: a word that fits several members' names names the one of them who spoke last (`RoomTurns.one`), a whole name names her, none of them spoke — none; never the first of the list.
 - Presets do not change a character's photo: her style line is always in the frozen prompt, REAL_PHOTO/RAW_PHONE/MINIMAL_PROCESSING repeat it, CANDID yields to the brief's Composition. Changing it is a frozen-pipeline change: only with the user's permission.
+- 7.0.7/211 from `aba4288`: APK SHA-256 `83aa59e4a8f4227ff8bd5194433da0b3ca7da127630fae16a9af598c86dd78b1` (GriM v2), `releases/FlaK-7.0.7/`; full suite 2131/2131, lint 0 errors; not installed, not pushed.
 
 ### Ksyusha's chat of 15:43–18:15 (7.0.6, `docs/AUDIT_2026-10-21.md` § 10)
 - CHR-15: the out-of-role judge is told that her saying she is a person or denying being an AI is hers, and that telling a refusal as FlaK's line records it is true and hers. A judged reply leaves later requests: a judge that marks true lines makes the model lose its own answers. The judge's answer is a model's; test what it is told.
