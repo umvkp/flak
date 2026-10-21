@@ -744,6 +744,44 @@ class MediaRecoveryTest {
     }
 
     /**
+     * IMG-56 (frozen pipeline; the user, 2026-10-21: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет
+     * (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається
+     * як зараз.»). Pixel 10, 7.0.6, 21:25–21:55: AUTO, REAL_PHOTO and CANDID gave the same photo — her «RAW-like phone snapshot»
+     * line in every prompt, REAL_PHOTO one sentence that said the same, CANDID nothing. The user's turns as typed.
+     */
+    @Test fun aSelectedPresetIsTheStyleOfHerPhoto() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"SELFIE","location":"inside a small neighborhood market, at the checkout counter","clothing":"a light jacket over a T-shirt","composition":"arm's length selfie at the checkout counter, camera slightly above eye level, shelves of goods behind her","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
+        fun photo(text: String, preset: dev.flak.ai.domain.visual.ImagePresetState): String = runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = text,
+                meta = JSONObject().put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode()).toString()))
+            val before = imageBodies().size
+            withTimeout(20_000) {
+                engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join()
+                engine.background.first { it == 0 }
+            }
+            assertEquals("one photo for «$text»", before + 1, imageBodies().size)
+            imageBodies().last().getString("prompt")
+        }
+        fun style(prompt: String) = prompt.lines().single { it.startsWith("Style: ") }
+        val custom = { p: dev.flak.ai.domain.visual.ImagePreset -> dev.flak.ai.domain.visual.ImagePresetState(dev.flak.ai.domain.visual.PresetMode.CUSTOM, setOf(p)) }
+        val auto = photo("Ксюнь скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
+        val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
+        val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("RAW-like"))
+        assertTrue(style(real), style(real).contains("a real camera photograph, not a phone snapshot") && !style(real).contains("RAW-like"))
+        assertTrue(style(candid), style(candid).contains("a candid, unposed moment") && !style(candid).contains("RAW-like"))
+        assertTrue("CANDID stands next to the brief's Composition", candid.contains("\nComposition: "))
+        assertEquals("three presets, three styles", 3, setOf(style(auto), style(real), style(candid)).size)
+        assertFalse("the preset is said once", real.contains("Keep camera capture and physical lighting plausible") || candid.contains("Capture an unposed moment"))
+        // A style the request names in its own words still wins over the selected preset.
+        val named = photo("Зроби кінематографічне фото біля каси", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
+        assertFalse(style(named), style(named).contains("a candid, unposed moment"))
+    }
+
+    /**
      * Who she is as a visible person (IMG-24). Pixel 10 rc.5 08:37: an empty visual profile, a face crop as the only reference,
      * «no top, close-up centred on her chest, face not in frame» — her head on a man's torso. The image model reads neither the
      * Cyrillic name nor the chat; the brief, which reads both, names the person and the Subject line carries it.

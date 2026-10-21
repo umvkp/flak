@@ -137,7 +137,26 @@ object ImagePresetCompiler {
         )
     }
 
-    /** An explicit instruction in the user's words wins over a cosmetic preset default. */
+    /**
+     * IMG-56 (frozen pipeline, with the user's permission, docs/PHOTO_FREEZE.md): in a character chat the selected presets are the
+     * photo's style line in place of hers. Each said in its own words, so the presets differ: before, her «RAW-like phone snapshot»
+     * line stood in every prompt, REAL_PHOTO added one sentence that said the same and CANDID yielded to the brief's Composition
+     * (Pixel 10, 7.0.6, 21:25–21:55: eleven photos, three presets, the same photo). null when no preset sets a style.
+     */
+    fun styleLine(presets: Set<ImagePreset>): String? = ImagePreset.entries.filter { it in presets }.mapNotNull { preset ->
+        when (preset) {
+            ImagePreset.REAL_PHOTO -> "a real camera photograph, not a phone snapshot: a proper camera and lens, true-to-life colour, physically plausible light, natural depth of field and crisp detail; no illustration or CGI look"
+            ImagePreset.RAW_PHONE -> "an ordinary unprocessed phone photo: natural exposure and white balance, phone perspective and sensor noise; no beauty retouch, synthetic bokeh or artificial HDR"
+            ImagePreset.CANDID -> "a candid, unposed moment caught as it happens: posture and gaze follow what she is doing, not arranged for the camera; no staged gestures, identity, clothing and setting as specified"
+            ImagePreset.MINIMAL_PROCESSING -> "minimal processing: no beauty retouch, artificial HDR or aggressive sharpening; skin, hair and fabric texture as the camera records them"
+            ImagePreset.PRESERVE_FRAME -> null
+        }
+    }.takeIf { it.isNotEmpty() }?.joinToString("; ")
+
+    /**
+     * An explicit instruction in the user's words wins over a cosmetic preset default. [styleInPrompt]: the presets already are the
+     * prompt's style line ([styleLine], a character photo): their capture, composition and processing cues are not said again.
+     */
     fun compile(
         prompt: String,
         selection: ImagePresetState,
@@ -146,6 +165,7 @@ object ImagePresetCompiler {
         references: List<String>,
         parameters: JSONObject,
         userRequest: String = prompt,
+        styleInPrompt: Boolean = false,
     ): PresetCompilation {
         val effective = resolveAutomatic(selection, userRequest, prompt, edit = edit, hasReferences = references.isNotEmpty())
         val presets = if (effective.mode == PresetMode.CUSTOM) effective.presets else emptySet()
@@ -181,7 +201,8 @@ object ImagePresetCompiler {
         else if (edit && !wantsReframing)
             cues["edit"] = "Keep the source framing, pose and scene layout while applying the requested edit." to
                 "For this edit, retain the source framing, pose and scene unless the user asked to change them."
-        if (meaning.captureStyle == CaptureStyle.PHONE_CAMERA && !wantsStudio && !wantsCinematic)
+        if (styleInPrompt) Unit
+        else if (meaning.captureStyle == CaptureStyle.PHONE_CAMERA && !wantsStudio && !wantsCinematic)
             cues["capture"] = if (edit)
                 "Adjust photographic qualities toward an ordinary unprocessed phone capture; retain the source composition." to
                     "Make the edited image feel like an ordinary unprocessed phone photo; keep its composition."
@@ -190,11 +211,11 @@ object ImagePresetCompiler {
         else if (meaning.captureStyle == CaptureStyle.REAL_CAMERA && !wantsStudio && !wantsCinematic)
             cues["capture"] = "Keep camera capture and physical lighting plausible for the requested scene." to
                 "Make the image physically plausible as a real camera photo of this scene."
-        if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit)
+        if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit && !styleInPrompt)
             // «hand contact» asked the generator for hands the scene did not have (presets audit, 2026-10-19, three hands).
             cues["composition"] = "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
                 "Within the requested scene, show an unposed moment. Let posture and gaze follow the action, with plausible contact; preserve specified identity, clothing and setting. Do not invent defects."
-        if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic)
+        if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic && !styleInPrompt)
             cues["processing"] = "Avoid visible beauty retouch, artificial HDR and aggressive sharpening; do not add defects." to
                 "Keep processing unobtrusive: no beauty retouch, fake HDR or hard sharpening. Do not add defects."
 

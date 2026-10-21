@@ -42,6 +42,8 @@ suspend fun generateAdapted(
     modelInfo: ModelInfo? = null,
     edit: Boolean = false,
     userRequest: String = prompt,
+    /** The presets are the prompt's style line already (a character photo, IMG-56). */
+    presetInPrompt: Boolean = false,
 ): AdaptedResult {
     val frozenPrompt = trace?.replayPayload?.optString("prompt")?.takeIf { it.isNotBlank() }
     val first = if (frozenPrompt != null) Adaptation(prompt, frozenPrompt, mode, listOf("exact request replay"))
@@ -52,7 +54,7 @@ suspend fun generateAdapted(
     )
     fun compile(adaptation: Adaptation): PresetCompilation =
         if (modelInfo == null) PresetCompilation(adaptation.adapted, JSONObject(parameters.toString()), PresetIntent(), "none", emptySet(), emptySet())
-        else ImagePresetCompiler.compile(adaptation.adapted, resolvedPreset, edit, modelInfo, references, parameters, userRequest)
+        else ImagePresetCompiler.compile(adaptation.adapted, resolvedPreset, edit, modelInfo, references, parameters, userRequest, presetInPrompt)
     val compiled = compile(first)
     trace?.let {
         it.presetMode = preset.mode.name

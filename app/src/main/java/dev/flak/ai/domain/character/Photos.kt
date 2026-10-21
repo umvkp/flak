@@ -1142,6 +1142,11 @@ constructor(
         // contain an entire JSON design sheet, and custom Character instructions can contain
         // private conversation context. The provider needs only this turn, the references and a
         // small, explicitly visual continuity packet.
+        // IMG-56 (the user, 2026-10-21: «у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а
+        // «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.»). A style the request names in words
+        // (context.style) still wins over the selected preset.
+        val presetStyle = if (context.style == null && context.preset.mode == dev.flak.ai.domain.visual.PresetMode.CUSTOM)
+            dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(context.preset.presets) else null
         val providerPrompt = characterPhotoInput(
             name = character.name,
             identity = identity,
@@ -1170,6 +1175,7 @@ constructor(
             sourceGuide = sourceGuide,
             requestSuppliesScene = requestSuppliesScene,
             cast = context.cast,
+            presetStyle = presetStyle,
         )
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
         val normalizedPrompt = dev.flak.ai.domain.adult.GenerationPromptNormalizer.normalize(providerPrompt,
@@ -1193,6 +1199,7 @@ constructor(
                 trace = context.trace,
                 autonomousPhoto = initiatedBy == "character",
                 preset = context.preset,
+                presetInPrompt = presetStyle != null,
                 modelInfo = info,
                 edit = context.edit,
                 userRequest = latestUserText,
@@ -1345,6 +1352,8 @@ internal fun characterPhotoInput(
     sourceGuide: String = "",
     requestSuppliesScene: Boolean = false,
     cast: PhotoCast? = null,
+    /** IMG-56: the chat's selected presets' style line, said in place of hers ([ImagePresetCompiler.styleLine]). */
+    presetStyle: String? = null,
 ): String = buildString {
     val environment = request.type == "ENVIRONMENT"
     if (environment) {
@@ -1459,7 +1468,7 @@ internal fun characterPhotoInput(
         if (shown.isNotBlank()) append("Expression: ").append(shown)
             .append(if (expressionLocked) " (expression only; it does not change the outfit, place or light)" else "").append('\n')
     }
-    append("Style: ").append(CharacterImagePromptCompiler.style(style, natural)).append('\n')
+    append("Style: ").append(presetStyle?.let { "$it." } ?: CharacterImagePromptCompiler.style(style, natural)).append('\n')
     if (!environment) append("Anatomy: ").append(CharacterImagePromptCompiler.ANATOMY).append('\n')
     if (avoid.isNotEmpty()) append("Do not show: ").append(avoid.take(8).joinToString(", ")).append(".\n")
     when (fidelity) {

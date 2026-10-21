@@ -1,3 +1,7 @@
+## 7.0.8 (2026-10-21, VERSION_CODE 212): a selected preset is her photo's style
+
+- The user's permission for the frozen pipeline: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.» IMG-56 (`characterPhotoInput(presetStyle)`, `ImagePresetCompiler.styleLine`, `compile(styleInPrompt)`); the test failed on the 7.0.7 code with her «RAW-like» line under REAL_PHOTO. Fingerprint unchanged. `docs/PHOTO_FREEZE.md` history row, tag `photo-frozen-7.0.8`, backup `releases/PHOTO-FROZEN-7.0.8/`.
+
 ## 7.0.7 (2026-10-21, VERSION_CODE 211): a room with two Ksyushas; presets in a character chat
 
 - The user: «Проблема з пресетами вибираю різні а фото однакові», «потестуй трохи ксюшу і агента», «проблема була в спільному чаті ксюша не завжди відповіда». Backup 22:01 (`backups/2026-10-21-presets-room-2201/`: one chat left — the others, the room among them, were deleted after 18:42); the room read from the 18:42 backup. `docs/AUDIT_2026-10-21.md` § 11.
