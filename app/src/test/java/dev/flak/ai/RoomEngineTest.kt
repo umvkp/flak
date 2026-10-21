@@ -74,6 +74,7 @@ class RoomEngineTest {
     private val bodies = CopyOnWriteArrayList<String>()
     private val ksyusha = Character(id = "ksy", name = "Ксюша", memoryMode = "AUTOMATIC")
     private val yulia = Character(id = "yul", name = "Юля", memoryMode = "AUTOMATIC")
+    private val lera = Character(id = "ler", name = "Лєра", memoryMode = "AUTOMATIC")
 
     /** What each member says when it is her turn ([SKIP] included); the helpers answer as FlaK's service calls do. */
     private var lines = mutableMapOf("Ксюша" to "Ой, привіт усім 😊", "Юля" to "Я тут, привіт")
@@ -101,6 +102,7 @@ class RoomEngineTest {
             Fixtures.seedProvider(dao, prefs)
             characters.save(ksyusha)
             characters.save(yulia)
+            characters.save(lera)
         }
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
@@ -120,6 +122,7 @@ class RoomEngineTest {
                     .apply { if (slowYulia) setBodyDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     .also { runBlocking { dao.history(roomId).lastOrNull { it.role == "assistant" }?.let { roomSpeaker(it)?.second }?.let { writing += it } } }
                 body.contains("answer the next message as Ксюша") -> TestServer.sse(Fixtures.chunk(lines.getValue("Ксюша")), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Лєра") -> TestServer.sse(Fixtures.chunk("Привіт, я Лєра, щойно приєдналась"), Fixtures.finish(), "[DONE]")
                 else -> answer("{}")
             }
         }
@@ -355,5 +358,35 @@ class RoomEngineTest {
             engine.background.first { it == 0 }
         }
         assertEquals("Ксюша", speakers(dao.history(c.id)).first())
+    }
+
+    /** ROOM-17: a character added to a room that already talks: the same chat, its lines and settings; she answers there. */
+    @Test
+    fun aCharacterIsAddedToARoomThatAlreadyTalks() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            session.awaitRestored()
+            val c = room(autonomous = false).let { r -> r.copy(chatConfig = r.config.copy(room = r.config.room!!.copy(learning = false)).toJson()).also { dao.save(it) } }
+            say(c, "@Юля привіт")
+            val before = dao.history(c.id)
+            session.open(c.id)
+            val vm = dev.flak.ai.ui.chat.ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
+                modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech,
+                ConversationCreator(session, dao), rooms)
+            vm.setRoomMembers(listOf(ksyusha.id, yulia.id, lera.id))
+            withTimeout(5_000) { while (dao.conversation(c.id)!!.config.room!!.members.size < 3) delay(20) }
+            val changed = dao.conversation(c.id)!!
+            assertEquals(listOf(ksyusha.id, yulia.id, lera.id), changed.config.room!!.members)
+            assertEquals("the title follows the members", "Ксюша, Юля, Лєра", changed.title)
+            assertFalse("the room's settings stay", changed.config.room!!.learning)
+            assertEquals("its lines stay", before.map { it.id }, dao.history(c.id).map { it.id })
+            val rows = say(c, "@Лєра а ти хто?")
+            assertEquals("Лєра", roomSpeaker(rows.last())?.second)
+            assertEquals("Привіт, я Лєра, щойно приєдналась", rows.last().text)
+            assertTrue("she reads the room from its start", bodies.last { it.contains("answer the next message as Лєра") }.contains("Я тут, привіт"))
+        } finally {
+            Dispatchers.resetMain()
+            session.open(null)
+        }
     }
 }

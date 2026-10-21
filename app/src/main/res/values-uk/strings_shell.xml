@@ -591,6 +591,8 @@
     <string name="room_pick_too_few">Для кімнати потрібні щонайменше два персонажі.</string>
     <string name="room_pick_hint">Від %1$d до %2$d персонажів. Вони говорять одне з одним і з вами, кожен своєю моделлю; позначте когось через @ім’я, щоб відповів саме він.</string>
     <string name="room_create">Створити кімнату</string>
+    <string name="room_members">Учасники</string>
+    <string name="room_members_save">Зберегти учасників</string>
     <string name="room_title_default">Кімната</string>
     <string name="room_autonomous">Говорять самі</string>
     <string name="room_stop_chat">Зупинити чат</string>

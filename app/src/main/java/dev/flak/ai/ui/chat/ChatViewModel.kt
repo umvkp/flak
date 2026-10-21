@@ -844,6 +844,24 @@ constructor(
         rooms?.resume(c.id, chatSettings())
     }
 
+    /** The characters a shared chat can have (ROOM-17). */
+    val roomCandidates: StateFlow<List<dev.flak.ai.data.Character>> = characters.characters().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Who is in a shared chat, changed in place (ROOM-17, the user, 2026-10-21: «неможливість додати нового персонажа до вже
+     * існуючого спільного чату без втрати історії, контексту й налаштувань»): the same chat, its lines, summary and settings;
+     * the room reads its members on its next line. The title follows the members while it was their names.
+     */
+    fun setRoomMembers(ids: List<String>) = launch {
+        val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
+        val setup = c.config.room ?: return@launch
+        val members = ids.distinct().mapNotNull { characters.character(it) }
+        if (members.size !in dev.flak.ai.ui.room.ROOM_MIN_MEMBERS..dev.flak.ai.ui.room.ROOM_MAX_MEMBERS) return@launch
+        val named = setup.members.mapNotNull { characters.character(it)?.name }.joinToString(", ")
+        dao.save(c.copy(title = if (c.title == named) members.joinToString(", ") { it.name } else c.title,
+            chatConfig = c.config.copy(room = setup.copy(members = members.map { it.id })).toJson()))
+    }
+
     /** Whether the members of a shared chat learn from each other (ROOM-05): read by the room on its next line. */
     fun setRoomLearning(on: Boolean) = launch {
         val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch

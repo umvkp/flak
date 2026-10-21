@@ -31,8 +31,8 @@ const val ROOM_MAX_MEMBERS = 4
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun RoomPicker(all: List<Character>, onCreate: (List<String>) -> Unit, dismiss: () -> Unit) {
-    var chosen by remember { mutableStateOf(listOf<String>()) }
+fun RoomPicker(all: List<Character>, onCreate: (List<String>) -> Unit, dismiss: () -> Unit, initial: List<String> = emptyList(), save: Boolean = false) {
+    var chosen by remember { mutableStateOf(initial) }
     FlakBottomSheet(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("room-picker")) {
             FlakSheetTitle(stringResource(R.string.room_pick_title))
@@ -48,7 +48,7 @@ fun RoomPicker(all: List<Character>, onCreate: (List<String>) -> Unit, dismiss: 
             SettingsFooter(stringResource(R.string.room_pick_hint, ROOM_MIN_MEMBERS, ROOM_MAX_MEMBERS))
             Button({ onCreate(chosen) }, enabled = chosen.size in ROOM_MIN_MEMBERS..ROOM_MAX_MEMBERS,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("room-create")) {
-                Text(stringResource(R.string.room_create))
+                Text(stringResource(if (save) R.string.room_members_save else R.string.room_create))
             }
         }
     }

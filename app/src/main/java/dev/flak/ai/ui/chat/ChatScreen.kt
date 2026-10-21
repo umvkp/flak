@@ -190,6 +190,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalVoiceJobs provides voiceJobs,
         LocalRoomTalk provides vm::setRoomTalking,
         LocalRoomLearning provides vm::setRoomLearning,
+        LocalRoomMembers provides RoomMembers(vm.roomCandidates.collectAsStateWithLifecycle().value, vm::setRoomMembers),
         LocalRoomFlow provides RoomFlow(state.conversation?.id in roomsTalking, vm::stopRoom, vm::resumeRoom),
     ) {
         ChatScreen(
@@ -433,7 +434,13 @@ fun ChatScreen(
 @Composable
 private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
+    var editMembers by remember { mutableStateOf(false) }
     val c = state.conversation
+    val roomMembers = LocalRoomMembers.current
+    // ROOM-17: the room's members, the current ones chosen; saved in place.
+    if (editMembers && roomMembers != null && c != null) dev.flak.ai.ui.room.RoomPicker(roomMembers.all,
+        onCreate = { ids -> editMembers = false; roomMembers.save(ids) }, dismiss = { editMembers = false },
+        initial = dev.flak.ai.data.ChatConfig.of(c).room?.members.orEmpty(), save = true)
     val dark = LocalDarkTheme.current
     val controlColor = if (dark) ChatSurfaceTokens.darkControl else MaterialTheme.colorScheme.surfaceContainerHigh
     val controlInk = if (dark) ChatSurfaceTokens.darkControlInk else MaterialTheme.colorScheme.onSurface
@@ -493,6 +500,11 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                         dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.room_autonomous),
                             { menu = false; roomTalk?.invoke(!room.autonomous) }, Icons.Outlined.Forum, selected = room.autonomous,
                             modifier = Modifier.testTag("room-talk"))
+                        // Who is in it, changed in place (ROOM-17).
+                        LocalRoomMembers.current?.let { _ ->
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.room_members),
+                                { menu = false; editMembers = true }, Icons.Outlined.Groups, modifier = Modifier.testTag("room-members"))
+                        }
                         // Members learn from each other only what serves the user (ROOM-03); the user can turn it off (ROOM-05).
                         LocalRoomLearning.current?.let { learn ->
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.room_learning),
@@ -763,6 +775,11 @@ val LocalRoomTalk = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Un
 data class RoomFlow(val talking: Boolean, val stop: () -> Unit, val resume: () -> Unit)
 
 val LocalRoomFlow = androidx.compose.runtime.compositionLocalOf<RoomFlow?> { null }
+
+/** The characters a shared chat can have and the action that saves its members (ROOM-17); null outside the chat screen. */
+data class RoomMembers(val all: List<dev.flak.ai.data.Character>, val save: (List<String>) -> Unit)
+
+val LocalRoomMembers = androidx.compose.runtime.compositionLocalOf<RoomMembers?> { null }
 
 /** Turn learning between a shared chat's members on or off ([ChatViewModel.setRoomLearning]); null outside the chat screen. */
 val LocalRoomLearning = androidx.compose.runtime.compositionLocalOf<((Boolean) -> Unit)?> { null }
