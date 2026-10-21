@@ -1,3 +1,10 @@
+## 7.0.7 (2026-10-21, VERSION_CODE 211): a room with two Ksyushas; presets in a character chat
+
+- The user: «Проблема з пресетами вибираю різні а фото однакові», «потестуй трохи ксюшу і агента», «проблема була в спільному чаті ксюша не завжди відповіда». Backup 22:01 (`backups/2026-10-21-presets-room-2201/`: one chat left — the others, the room among them, were deleted after 18:42); the room read from the 18:42 backup. `docs/AUDIT_2026-10-21.md` § 11.
+- ROOM-18 (`RoomTurns.one`): a name several members fit names the one who spoke last; a whole name names her. With «Ксюша · копія» first in the list every «Ксюш» went to the copy (Ksyusha 5 of 32 lines).
+- Presets — diagnosed, not changed: every character photo prompt carries her «Style: RAW-like phone snapshot…» line (frozen `characterPhotoInput`); REAL_PHOTO adds one line that says the same, CANDID is skipped whenever the brief writes «Composition» (`ImagePresetCompiler`, rc.21). A preset that changes her photos must replace that line: frozen, needs the user's permission.
+- Live tests of Ksyusha and Kirk asked by the user: not done yet — the phone disconnected.
+
 ## 7.0.6 (2026-10-21, VERSION_CODE 210): five FlaK problems of Ksyusha's chat
 
 - The user: «перевір що говорила ксюша за останні 3 години вона сказилася», «зроби зараз бекап і перевіряй персонажів», then «виправляй усі п'ять проблем FlaK у чаті Ксюші, з тестами на мої фрази з бекапу». Backup 18:42 (`backups/2026-10-21-characters-1842/`, one chat, 218 messages 15:43–18:15, MiniMax M3, then DeepSeek). Every reply read; findings in `docs/AUDIT_2026-10-21.md` § 10.

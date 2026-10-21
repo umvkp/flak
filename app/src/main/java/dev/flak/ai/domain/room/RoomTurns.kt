@@ -54,18 +54,33 @@ object RoomTurns {
         }
     }
 
+    /**
+     * The member a word names among [candidates] (ROOM-18). One whose whole name it is, or the only one it fits. A word that fits
+     * several — «Ксюш» in a room with «Ксюша» and «Ксюша · копія» — names the one of them who spoke last in [lines]: she is the one
+     * answered. It named the first of the list: Yulia answered Ksyusha and the copy took the word every time, so Ksyusha spoke 5
+     * lines of 32 (Pixel 10, 7.0.2, the room of 2026-10-21 09:37–09:52; the user: «в спільному чаті ксюша не завжди відповіда»).
+     * None of them spoke yet: the word names none of them.
+     */
+    private fun one(w: String, candidates: List<Character>, lines: List<Message>): String? {
+        val fits = candidates.filter { names(w, it) }
+        if (fits.size <= 1) return fits.singleOrNull()?.id
+        fits.singleOrNull { it.name.trim().equals(w, ignoreCase = true) }?.let { return it.id }
+        return lines.lastOrNull { l -> fits.any { it.id == roomSpeaker(l)?.first } }?.let { roomSpeaker(it)?.first }
+    }
+
     /** The members [text] tags with «@», in the order it names them, each once. */
-    fun tagged(text: String, members: List<Character>): List<String> =
-        tag.findAll(text).mapNotNull { m -> members.firstOrNull { names(m.groupValues[1], it) }?.id }.distinct().toList()
+    fun tagged(text: String, members: List<Character>, lines: List<Message> = emptyList()): List<String> =
+        tag.findAll(text).mapNotNull { m -> one(m.groupValues[1], members, lines) }.distinct().toList()
 
     /** The members a line tags or names, tags first, in the order it names them, never its own speaker. */
-    fun named(text: String, speakerId: String?, members: List<Character>): List<String> {
-        val byName = word.findAll(text).mapNotNull { w -> members.firstOrNull { it.id != speakerId && names(w.value, it) }?.id }.toList()
-        return (tagged(text, members) + byName).filter { it != speakerId }.distinct()
+    fun named(text: String, speakerId: String?, members: List<Character>, lines: List<Message> = emptyList()): List<String> {
+        val byName = word.findAll(text).mapNotNull { w -> one(w.value, members.filter { it.id != speakerId }, lines) }.toList()
+        return (tagged(text, members, lines) + byName).filter { it != speakerId }.distinct()
     }
 
     /** The member a line names (not its own speaker), when it names exactly one. */
-    fun addressed(text: String, speakerId: String?, members: List<Character>): String? = named(text, speakerId, members).singleOrNull()
+    fun addressed(text: String, speakerId: String?, members: List<Character>, lines: List<Message> = emptyList()): String? =
+        named(text, speakerId, members, lines).singleOrNull()
 
     /** The line speaks to everyone in the room («Привіт дівчата», «ви як?»). */
     fun toEveryone(text: String): Boolean = everyone.containsMatchIn(text)
@@ -83,8 +98,8 @@ object RoomTurns {
      * them), and another joins in now and then ([JOIN_IN]). Each sees the answers before hers and may say [SKIP].
      */
     fun answerUser(line: Message, rows: List<Message>, members: List<Character>, random: Random = Random.Default): List<String> {
-        named(line.text, null, members).takeIf { it.isNotEmpty() }?.let { return it }
         val all = lines(rows)
+        named(line.text, null, members, all).takeIf { it.isNotEmpty() }?.let { return it }
         val before = all.takeWhile { it.id != line.id }
         val silence = bySilence(members, all)
         if (toEveryone(line.text) || before.none { roomSpeaker(it) != null }) return silence.take(MAX_GROUP_ANSWERS)
@@ -95,15 +110,15 @@ object RoomTurns {
     }
 
     /** A member's line gives the word to another only when it asks her: names her and asks («Юль, ти теж тут?»). */
-    fun asked(line: Message, members: List<Character>): String? =
-        if (!line.text.contains('?')) null else named(line.text, roomSpeaker(line)?.first, members).firstOrNull()
+    fun asked(line: Message, members: List<Character>, rows: List<Message> = emptyList()): String? =
+        if (!line.text.contains('?')) null else named(line.text, roomSpeaker(line)?.first, members, lines(rows)).firstOrNull()
 
     /**
      * On its own the room goes on: the user reads even when they do not write. A question to the user (no member named in it)
      * gives them time to answer first — this many ordinary pauses — and then the others go on.
      */
-    fun patience(line: Message, members: List<Character>): Int =
-        if (line.text.contains('?') && named(line.text, roomSpeaker(line)?.first, members).isEmpty()) 3 else 1
+    fun patience(line: Message, members: List<Character>, rows: List<Message> = emptyList()): Int =
+        if (line.text.contains('?') && named(line.text, roomSpeaker(line)?.first, members, lines(rows)).isEmpty()) 3 else 1
 
     /**
      * Who speaks next on her own: never the one who just spoke — nobody else left (the others said [SKIP]) is null, the room
@@ -113,7 +128,7 @@ object RoomTurns {
         val all = lines(rows)
         val last = all.lastOrNull()
         val lastSpeaker = last?.let { roomSpeaker(it)?.first }
-        last?.let { addressed(it.text, lastSpeaker, members) }?.let { return it }
+        last?.let { addressed(it.text, lastSpeaker, members, all) }?.let { return it }
         val candidates = members.filter { it.id != lastSpeaker }
         if (candidates.isEmpty()) return null
         val silence = bySilence(candidates, all)

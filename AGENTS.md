@@ -59,6 +59,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A room with two Ksyushas; presets in a character chat (7.0.7, `docs/AUDIT_2026-10-21.md` § 11)
+- ROOM-18: a word that fits several members' names names the one of them who spoke last (`RoomTurns.one`), a whole name names her, none of them spoke — none; never the first of the list.
+- Presets do not change a character's photo: her style line is always in the frozen prompt, REAL_PHOTO/RAW_PHONE/MINIMAL_PROCESSING repeat it, CANDID yields to the brief's Composition. Changing it is a frozen-pipeline change: only with the user's permission.
+
 ### Ksyusha's chat of 15:43–18:15 (7.0.6, `docs/AUDIT_2026-10-21.md` § 10)
 - CHR-15: the out-of-role judge is told that her saying she is a person or denying being an AI is hers, and that telling a refusal as FlaK's line records it is true and hers. A judged reply leaves later requests: a judge that marks true lines makes the model lose its own answers. The judge's answer is a model's; test what it is told.
 - ACT-04: the camera line names the user's phone camera and seeing the user through it, and says photos of her are not made by it; «you cannot take a photo of them» became «Камера в мене вимкнена» against sending her photo.

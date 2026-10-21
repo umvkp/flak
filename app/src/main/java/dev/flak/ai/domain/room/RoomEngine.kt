@@ -147,13 +147,13 @@ constructor(
                     else -> {
                         val streak = rows.takeLastWhile { it.role != "user" }.count { roomSpeaker(it) != null }
                         if (streak >= (if (setup.autonomous) maxAutonomous else RoomTurns.MAX_ANSWERS)) return
-                        val asked = RoomTurns.asked(last, room.members)?.takeIf { it !in silent }
+                        val asked = RoomTurns.asked(last, room.members, rows)?.takeIf { it !in silent }
                         when {
                             // Asked by name, she answers, as anyone in a group chat would.
                             asked != null -> queue += asked
                             // On its own they go on, after a pause (longer after a question to the user); else the room waits.
                             setup.autonomous -> {
-                                delay(pause(setup.pace, last.text.length) * RoomTurns.patience(last, room.members)); waited = true
+                                delay(pause(setup.pace, last.text.length) * RoomTurns.patience(last, room.members, rows)); waited = true
                                 queue += RoomTurns.next(speaking, rows, random) ?: return
                             }
                             else -> return

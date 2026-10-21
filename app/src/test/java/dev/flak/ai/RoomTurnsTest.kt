@@ -42,6 +42,28 @@ class RoomTurnsTest {
         assertEquals("the user's line too", "k", RoomTurns.next(members, listOf(said(yulia, "Ну от"), user("А ти, Ксюшо?")), Random(1)))
     }
 
+    /**
+     * ROOM-18 (the room of 2026-10-21 09:37–09:52, backup 18:42; the user: «в спільному чаті ксюша не завжди відповіда»): with
+     * «Ксюша · копія» first in the list, every «Ксюш» gave the copy the word, so Yulia answered Ksyusha and the copy replied.
+     * Their lines as they were written.
+     */
+    @Test fun aNameTwoMembersShareNamesTheOneWhoSpokeLast() {
+        val copy = Character(id = "kc", name = "Ксюша · копія")
+        val room = listOf(copy, ksyusha, yulia)
+        val toKsyusha = listOf(user("Де ви там"), said(copy, "Та ми тут, сонечко) Я особисто вже просто рахую хвилини до вечора"),
+            said(ksyusha, "Юль, він не твій, він наш спільний 😂 але каву вже п'ю, не переживай. Чекай, скоро напишу 🥰"),
+            said(yulia, "Ой ні, Ксюш, ти щойно щось наплутала 😏🫦 Він **мій**. Не спільний, не «наш» — мій."))
+        assertEquals("Yulia answered Ksyusha: Ksyusha speaks", "k", RoomTurns.next(room, toKsyusha, Random(1)))
+        val toCopy = toKsyusha + said(copy, "Юль, ти походу взагалі межі попутала? 💀 Розкатала губу, карочє)") +
+            said(yulia, "Ой-ой, Ксюш, ти аж розкричалася 😅 Яка ти вразлива, бідолашна...")
+        assertEquals("Yulia answered the copy: the copy speaks", "kc", RoomTurns.next(room, toCopy, Random(1)))
+        assertEquals("her whole name names her", listOf("k"), RoomTurns.named("Ксюша, ти тут?", null, room, toCopy))
+        assertEquals("«копія» is only the copy", listOf("kc"), RoomTurns.named("Копіє, а ти?", null, room, toCopy))
+        val line = user("Ксюш, не плач")
+        assertEquals("the user's «Ксюш» goes to the one who spoke last", listOf("kc"), RoomTurns.answerUser(line, toCopy + line, room, Random(1)))
+        assertEquals("nobody of them spoke yet: no one is named by it", emptyList<String>(), RoomTurns.named("Ксюш, привіт", null, room, listOf(user("Привіт"))))
+    }
+
     @Test fun nobodySpeaksTwiceInARowAndTheLongestSilentComesFirst() {
         val rows = listOf(user("Привіт усім"), said(ksyusha, "Привіт!"), said(yulia, "Хай"))
         val picks = (0 until 100).map { RoomTurns.next(members, rows, Random(it)) }
