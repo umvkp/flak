@@ -33,6 +33,40 @@ class Chunker(private val size: Int = 4000, private val overlap: Int = 400) {
         }
         return out.filter { it.isNotBlank() }
     }
+
+    /**
+     * The same parts as [chunks], read from [reader] a block at a time (FILE-01): a file of hundreds of megabytes is never one
+     * string in memory. «\r» is dropped as it is read («\r\n» → «\n»).
+     */
+    suspend fun stream(reader: java.io.Reader, emit: suspend (String) -> Unit) {
+        val buffer = StringBuilder()
+        val block = CharArray(64 * 1024)
+        var eof = false
+        var started = false
+        while (true) {
+            // Enough after the window to know it is not the end, or the whole rest of the file.
+            while (!eof && buffer.length <= size) {
+                val n = reader.read(block)
+                if (n < 0) eof = true
+                else for (k in 0 until n) if (block[k] != '\r') buffer.append(block[k])
+                // What [chunks] trims at the start of the text.
+                if (!started) { val lead = buffer.indexOfFirst { !it.isWhitespace() }; if (lead < 0) buffer.setLength(0) else { buffer.delete(0, lead); started = true } }
+            }
+            if (eof) { val end = buffer.indexOfLast { !it.isWhitespace() }; buffer.setLength(end + 1) }
+            if (buffer.isEmpty()) return
+            var end = size.coerceAtMost(buffer.length)
+            val more = end < buffer.length
+            if (more) {
+                val window = buffer.substring(0, end)
+                val cut = listOf(window.lastIndexOf("\n\n"), window.lastIndexOf('\n'), window.lastIndexOf(". "), window.lastIndexOf(' '))
+                    .firstOrNull { it > size / 2 }
+                if (cut != null) end = cut + 1
+            }
+            buffer.substring(0, end).trim().takeIf { it.isNotBlank() }?.let { emit(it) }
+            if (!more) return
+            buffer.delete(0, (end - overlap).coerceAtLeast(1))
+        }
+    }
 }
 
 fun encodeVector(v: FloatArray): String {
@@ -74,7 +108,11 @@ constructor(private val dao: LumaDao, private val models: ModelRepository, priva
         val words = KnowledgeTerms.of(query)
         if (words.isEmpty()) return emptyList()
         val terms = words.map { "\"$it\"" }
-        val lexical = dao.retrieve(terms.joinToString(" OR "), projectId).map { Document(it.documentId, it.projectId, it.name, it.text) }
+        // Parts with every word first, then those with some (FILE-01): «A OR B OR C» alone came back in no order, and over thousands
+        // of parts a part with two of three words stood before the one the query named.
+        val all = if (terms.size > 1) dao.retrieve(terms.joinToString(" "), projectId, limit) else emptyList()
+        val lexical = (all + dao.retrieve(terms.joinToString(" OR "), projectId, limit)).distinctBy { it.documentId }.take(limit)
+            .map { Document(it.documentId, it.projectId, it.name, it.text) }
         val semantic =
             runCatching {
                     val (provider, model) = models.selected(ModelSlot.EMBEDDING) ?: return@runCatching emptyList()
@@ -111,6 +149,48 @@ constructor(
     private val client: ProviderClient,
 ) {
     data class Result(val chunks: Int, val embedded: Int, val embeddingError: String?)
+
+    /**
+     * A plain-text file read as a stream (FILE-01): parts saved a batch at a time, the file never one string in memory, no size
+     * limit of its own. A file of more than [EMBED_PARTS] parts is found by its words only: embedding it would cost a request
+     * per 32 parts.
+     */
+    suspend fun ingestText(projectId: String, name: String, reader: java.io.Reader): Result {
+        val batch = mutableListOf<Document>()
+        var count = 0
+        Chunker().stream(reader) { part ->
+            batch += Document(projectId = projectId, name = "$name · ${count + 1}", text = part, source = name, chunk = count)
+            count++
+            if (batch.size >= 200) { dao.saveDocuments(batch.toList()); batch.clear() }
+        }
+        if (batch.isNotEmpty()) dao.saveDocuments(batch)
+        require(count > 0) { "Файл не містить тексту" }
+        if (count > EMBED_PARTS) return Result(count, 0, "$count parts: found by words, not embedded")
+        var embedded = 0
+        var error: String? = null
+        models.selected(ModelSlot.EMBEDDING)?.let { (provider, model) ->
+            try {
+                var from = 0
+                while (from < count) {
+                    val parts = dao.fileParts(projectId, name, from, 32)
+                    if (parts.isEmpty()) break
+                    client.embed(provider, model.id, parts.map { it.text }).zip(parts).forEach { (v, doc) -> dao.saveEmbedding(doc.id, encodeVector(v), model.id); embedded++ }
+                    from += parts.size
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.normalized(provider.name).message }
+        }
+        return Result(count, embedded, error)
+    }
+
+    companion object {
+        /** Above this many parts a streamed file is not embedded (FILE-01). */
+        const val EMBED_PARTS = 500
+
+        /** Plain-text files read as a stream, whatever their size (FILE-01). */
+        val TEXT_EXTENSIONS = setOf("txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "ndjson", "log", "xml", "yaml", "yml", "sql", "srt", "ini", "conf", "tex", "rst")
+
+        fun streamed(name: String) = name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
+    }
 
     suspend fun ingest(projectId: String, name: String, bytes: ByteArray): Result {
         val text = OfficeDocumentParser(context).parse(name, bytes)

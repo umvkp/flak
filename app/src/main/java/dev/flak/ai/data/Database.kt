@@ -200,6 +200,9 @@ data class Document(
     @ColumnInfo(defaultValue = "''") val embeddingModel: String = "",
 )
 
+/** A project file's size as SQL counts it (FILE-01). */
+data class FileStat(val source: String, val parts: Int, val chars: Long, val embedded: Int)
+
 @Fts4
 @Entity(tableName = "document_fts")
 data class DocumentFts(
@@ -680,10 +683,40 @@ interface LumaDao {
         insert(DocumentFts(value.id, value.projectId, value.name, value.text))
     }
 
+    /** A large file's parts saved together (FILE-01): one transaction a batch, never the whole file at once. */
+    @Transaction
+    suspend fun saveDocuments(values: List<Document>) = values.forEach { saveDocument(it) }
+
+    /** Each file of a project with its size, counted in SQL: the screen and file_reader never load the text to count it (FILE-01). */
+    @Query("SELECT CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END AS source, COUNT(*) AS parts, SUM(LENGTH(text)) AS chars, SUM(CASE WHEN embedding IS NULL THEN 0 ELSE 1 END) AS embedded " +
+        "FROM Document WHERE projectId=:id GROUP BY CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END ORDER BY source COLLATE NOCASE")
+    fun projectFiles(id: String): Flow<List<FileStat>>
+
+    @Query("SELECT CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END AS source, COUNT(*) AS parts, SUM(LENGTH(text)) AS chars, SUM(CASE WHEN embedding IS NULL THEN 0 ELSE 1 END) AS embedded " +
+        "FROM Document WHERE projectId=:id GROUP BY CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END ORDER BY source COLLATE NOCASE")
+    suspend fun projectFileStats(id: String): List<FileStat>
+
+    /** Parts [from]… of one file, in order (FILE-01). */
+    @Query("SELECT * FROM Document WHERE projectId=:id AND CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END = :file AND chunk >= :from ORDER BY chunk LIMIT :limit")
+    suspend fun fileParts(id: String, file: String, from: Int, limit: Int): List<Document>
+
+    @Query("SELECT * FROM Document WHERE id IN (:ids)")
+    suspend fun documentsByIds(ids: List<String>): List<Document>
+
+    @Query("DELETE FROM document_fts WHERE documentId IN (SELECT id FROM Document WHERE projectId=:id AND CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END = :file)")
+    suspend fun deleteFileFts(id: String, file: String)
+
+    @Query("DELETE FROM Document WHERE projectId=:id AND CASE WHEN source = '' THEN (CASE WHEN instr(name, ' · ') > 0 THEN substr(name, 1, instr(name, ' · ') - 1) ELSE name END) ELSE source END = :file")
+    suspend fun deleteFileRows(id: String, file: String)
+
+    /** One file of a project, all its parts and their index entries. */
+    @Transaction
+    suspend fun deleteFile(id: String, file: String) { deleteFileFts(id, file); deleteFileRows(id, file) }
+
     @Query(
-        "SELECT * FROM document_fts WHERE document_fts MATCH :query AND projectId=:project LIMIT 8"
+        "SELECT * FROM document_fts WHERE document_fts MATCH :query AND projectId=:project LIMIT :limit"
     )
-    suspend fun retrieve(query: String, project: String): List<DocumentFts>
+    suspend fun retrieve(query: String, project: String, limit: Int = 8): List<DocumentFts>
 
     @Query("SELECT * FROM Message WHERE text LIKE '%' || :query || '%' AND conversationId NOT IN (SELECT id FROM Conversation WHERE incognito = 1) LIMIT 100")
     suspend fun search(query: String): List<Message>

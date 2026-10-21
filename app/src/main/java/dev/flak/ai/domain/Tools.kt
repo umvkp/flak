@@ -76,6 +76,32 @@ object ToolCatalog {
 const val USAGE_TOOL = "flak_usage"
 
 /** Offered to every agent (read-only, this device's own records, no network): see [LocalTools.usage]. */
+/**
+ * A project file read in parts (FILE-01). Before, file_reader joined every part of the file and cut it at 60 000 characters
+ * without a word — the model never knew the rest of a long document existed — and loaded every part of every file of the
+ * project on each call. Now the file list is counted in SQL and a call reads a few parts, with next_part while it goes on.
+ */
+object FileReading {
+    const val MAX_PARTS = 8
+    const val HIT_CHARS = 1_500
+
+    suspend fun read(dao: dev.flak.ai.data.LumaDao, projectId: String, name: String, part: Int, count: Int): String {
+        val files = dao.projectFileStats(projectId)
+        if (name.isBlank()) return JSONObject().put("files", JSONArray(files.map { JSONObject().put("name", it.source).put("parts", it.parts).put("characters", it.chars) }))
+            .put("count", files.size).toString()
+        val file = files.firstOrNull { it.source == name } ?: files.firstOrNull { it.source.equals(name, true) }
+            ?: throw IllegalArgumentException("File not found. Available: " + files.take(50).joinToString { it.source } + if (files.size > 50) " … (${files.size} files)" else "")
+        val from = part.coerceIn(0, (file.parts - 1).coerceAtLeast(0))
+        val parts = dao.fileParts(projectId, file.source, from, count.coerceIn(1, MAX_PARTS))
+        val last = parts.lastOrNull()?.chunk ?: from
+        return JSONObject().put("file", file.source).put("parts_total", file.parts).put("characters_total", file.chars)
+            .put("from_part", from).put("to_part", last)
+            .put("text", parts.joinToString("\n") { it.text })
+            .apply { if (last + 1 < file.parts) put("next_part", last + 1) else put("end_of_file", true) }
+            .toString()
+    }
+}
+
 val USAGE_SPEC = ToolSpec(
     USAGE_TOOL,
     "Read FlaK's own recorded API usage on this device: requests, input/output/cached tokens, provider-reported cost and FlaK's catalog-price estimate, grouped by provider, model, purpose (reply, memory extraction, summary, decisions, image…), chat or character. Use it for any question about what chats, characters or models cost; it does not see provider account balances or invoices.",
@@ -160,12 +186,14 @@ constructor(
             )
         )
         if (projectId != null) {
-            add(ToolSpec("project_search", "Search files in the current project.", schema("""{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}""")))
+            add(ToolSpec("project_search",
+                "Search the project's files by words and meaning. Each hit names its file and part; read around it with file_reader (name, part). limit: hits to return, 1–20, default 8.",
+                schema("""{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]}""")))
             add(
                 ToolSpec(
                     "file_reader",
-                    "Read the full indexed text of a project file by name. Call without a name to list files.",
-                    schema("""{"type":"object","properties":{"name":{"type":"string"}}}"""),
+                    "Read a project file in parts (FILE-01). Without a name: every file with its parts and characters. With a name: up to parts_count parts (1–${FileReading.MAX_PARTS}, default 3) from part (0 = the start); the result says next_part while the file goes on — call again with it to read on. Parts overlap by a few hundred characters. A file of any size is read this way, never whole.",
+                    schema("""{"type":"object","properties":{"name":{"type":"string"},"part":{"type":"integer"},"parts_count":{"type":"integer"}}}"""),
                 )
             )
         }
@@ -306,18 +334,16 @@ constructor(
             }
             "project_search" -> {
                 require(projectId != null) { "No project in this conversation" }
-                retriever.retrieve(a.getString("query"), projectId).joinToString("\n\n") { "${it.name}\n${it.text.take(6000)}" }.ifBlank { "No matching text." }
+                val hits = retriever.retrieve(a.getString("query"), projectId, a.optInt("limit", 8).coerceIn(1, 20))
+                // Which part each hit is (FTS rows carry no part): the model reads around it with file_reader.
+                val parts = dao.documentsByIds(hits.map { it.id }).associateBy { it.id }
+                if (hits.isEmpty()) "No matching text."
+                else JSONArray(hits.map { h -> val d = parts[h.id] ?: h
+                    JSONObject().put("file", d.source.ifBlank { d.name.substringBefore(" · ") }).put("part", d.chunk).put("text", h.text.take(FileReading.HIT_CHARS)) }).toString()
             }
             "file_reader" -> {
                 require(projectId != null) { "No project in this conversation" }
-                val docs = dao.projectDocuments(projectId)
-                val name = a.optString("name")
-                if (name.isBlank()) docs.map { it.source.ifBlank { it.name } }.distinct().joinToString("\n")
-                else {
-                    val parts = docs.filter { it.source.equals(name, true) || it.name.equals(name, true) }.sortedBy { it.chunk }
-                    require(parts.isNotEmpty()) { "File not found. Available: " + docs.map { it.source.ifBlank { it.name } }.distinct().joinToString() }
-                    parts.joinToString("\n") { it.text }.take(60000)
-                }
+                FileReading.read(dao, projectId, a.optString("name"), a.optInt("part", 0), a.optInt("parts_count", 3))
             }
             "generate_image" -> {
                 val generated =

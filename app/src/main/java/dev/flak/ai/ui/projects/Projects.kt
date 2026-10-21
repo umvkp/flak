@@ -66,7 +66,11 @@ class ProjectsViewModel @Inject constructor(private val dao: LumaDao, private va
         }
 }
 
-data class ProjectFile(val source: String, val chunks: Int, val characters: Int, val embedded: Int, val documents: List<Document>)
+/** How many parts of a file its preview shows. */
+private const val PREVIEW_PARTS = 30
+
+/** A project file as the screen shows it, counted in SQL: its parts' text is never loaded to list it (FILE-01). */
+data class ProjectFile(val source: String, val chunks: Int, val characters: Int, val embedded: Int)
 
 @HiltViewModel
 class ProjectDetailViewModel
@@ -87,12 +91,8 @@ constructor(
     val agents = dao.projectAgentsFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val research = dao.projectResearch(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val files =
-        dao.documents(id)
-            .map { docs ->
-                docs.groupBy { it.source.ifBlank { it.name.substringBefore(" · ") } }.map { (source, parts) ->
-                    ProjectFile(source, parts.size, parts.sumOf { it.text.length }, parts.count { it.embedding != null }, parts.sortedBy { it.chunk })
-                }.sortedBy { it.source.lowercase() }
-            }
+        dao.projectFiles(id)
+            .map { files -> files.map { ProjectFile(it.source, it.parts, it.chars.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), it.embedded) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val ingesting = MutableStateFlow(0)
 
@@ -117,15 +117,20 @@ constructor(
         try {
             uris.forEach { uri ->
                 try {
-                    val (name, bytes) =
+                    val name =
                         withContext(Dispatchers.IO) {
                             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
                             context.contentResolver.query(uri, null, null, null, null)?.use {
                                 if (it.moveToFirst()) it.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { i -> i >= 0 }?.let { i -> name = it.getString(i) }
                             }
-                            name to context.contentResolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) }
+                            name
                         }
-                    val result = withContext(Dispatchers.IO) { ingestor.ingest(id, name, bytes) }
+                    // A plain-text file is read as a stream, of any size (FILE-01); a document is parsed whole, within the limit.
+                    val result = withContext(Dispatchers.IO) {
+                        if (dev.flak.ai.domain.Ingestor.streamed(name))
+                            context.contentResolver.openInputStream(uri)!!.bufferedReader(Charsets.UTF_8).use { ingestor.ingestText(id, name, it) }
+                        else ingestor.ingest(id, name, context.contentResolver.openInputStream(uri)!!.use { it.readBounded(MAX_ATTACHMENT_FILE_BYTES) })
+                    }
                     notices.post(
                         dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_ingested, name, result.chunks) +
                             (if (result.embedded > 0) " · " + dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_embedded, result.embedded) else "") +
@@ -141,7 +146,10 @@ constructor(
         }
     }
 
-    fun deleteFile(file: ProjectFile) = launch { file.documents.forEach { repository.deleteDocument(it) } }
+    fun deleteFile(file: ProjectFile) = launch { dao.deleteFile(id, file.source) }
+
+    /** The first parts of a file for its preview, read when it opens (FILE-01). */
+    suspend fun preview(file: ProjectFile) = dao.fileParts(id, file.source, 0, PREVIEW_PARTS)
 
     fun duplicate(open: (String) -> Unit) = launch {
         val copy = repository.duplicate(id)
@@ -329,7 +337,7 @@ fun ProjectDetailRoute(
                                 if (ingesting > 0) SettingsField { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                             }
                         }
-                        if (files.isNotEmpty()) item { SettingsGroup(stringResource(R.string.project_files)) { files.forEach { f -> androidx.compose.runtime.key(f.source) { FileRow(f) { vm.deleteFile(f) } } } } }
+                        if (files.isNotEmpty()) item { SettingsGroup(stringResource(R.string.project_files)) { files.forEach { f -> androidx.compose.runtime.key(f.source) { FileRow(f, vm::preview) { vm.deleteFile(f) } } } } }
                     }
                     3 -> ProjectPage {
                         item {
@@ -400,9 +408,10 @@ private fun Overview(p: Project, chats: Int, files: List<ProjectFile>, agents: I
 }
 
 @Composable
-private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
+private fun FileRow(f: ProjectFile, load: suspend (ProjectFile) -> List<Document>, onDelete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    val parts by produceState(emptyList<Document>(), preview, f) { if (preview) value = load(f) }
     SettingsRow(
         f.source,
         stringResource(R.string.projects_file_stats, f.chunks, formatTokens(f.characters)) + if (f.embedded > 0) " · " + stringResource(R.string.projects_file_embedded, f.embedded, f.chunks) else "",
@@ -414,7 +423,7 @@ private fun FileRow(f: ProjectFile, onDelete: () -> Unit) {
         dev.flak.ai.ui.components.FlakBottomSheet({ preview = false }) {
             LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
                 item { Text(f.source, style = MaterialTheme.typography.titleLarge) }
-                items(f.documents, key = { it.id }) { d ->
+                items(parts, key = { it.id }) { d ->
                     Text(stringResource(R.string.projects_chunk, d.chunk + 1), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
                     Text(d.text.take(3000), style = MaterialTheme.typography.bodySmall)
                 }
