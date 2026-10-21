@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-21, **7.0.2/206** (block 7, frozen pipeline with the user's permission): a selfie's «Альтернатива» covers with no hand (IMG-55, tag `photo-frozen-7.0.2`, fingerprint unchanged). Not on the device (a paid photo).
+
 2026-10-21, **7.0.1/205** (block 9): an agent run's money budget (AGT-14) and each step's duration in the run card (AGT-15). Not on the device.
 
 2026-10-21, **7.0.0/204** (blocks 6, 9, 11, 12; the main chat and agents audit, `docs/AUDIT_2026-10-21.md`): a fast reply's fading front is a few words, not lines (UI-25); the main, project and agent chats wait with «Міркую…» only (UI-26); agents hand tasks to different agents in parallel (AGT-11), are told when they repeat a read (AGT-12) and, when the agent asks for it, have their answer checked before the run ends (AGT-13); dataset queries of big tables, a start-up cleanup race, column names, `calculator` exponents and `http_request` paths fixed (AGT-07…10). Not on the device (the phone was not connected); the third hand in «Альтернатива» waits for the user's permission (frozen pipeline).

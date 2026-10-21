@@ -196,6 +196,49 @@ class AlternativeFlowTest {
     }
 
     /**
+     * IMG-55 (the user, 2026-10-21, the third hand again on a selfie's «Альтернатива»: «Дозволяю змінити заморожену «Альтернативу»: у
+     * кадрі, де одна рука тримає телефон (селфі, дзеркальне селфі), не прикривати рукою — лише волоссям, тканиною чи рушником зі
+     * сцени або тінню. Інші кадри як зараз.»). The selfie's Capture line names her other hand free, so the rewrite covered with it,
+     * across her body, and the generator drew a third arm from the phone's side (screenshot 23:05).
+     */
+    @Test fun aSelfiesAlternativeCoversWithoutAHand() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        suspend fun askFor(capture: String): String {
+            val c = Conversation.main().also { dao.save(it) }
+            val user = Message(conversationId = c.id, role = "user", text = "Скинь фото", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+            val prompt = "Subject: Ксюша, a young adult woman.\nCurrent request: Скинь фото\n$capture\nStyle: phone photo.\nAnatomy: one head, two arms."
+            val payload = JSONObject().put("providerId", "or").put("modelId", "openai/gpt-image-2.5-flare").put("prompt", prompt)
+                .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+            val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+                meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "CHARACTER_PHOTO")
+                    .put("originalIntent", user.text).put("finalPrompt", prompt)
+                    .put("request", JSONObject().put("intent", "CHARACTER_PHOTO").put("providerPayload", payload))).toString()).also { dao.save(it) }
+            session.open(c.id)
+            val vm = vm()
+            suggestion = "rewritten"
+            val before = helperBodies.size
+            vm.suggestAlternative(failed)
+            vm.waitFor { it is ChatViewModel.Alternative.Ready }
+            vm.dismissAlternative()
+            return helperBodies.drop(before).last()
+        }
+        for (capture in listOf(
+            "Capture: SELFIE — taken by the subject with the front camera at arm's-length, one hand holding the phone, her other hand the only free one; no separate photographer.",
+            "Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in one hand showing in the reflection, her other hand the only free one; no separate photographer.",
+        )) {
+            val asked = askFor(capture)
+            assertTrue(asked, asked.contains("no hand or arm covers anything"))
+            assertTrue(asked, asked.contains("her hair, the towel or fabric already in the scene") && asked.contains("soft shadow"))
+            assertFalse("a hand is no cover of a selfie: $asked", asked.contains("her hand or arm") || asked.contains("A hand or arm covers only when it is free"))
+        }
+        // Another frame keeps the free hand as a cover, as before (IMG-36).
+        val other = askFor("Point of view: the user takes this photo of Ксюша; the user is behind the camera, not in the frame.")
+        assertTrue(other, other.contains("her hand or arm") && other.contains("A hand or arm covers only when it is free in the pose"))
+        assertFalse(other, other.contains("no hand or arm covers anything"))
+    }
+
+    /**
      * Contract IMG-07 (the user, 2026-10-14: «у вікні «Альтернативний запит» FlaK показує фактично початкову репліку
      * користувача, а не сформований промпт»). A refusal recorded with the request as it went out: the dialog edits the
      * prompt the generator got, and the confirmed wording goes to that generator in place of the refused card, with the same

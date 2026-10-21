@@ -1620,6 +1620,10 @@ constructor(
     suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis, instruction: String = "",
         /** A character chat's alternative is one of its service calls: the least reasoning the model allows (rc.7, HelperReasoning). */
         character: Boolean = false): String? {
+        // IMG-55 (the user, 2026-10-21: «у кадрі, де одна рука тримає телефон (селфі, дзеркальне селфі), не прикривати рукою — лише
+        // волоссям, тканиною чи рушником зі сцени або тінню. Інші кадри як зараз.»): the selfie's Capture line names her other hand
+        // free, the rewrite covered with it across her body, and the generator drew a third arm from the phone's side (23:05).
+        val phoneInHand = PHONE_IN_HAND.containsMatchIn(basis.rejectedPrompt)
         val prompt = buildString {
             append("An image provider refused the request below")
             if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
@@ -1629,22 +1633,26 @@ constructor(
                 // style are what makes it the same photo of the same person.
                 append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, clothing, mood and style, ")
                 append("and every line about the reference images, identity, camera and style as it is; change only what the reason points to, ")
-                append("as the nearest version of the same photo: what the reason points to partly covered — by her hand or arm, her hair, a towel or fabric — or in soft shadow, with the pose, framing and everything else kept; never a different, tamer photo and never dropping what the user wanted. ")
+                append("as the nearest version of the same photo: what the reason points to partly covered — by ")
+                append(if (phoneInHand) "her hair, the towel or fabric already in the scene" else "her hand or arm, her hair, a towel or fabric")
+                append(" — or in soft shadow, with the pose, framing and everything else kept; never a different, tamer photo and never dropping what the user wanted. ")
                 // 15.10 14:38 and 15:09: the rewrite appended «Censorship handling: … partially covered» and kept «her bare buttocks
                 // exposed», «nothing on», «the focal point» in the lines above — one prompt said both. (The user, 2026-10-16.)
                 append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same covered view in a photographer's words; add no note, heading or explanation about the refusal. ")
                 // The user, 2026-10-17 («прикривати лише вільною рукою», docs/PHOTO_FREEZE.md): 15.10 15:09 a hand on her hip next to
                 // the phone in one hand and her elbows propping her up came as a third hand; 15.10 16:33 «partly covered by her hand»
                 // put the hand over her face; rc.29 20:40 one arm across her back and the towel in the same hand.
-                append(FREE_HAND_COVER)
+                append(if (phoneInHand) PHONE_HAND_COVER else FREE_HAND_COVER)
                 append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
                 append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
             } else {
                 append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
-                append("mood and style — as the nearest version of the same picture: what the reason points to partly covered (by a hand or arm, hair, ")
-                append("a towel or fabric) or in soft shadow, never a different, tamer picture and never dropping what the user wanted. ").append(FREE_HAND_COVER).append("Never involve minors. ")
+                append("mood and style — as the nearest version of the same picture: what the reason points to partly covered (by ")
+                append(if (phoneInHand) "her hair, the towel or fabric already in the scene" else "a hand or arm, hair, a towel or fabric")
+                append(") or in soft shadow, never a different, tamer picture and never dropping what the user wanted. ")
+                append(if (phoneInHand) PHONE_HAND_COVER else FREE_HAND_COVER).append("Never involve minors. ")
                 append("Reply with the request text only, in the language of the original request.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(2000))
@@ -1954,6 +1962,12 @@ private fun barePhotoRequest(raw: String): Boolean {
  * How an alternative covers with a hand (the user, 2026-10-17): only a hand that is free in the pose, the one body with its two arms;
  * a hand already holding something or supporting her is not taken for it, and never her face.
  */
+/** The generator was told one of her hands holds the phone (a selfie, a mirror selfie: `characterPhotoInput`'s Capture line). */
+private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
+
+/** IMG-55: a frame where one hand holds the phone is covered with no hand at all. */
+private const val PHONE_HAND_COVER = "One of her hands holds the phone in this photo: no hand or arm covers anything — the hand with the phone and her other hand stay as the prompt has them; only her hair, the towel or fabric already in the scene, or soft shadow cover. "
+
 private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, each doing one thing (an arm at her hair or holding something does not also cross her chest), and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. "
 
 /** A place or a moment the user's words put her photo in («на дивані», «у ванній», «зараз на роботі», «ввечері»). */
