@@ -61,6 +61,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ### Agent run budget, step times (2026-10-21, 7.0.1)
 - AGT-14: `config.budgetUsd` (`AgentBudget`): the run loop starts no step once `TextTurn.spent` reaches it and ends as at the step limit with status `BUDGET_LIMIT` (`AgentProgress.CONTINUED`, run card, scheduled-task notice, delegation result). A step's cost is `UsageReport.totals(raw, price)` — one reading of cost for Usage and the budget; never a second cost formula. Delegated runs' cost is added after `child.join()`.
+- 7.0.1/205 from `c1ba1d6`: APK SHA-256 `577fa2199825a3808e26241b1bb8fce51e5e9085dbe3d2a5a0e73856199f5a4b` (GriM v2), `releases/FlaK-7.0.1/`; full suite 2087/2087, lint 0 errors; not installed, not pushed. UI tests that wait for a database write let the main looper run inside the wait (`AgentEditorUiTest`); a label after a transition is waited for (`AppUiTest`).
 - AGT-15: the run card shows each step's duration. Measured, not changed: `MessageContent.parse` per streamed frame costs 0.3/1/1.5 ms on the JVM for 5k/30k/60k characters — profile on Pixel 10 before any incremental parse (UI-01 is at stake).
 
 ### Main chat and agents audit (2026-10-21, 7.0.0, `docs/AUDIT_2026-10-21.md`)

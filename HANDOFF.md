@@ -1,3 +1,11 @@
+## 7.0.1 (2026-10-21, VERSION_CODE 205): an agent run's money budget, step times
+
+- The user: «роби роботу» — taken as the go-ahead for what needs neither the phone nor the frozen pipeline (a general command is no permission for the third-hand change, AGENTS.md «Frozen»). Local `main` fast-forwarded to the 7.0.0 commits (not pushed).
+- AGT-14: «Бюджет запуску, $» (`AgentBudget`, `config.budgetUsd`): a run stops before its next step once it spent its budget (`BUDGET_LIMIT`, its work kept for «Продовжити»), the cost read as Usage reads it, delegated agents included. AGT-15: each step's duration in the run card. The startup provider is marked `exported="false"` in the source manifest (the merged one already was).
+- Tests fixed (not relaxed): `AgentEditorUiTest` waited for the save without letting the main looper run (the save is started on the main thread) — with the looper running it passes forced reruns; `AppUiTest#temporaryChatIsMarkedHiddenFromHistoryAndDeletedWhenLeft` read the temporary chat's label in the first frame — it waits for it now.
+- Measured, not changed: `MessageContent.parse` per streamed frame (JVM 0.3/1/1.5 ms for 5k/30k/60k characters); profile on Pixel 10 before an incremental parse.
+- 7.0.1 (commit `c1ba1d6`, APK `577fa219…5a4b`, `releases/FlaK-7.0.1/` with `mapping.txt`, GriM v2): full suite 2087/2087 (301 classes), lintDebug 0 errors. Not installed (the phone was not connected), not pushed. Still waiting for the user: the third hand in «Альтернатива» (permission), the agent reply cut at «(фай» (a device backup).
+
 ## 7.0.0 (2026-10-21, VERSION_CODE 204): main chat and agents audit
 
 - The user's requests of the day: fast text in the main chat «миготить»; «прибери тут "пише" лиши тільки міркую і в агентах так само»; an agent reply cut at «(фай» (screenshot 22:57); «Знову 3 руки при виборі альтернатива»; a full code audit with the focus on agents and the main chat; then «збери апк версію вже 7.0 і онови всю наявну документацію». Findings, fixes and what is open: `docs/AUDIT_2026-10-21.md`.
