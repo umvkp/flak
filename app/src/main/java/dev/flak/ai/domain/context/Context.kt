@@ -1767,7 +1767,8 @@ constructor(
                     .flatMap { chat -> dao.recentHistory(chat.id, 12).filter { m -> hers(m) && m.status == GenerationState.Completed.name } }
             val replies = (elsewhere + here).sortedBy { it.created }.map { HiddenBlocks.visible(it.text) }
             val userLines = history.take(currentIndex + 1).filter { it.role == "user" }.takeLast(6).map { it.text }
-            dev.flak.ai.domain.character.RepeatedWords.note(replies, listOf(c.instructions, c.instructionSections, c.profile, c.description, c.canon).joinToString("\n"), userLines)
+            dev.flak.ai.domain.character.RepeatedWords.note(replies, listOf(c.instructions, c.instructionSections, c.profile, c.description, c.canon).joinToString("\n"), userLines,
+                here = if (elsewhere.isEmpty()) null else here.map { HiddenBlocks.visible(it.text) })
                 ?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Repeated words", origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }
         }
         val fit = TokenBudget.fit(parts, older, current, budget, query = request.retrieval)

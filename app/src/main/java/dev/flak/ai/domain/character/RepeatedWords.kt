@@ -34,6 +34,13 @@ object RepeatedWords {
         "into", "really", "know", "want",
     )
 
+    /** Whether [found] (a word, an emoji, an opening interjection «Мм…») is in one of [replies]. */
+    private fun said(found: String, replies: List<String>): Boolean = when {
+        found.endsWith("…") -> found.removeSuffix("…").let { o -> replies.any { r -> word.find(r)?.value?.let { interjection(it) == interjection(o) } == true } }
+        emoji.matches(found) -> replies.any { it.contains(found) }
+        else -> stem(found).let { s -> replies.any { r -> word.findAll(r).any { stem(it.value) == s } } }
+    }
+
     /** A word without its ending: «кава», «каву», «кавою» → «кав»; «холодна», «холодною» → «холодн». */
     fun stem(w: String): String {
         var s = w.lowercase().replace('’', '\'').replace('ʼ', '\'')
@@ -77,9 +84,14 @@ object RepeatedWords {
         }.sortedByDescending { it.value }.take(MAX).map { shown.getValue(it.key) }
     }
 
-    /** The per-turn line, or null when nothing came back. */
-    fun note(replies: List<String>, own: String, userLines: List<String>): String? =
-        find(replies, own, userLines).takeIf { it.isNotEmpty() }?.let { found ->
+    /**
+     * The per-turn line, or null when nothing came back. [here]: her replies in this chat, when [replies] counts her other chats
+     * too (REP-02): only what she has already said here is named (REP-03). Named in a chat or a room where nobody had said it,
+     * «Leave out «кава»» put coffee into the request, and her first line in the room was about coffee nobody had mentioned
+     * (Pixel 10, 7.0.2, 09:41; the user: «Нові персонажі без причини згадують каву»).
+     */
+    fun note(replies: List<String>, own: String, userLines: List<String>, here: List<String>? = null): String? =
+        find(replies, own, userLines).filter { here == null || said(it, here) }.takeIf { it.isNotEmpty() }?.let { found ->
             "Came back in several of your latest replies, though not part of how you are written: " +
                 found.joinToString(", ") { "«$it»" } + ". Leave them out unless the user brings them up."
         }

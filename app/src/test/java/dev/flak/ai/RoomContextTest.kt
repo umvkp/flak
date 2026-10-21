@@ -51,6 +51,7 @@ class RoomContextTest {
     private val ksyusha = Character(id = "ksy", name = "Ксюша", memoryMode = "AUTOMATIC")
     private val yulia = Character(id = "yul", name = "Юля", memoryMode = "AUTOMATIC")
     private var yuliaSays = "Я тут, привіт усім"
+    private var ksyushaSays = "Ой, привіт"
 
     @Before fun setUp() {
         hilt.inject(); TestServer.reset(); TestServer.semanticFixture = true
@@ -69,7 +70,7 @@ class RoomContextTest {
                 body.contains("Update the summary of a shared chat") || body.contains("Update the earlier-conversation summary") ->
                     TestServer.sse(Fixtures.chunk("Юля привіталась, Ксюша відповіла."), Fixtures.finish(), "[DONE]")
                 body.contains("answer the next message as Юля") -> TestServer.sse(Fixtures.chunk(yuliaSays), Fixtures.finish(), "[DONE]")
-                body.contains("answer the next message as Ксюша") -> TestServer.sse(Fixtures.chunk("Ой, привіт"), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Ксюша") -> TestServer.sse(Fixtures.chunk(ksyushaSays), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", "{}")))).toString())
             }
         }
@@ -148,7 +149,13 @@ class RoomContextTest {
             dao.save(Message(conversationId = own.id, role = "assistant", text = a, status = "Completed", created = t + i * 10_000 + 5_000))
         }
         val room = room()
+        // REP-03: in a room where nobody has said it, her habit is not named — named, it put coffee into her first line there.
         say(room, "@Ксюша як ти?")
+        assertFalse("not named where it was never said", last("Ксюша").contains("«кав"))
+        // Once she brings it into the room, the habit of her other chats is named here, with too few room lines to count it (REP-02).
+        ksyushaSays = "Та я тут, допиваю каву"
+        say(room, "@Ксюша а що робиш?")
+        say(room, "@Ксюша і як настрій?")
         val note = last("Ксюша").substringAfter("Repeated words", "").substringBefore("unless the user")
         assertTrue("her coffee is named in the room: $note", note.contains("«кав"))
         assertTrue(note.contains("Leave them out"))
