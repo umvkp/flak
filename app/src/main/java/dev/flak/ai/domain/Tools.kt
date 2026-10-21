@@ -48,7 +48,7 @@ object ToolCatalog {
             Entry("url_reader", "Читання сторінки", "Відкриває публічну HTTPS-сторінку і витягує текст"),
             Entry("calculator", "Калькулятор", "Точні арифметичні вирази"),
             Entry("project_search", "Пошук у проєкті", "FTS та, якщо налаштовано, embeddings по файлах проєкту"),
-            Entry("file_reader", "Читання файлу", "Повний текст файлу проєкту за назвою"),
+            Entry("file_reader", "Читання файлу", "Файл проєкту частинами, будь-якого розміру"),
             Entry("generate_image", "Генерація зображень", "Вибрана image model; результат з’являється в чаті та галереї"),
             Entry("http_request", "HTTP/API конектор", "Запити лише до базового URL, заданого в агенті"),
             Entry("current_datetime", "Дата і час", "Поточні дата, час і часовий пояс пристрою"),
@@ -67,6 +67,7 @@ object ToolCatalog {
             Entry("start_research", "Deep Research: запуск", "Фонове дослідження з джерелами й перевіреними цитатами (у межах цього чату/проєкту)"),
             Entry("check_research_status", "Deep Research: статус", "Прогрес дослідження, запущеного з цього чату або проєкту"),
             Entry("read_research_report", "Deep Research: звіт", "Підсумок, звіт і джерела завершеного дослідження цього чату/проєкту"),
+            Entry("telegram_channel", "Telegram: публічні канали", "Пости публічного каналу (t.me/s), пошук у каналі, збереження для моніторингу без дублів"),
             Entry("delegate_to_agent", "Делегування агенту", "Передає задачу іншому агенту (його інструкція, модель, інструменти) і отримує його відповідь; до 2 рівнів"),
         )
 
@@ -124,6 +125,7 @@ constructor(
     private val sheets: dev.flak.ai.domain.connectors.GoogleSheetsTools,
     private val characters: CharacterDao,
     private val datasets: dev.flak.ai.domain.agent.AgentDatasets,
+    private val telegram: dev.flak.ai.domain.osint.TelegramReader,
 ) {
     /**
      * Whether *some* web search backend is usable. DuckDuckGo's built-in HTML search needs no key,
@@ -152,6 +154,17 @@ constructor(
             )
         )
         add(ToolSpec("current_datetime", "Current local date, time and time zone of the user's device.", schema("""{"type":"object","properties":{}}""")))
+        // OSINT-01/02: public Telegram channels through their web preview, kept in the chat's tables for monitoring.
+        add(ToolSpec("telegram_channel",
+            "Read a public Telegram channel through its web preview (t.me/s/<name>), as anyone sees it without an account: posts with id, url, " +
+                "published_at, text, views, links, forwarded_from and media kinds, oldest first. channel: @name, name or a t.me link. Without " +
+                "before/after: the newest posts; before: posts older than that id (read on into the past with older_before); after: posts newer " +
+                "than that id; query: search inside the channel. limit: 1–200, default 20. save: true keeps them in this chat's table telegram_posts " +
+                "(one row a post; an edited post keeps its earlier text in telegram_post_versions) and returns only the posts new or edited since " +
+                "the last save — use it to monitor a channel on a schedule, then analyse with dataset_query. A private channel, or one without a " +
+                "preview, is said so; read nothing into an empty or failed read.",
+            schema("""{"type":"object","properties":{"channel":{"type":"string"},"before":{"type":"integer"},"after":{"type":"integer"},"query":{"type":"string"},
+                "limit":{"type":"integer"},"save":{"type":"boolean"}},"required":["channel"]}""")))
         add(USAGE_SPEC)
         // Block A of docs/AGENT_AUDIT_2026-10-19.md: big tables live in the chat's SQLite file, the model asks SQL.
         add(ToolSpec("dataset_import",
@@ -256,6 +269,27 @@ constructor(
     private suspend fun chatOfCall(): String =
         kotlinx.coroutines.currentCoroutineContext()[CallCost]?.conversationId?.takeIf { it.isNotBlank() } ?: error("Datasets need a chat")
 
+    /** `telegram_channel` (OSINT-01/02): a read of a public channel, and with `save`, only what is new or edited since the last save. */
+    private suspend fun telegramChannel(a: JSONObject): String {
+        val channel = dev.flak.ai.domain.osint.TelegramWeb.channel(a.optString("channel"))
+            ?: throw IllegalArgumentException("Not a Telegram channel name or link: ${a.optString("channel")}")
+        fun id(key: String) = a.optLong(key, 0).takeIf { it > 0 }
+        val read = telegram.read(channel, id("before"), id("after"), a.optString("query").ifBlank { null }, a.optInt("limit", 20))
+        val now = System.currentTimeMillis()
+        val out = JSONObject().put("channel", "@$channel").put("title", read.page.title).put("subscribers", read.page.subscribers)
+            .put("collected_at", java.time.Instant.ofEpochMilli(now).toString()).put("read", read.posts.size)
+        read.olderBefore?.let { out.put("older_before", it) }
+        // What a long read returns is cut per post; the whole text is in telegram_posts once saved.
+        val chars = when { read.posts.size <= 20 -> 2_000; read.posts.size <= 60 -> 600; else -> 250 }
+        if (a.optBoolean("save")) {
+            val (changed, counts) = datasets.saveTelegram(chatOfCall(), read.posts, now)
+            out.put("saved", counts).put("posts", JSONArray(changed.map { (status, p) -> p.toJson(chars).put("status", status) }))
+            if (changed.isEmpty() && read.posts.isNotEmpty()) out.put("note", "Nothing new or edited since the last save.")
+        } else out.put("posts", JSONArray(read.posts.map { it.toJson(chars) }))
+        if (read.posts.isEmpty()) out.put("note", if (a.optString("query").isNotBlank()) "No posts match this query." else "No posts in this range.")
+        return out.toString()
+    }
+
     /** `dataset_import`: the bytes from a public URL, a file attached in this chat (its original when kept) or the given text. */
     private suspend fun datasetImport(a: JSONObject): String {
         val chat = chatOfCall()
@@ -315,6 +349,7 @@ constructor(
                 }
             }
             USAGE_TOOL -> usage(a)
+            "telegram_channel" -> telegramChannel(a)
             "dataset_import" -> datasetImport(a)
             "dataset_query" -> datasets.query(chatOfCall(), a.getString("sql"), a.optInt("limit", 100)).toString()
             "dataset_describe" -> datasets.describe(chatOfCall(), a.optString("table").ifBlank { null }, a.optString("column").ifBlank { null }).toString()

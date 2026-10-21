@@ -26,7 +26,7 @@ import java.net.URLDecoder
  */
 object ToolPrivacyBoundary {
     /** Local tools that send their arguments to an external service. */
-    val OUTBOUND_TOOLS = setOf("web_search", "url_reader", "google_sheets_create", "google_sheets_write", "http_request", "start_research")
+    val OUTBOUND_TOOLS = setOf("web_search", "url_reader", "google_sheets_create", "google_sheets_write", "http_request", "start_research", "telegram_channel")
 
     /** Tools whose destination the model chooses: a URL host or a message/call recipient. */
     private val ADDRESSED = setOf("url_reader", "open_url", "open_dialer", "place_call", "compose_sms", "compose_email")
@@ -66,12 +66,15 @@ object ToolPrivacyBoundary {
             is org.json.JSONArray -> parts(m).orEmpty().filterNot(::toolResult).map { it.optString("text") }.filter { it.isNotBlank() }.joinToString("\n")
             else -> ""
         }
-        fun authored(m: org.json.JSONObject) = m.optString("role") in setOf("system", "user", "assistant") && text(m).isNotBlank()
+        // What a device action brought for the model to see (ACT-01) rides in a user turn, under FlaK's note: device content, never
+        // the user's words — read as the user's request, a screenshot's text would have been trusted.
+        fun shown(m: org.json.JSONObject) = m.optString("role") == "user" && text(m).startsWith(dev.flak.ai.domain.SHOWN_MEDIA_NOTE)
+        fun authored(m: org.json.JSONObject) = m.optString("role") in setOf("system", "user", "assistant") && text(m).isNotBlank() && !shown(m)
         val requestIndex = all.indexOfLast { it.optString("role") == "user" && authored(it) }
         val request = all.getOrNull(requestIndex)?.let(::text).orEmpty()
         val private = all.filterIndexed { i, m -> i != requestIndex && authored(m) }.map(::text)
         val trusted = all.filter { it.optString("role") == "user" && authored(it) }.map(::text)
-        val untrusted = all.filter { it.optString("role") == "tool" }.map { m -> m.opt("content")?.toString().orEmpty() } +
+        val untrusted = all.filter { it.optString("role") == "tool" || shown(it) }.map { m -> m.opt("content")?.toString().orEmpty() } +
             all.filter { it.optString("role") == "user" }.flatMap { m -> parts(m).orEmpty().filter(::toolResult).mapNotNull { p -> p.opt("content")?.toString() } }
         return Sources(request, private, trusted, untrusted)
     }

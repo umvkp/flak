@@ -144,7 +144,7 @@
     <string name="agent_tool_project_search">Пошук у проєкті</string>
     <string name="agent_tool_project_search_hint">Повнотекстовий пошук і, якщо налаштовано, ембединги по файлах проєкту</string>
     <string name="agent_tool_file_reader">Читання файлу</string>
-    <string name="agent_tool_file_reader_hint">Повний текст файлу проєкту за назвою</string>
+    <string name="agent_tool_file_reader_hint">Файл проєкту частинами, будь-якого розміру</string>
     <string name="agent_tool_generate_image">Генерація зображень</string>
     <string name="agent_tool_generate_image_hint">Вибрана модель зображень; результат з’являється в чаті й галереї</string>
     <string name="agent_tool_http_request">HTTP/API конектор</string>
@@ -157,6 +157,8 @@
     <string name="agent_tool_dataset_query_hint">Фільтри, підсумки, групування й об’єднання таблиць чату без читання всіх рядків</string>
     <string name="agent_tool_dataset_describe">Дані: огляд таблиць</string>
     <string name="agent_tool_dataset_describe_hint">Таблиці чату, стовпці, кількість рядків і найчастіші значення</string>
+    <string name="agent_tool_telegram">Telegram: публічні канали</string>
+    <string name="agent_tool_telegram_hint">Пости публічного каналу (t.me/s), пошук у каналі, збереження для моніторингу без дублів</string>
     <string name="agent_tool_google_drive_search">Google Drive: пошук</string>
     <string name="agent_tool_google_drive_search_hint">Пошук файлів у Google Drive за назвою (лише читання)</string>
     <string name="agent_tool_google_docs_read">Google Docs: читати</string>

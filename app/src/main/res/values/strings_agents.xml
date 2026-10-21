@@ -140,7 +140,7 @@
     <string name="agent_tool_project_search">Project search</string>
     <string name="agent_tool_project_search_hint">Full-text search and, if set up, embeddings over the project’s files</string>
     <string name="agent_tool_file_reader">Read a file</string>
-    <string name="agent_tool_file_reader_hint">The whole text of a project file by name</string>
+    <string name="agent_tool_file_reader_hint">A project file read in parts, of any size</string>
     <string name="agent_tool_generate_image">Image generation</string>
     <string name="agent_tool_generate_image_hint">The chosen image model; results appear in the chat and the gallery</string>
     <string name="agent_tool_http_request">HTTP/API connector</string>
@@ -153,6 +153,8 @@
     <string name="agent_tool_dataset_query_hint">Filters, totals, grouping and joins over the chat’s tables without reading every row</string>
     <string name="agent_tool_dataset_describe">Data: table overview</string>
     <string name="agent_tool_dataset_describe_hint">The chat’s tables, columns, row counts and most frequent values</string>
+    <string name="agent_tool_telegram">Telegram: public channels</string>
+    <string name="agent_tool_telegram_hint">Posts of a public channel (t.me/s), search inside it, saving for monitoring without duplicates</string>
     <string name="agent_tool_google_drive_search">Google Drive: search</string>
     <string name="agent_tool_google_drive_search_hint">Find files in Google Drive by name (read only)</string>
     <string name="agent_tool_google_docs_read">Google Docs: read</string>

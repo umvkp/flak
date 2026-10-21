@@ -81,6 +81,50 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
         }
     }
 
+    /**
+     * Posts of a public Telegram channel into the chat's own tables (OSINT-02): `telegram_posts`, one row a post by (channel, id),
+     * and `telegram_post_versions`, the text a post had before each edit. A post seen before is never a second row: it is
+     * «new» once, «edited» when its text changed (the old text kept), else «unchanged» (its views brought up to date). The time
+     * it was collected and changed is kept with it. Returns the posts that are new or edited, and the counts.
+     */
+    suspend fun saveTelegram(conversationId: String, posts: List<dev.flak.ai.domain.osint.TelegramWeb.Post>, now: Long = System.currentTimeMillis()): Pair<List<Pair<String, dev.flak.ai.domain.osint.TelegramWeb.Post>>, JSONObject> = withContext(Dispatchers.IO) {
+        val db = SQLiteDatabase.openOrCreateDatabase(file(conversationId), null)
+        val changed = mutableListOf<Pair<String, dev.flak.ai.domain.osint.TelegramWeb.Post>>()
+        var unchanged = 0
+        try {
+            db.beginTransaction()
+            try {
+                db.execSQL("CREATE TABLE IF NOT EXISTS telegram_posts (channel TEXT NOT NULL, id INTEGER NOT NULL, url TEXT, published_at TEXT, " +
+                    "collected_at INTEGER, updated_at INTEGER, text TEXT, views TEXT, links TEXT, forwarded_from TEXT, media TEXT, versions INTEGER, PRIMARY KEY (channel, id))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS telegram_post_versions (channel TEXT NOT NULL, id INTEGER NOT NULL, text TEXT, replaced_at INTEGER)")
+                posts.forEach { p ->
+                    val old = db.rawQuery("SELECT text FROM telegram_posts WHERE channel=? AND id=?", arrayOf(p.channel, p.id.toString())).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    when {
+                        old == null -> {
+                            db.execSQL("INSERT INTO telegram_posts VALUES (?,?,?,?,?,?,?,?,?,?,?,1)", arrayOf<Any?>(p.channel, p.id, p.url, p.publishedAt, now, now, p.text, p.views,
+                                p.links.joinToString("\n"), p.forwardedFrom, p.media.joinToString(",")))
+                            changed += "new" to p
+                        }
+                        old != p.text -> {
+                            db.execSQL("INSERT INTO telegram_post_versions VALUES (?,?,?,?)", arrayOf<Any?>(p.channel, p.id, old, now))
+                            db.execSQL("UPDATE telegram_posts SET text=?, views=?, links=?, media=?, updated_at=?, versions=versions+1 WHERE channel=? AND id=?",
+                                arrayOf<Any?>(p.text, p.views, p.links.joinToString("\n"), p.media.joinToString(","), now, p.channel, p.id))
+                            changed += "edited" to p
+                        }
+                        else -> {
+                            db.execSQL("UPDATE telegram_posts SET views=? WHERE channel=? AND id=?", arrayOf<Any?>(p.views, p.channel, p.id))
+                            unchanged++
+                        }
+                    }
+                }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+            val total = db.rawQuery("SELECT COUNT(*) FROM telegram_posts", null).use { it.moveToFirst(); it.getLong(0) }
+            changed to JSONObject().put("table", "telegram_posts").put("new", changed.count { it.first == "new" }).put("edited", changed.count { it.first == "edited" })
+                .put("unchanged", unchanged).put("total_rows", total)
+        } finally { db.close() }
+    }
+
     /** One read-only SQL statement over the chat's tables: at most [limit] rows, the count of all the statement returns. */
     suspend fun query(conversationId: String, sql: String, limit: Int = 100): JSONObject = withContext(Dispatchers.IO) {
         val statement = readOnlyStatement(sql)
