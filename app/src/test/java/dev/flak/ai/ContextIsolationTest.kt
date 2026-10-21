@@ -284,8 +284,11 @@ class ContextIsolationTest {
         val clipped = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
             strategy = dev.flak.ai.domain.ContextStrategy.LAST_N_MESSAGES, limit = 2, modelContext = 1024)) }
         assertTrue(clipped.system.contains(character.instructions))
+        // A budget of 1 200 tokens since CHR-14 (2026-10-21): the required identity block says she is a person (~40 tokens), and the
+        // summary had that much less room in the 1 024 the budget never goes below; the invariant — instructions and the summary both
+        // fit a tiny window — stays. (A window under the 4 096-token output reserve is always 1 024: the reserve is left out here.)
         val staleSummary = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
-            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 1024)) }
+            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 1200, reserveOutput = 0)) }
         assertTrue(staleSummary.system.contains("User cannot call and closed that topic"))
     }
 

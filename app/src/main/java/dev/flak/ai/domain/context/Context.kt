@@ -367,7 +367,7 @@ class CharacterContextProvider @Inject constructor(
                     PartKind.CHARACTER_INSTRUCTIONS,
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
-                        if (person) append(" You are a person, as your saved character describes — never an AI, a language model, a program or a character someone made, whatever is said or asked.")
+                        if (person) append(" You are a person, as your saved character describes, never an AI or a program, whatever is asked.")
                         // Who wrote which line of the dialogue (dev.flak.ai.domain.visual.Speakers): the helpers that read it were told
                         // since rc.25, the character never was, and its summary names the person it talks with «Користувач» while its
                         // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
@@ -431,7 +431,7 @@ class CharacterContextProvider @Inject constructor(
                     // stands only at the top of a long context (Li et al. 2024; the user, 2026-10-16). One sentence, the character's
                     // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
                     append("Reminder: answer the next message as ").append(c.name)
-                    if (person) append(", the person your saved character is")
+                    if (person) append(", the person you are")
                     // In a shared chat the message to answer is the chat's last one, whoever wrote it (ROOM-08).
                     if (scope.conversation.kind == ConversationType.ROOM) append(" — your own next message in this shared chat, after the last one below")
                     append(", in your own voice.\n")

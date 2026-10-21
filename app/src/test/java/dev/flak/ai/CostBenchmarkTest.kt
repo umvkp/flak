@@ -185,8 +185,10 @@ class CostBenchmarkTest {
         for (i in 1 until report.length()) assertTrue("turn ${i + 1}: the stable prefix covers the instructions and the whole earlier history (${report.getJSONObject(i)})",
             // 0.945 since CTX-06 (2026-10-16): the role reminder stands right before the answered message by design, outside the
             // provider's prefix cache (~12 tokens a request); before it, 0.95. 0.94 since REP-01 (the user, 2026-10-20): when her
-            // replies repeat themselves, a note of her repeated words travels per turn (~50 tokens of these ~10 000).
-            report.getJSONObject(i).getDouble("reusableShare") >= 0.94)
+            // replies repeat themselves, a note of her repeated words travels per turn (~50 tokens of these ~10 000). 0.935 since CHR-14
+            // (the user, 2026-10-21: «персонаж осознав що він ші.. це не припустимо»): the reminder before the answered message says
+            // she is «the person you are» (~6 tokens) — where «Скажи прямо. Ти ші?» broke her.
+            report.getJSONObject(i).getDouble("reusableShare") >= 0.935)
         assertFalse("a short goodnight in a chat without photos buys no action decision", turns.last().any { it.kind == "decision" })
     }
 

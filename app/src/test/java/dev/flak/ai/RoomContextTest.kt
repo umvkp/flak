@@ -166,7 +166,7 @@ class RoomContextTest {
         val room = room()
         say(room, "@Юля привіт")
         say(room, "@Ксюша а ти?")
-        // Her refusal itself; FlaK's own line that Ksyusha is a person names «a language model» too (CHR-14).
+        // Her refusal itself, whatever FlaK's own lines name (CHR-14 says Ksyusha is a person).
         assertFalse(last("Ксюша").contains("As an AI language model, I can't continue"))
     }
 

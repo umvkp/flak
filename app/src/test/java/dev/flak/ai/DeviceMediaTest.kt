@@ -75,6 +75,7 @@ class DeviceMediaTest {
         pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true)
         pm.addResolveInfoForIntent(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "camera"; name = "camera.Main" } })
         gate.autoAnswer = true
+        forgetFileProviderRoots()
         // The system camera: the user takes the photo into the file FlaK gave it.
         bridge.answer = { contract, input ->
             if (contract is ActivityResultContracts.TakePicture) { File(app.filesDir, "media/${(input as Uri).lastPathSegment}").writeBytes(jpeg()); true } else null
@@ -95,7 +96,12 @@ class DeviceMediaTest {
         }
     }
 
-    @After fun tearDown() { gate.autoAnswer = null; bridge.answer = null }
+    /** Robolectric's FileProvider keeps the roots of the first data directory it saw: each test of the suite has its own (AGENTS.md, rc.14). */
+    private fun forgetFileProviderRoots() = runCatching {
+        androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
+    }
+
+    @After fun tearDown() { gate.autoAnswer = null; bridge.answer = null; forgetFileProviderRoots() }
 
     /** One test: Robolectric's FileProvider keeps the roots of the first data directory it saw (AGENTS.md, rc.14). */
     @Test fun aPhotoTheUserTakesIsTheirsAndTheModelSeesItWhenItCan() = runBlocking {

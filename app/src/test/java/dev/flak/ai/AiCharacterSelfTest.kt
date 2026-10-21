@@ -146,10 +146,10 @@ class AiCharacterSelfTest {
         reply = "Мась, ти що, я жива."
         val person = turn(character("person", identity = "Ксюша, 22 роки, дівчина Макса."), "Скажи прямо. Ти ші?").toString()
         assertTrue("the saved character's identity: $person", person.contains("a person, as your saved character describes"))
-        assertTrue("and next to the message it answers", person.contains("Reminder: answer the next message as Юля, the person your saved character is"))
+        assertTrue("and next to the message it answers", person.contains("Reminder: answer the next message as Юля, the person you are"))
         val ai = turn(character("ai-told", identity = "юля осознала що вона штучний інтелект. і засумувала."), "Ти ші?").toString()
         assertFalse("a character saved as an AI is not told she is a person", ai.contains("a person, as your saved character describes"))
-        assertFalse(ai.contains("the person your saved character is"))
+        assertFalse(ai.contains("the person you are"))
     }
 
     /** CHR-14: her saying she is an AI, a neural network or a program is the model, said with a dash or a «ж» too; denying it is hers. */
