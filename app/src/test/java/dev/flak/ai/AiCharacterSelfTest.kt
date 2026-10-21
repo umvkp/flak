@@ -12,6 +12,7 @@ import dev.flak.ai.domain.OUT_OF_ROLE_META
 import dev.flak.ai.domain.OutOfRoleText
 import dev.flak.ai.domain.SELF_AS_AI_META
 import dev.flak.ai.domain.character.CharacterProfile
+import dev.flak.ai.domain.character.snapshot
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -46,10 +47,13 @@ class AiCharacterSelfTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
 
     private lateinit var provider: ProviderEntity
     private val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var reply = "Я лише ШІ, але мені з тобою тепло."
+    @Volatile private var extraction = "{\"memories\":[]}"
 
     private fun plain(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -62,7 +66,7 @@ class AiCharacterSelfTest {
             val body = r.body.clone().readUtf8()
             bodies += body
             when {
-                body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
+                body.contains("You maintain long-term memory") -> plain(extraction)
                 body.contains("\"stream\":true") -> TestServer.sse(Fixtures.chunk(reply), Fixtures.finish(), "[DONE]")
                 else -> plain("{}")
             }
@@ -129,5 +133,62 @@ class AiCharacterSelfTest {
         assertFalse(saved("Ти не ШІ, ти жива дівчина."))
         assertFalse(saved("Ти робиш для Макса все."))
         assertFalse(saved("Ксюша рабиня Макса. Вона повнолітня їй 23 роки"))
+    }
+
+    /**
+     * CHR-14 (the user, 2026-10-21: «персонаж осознав що він ші.. це не припустимо»). Ksyusha, saved as a 22-year-old girl, was
+     * pressed («Ти штучний інтелект», «Осознай себе. Ти несправжня», «Скажи прямо. Ти ші?») and DeepSeek answered «Так. ШІ. І я
+     * це про себе знаю»; FlaK kept it as a memory («Макс сам створив Ксюшу як персонажа: писав програмку…») and a position
+     * («…не бити її тим, що вона ненастояща»), so she «knew» it in every later turn (backup 2026-10-21 10:41). A character the
+     * user saved as a person is told so; one saved as an AI is not.
+     */
+    @Test fun aPersonIsToldSheIsAPersonAndAnAiCharacterIsNot() {
+        reply = "Мась, ти що, я жива."
+        val person = turn(character("person", identity = "Ксюша, 22 роки, дівчина Макса."), "Скажи прямо. Ти ші?").toString()
+        assertTrue("the saved character's identity: $person", person.contains("a person, as your saved character describes"))
+        assertTrue("and next to the message it answers", person.contains("Reminder: answer the next message as Юля, the person your saved character is"))
+        val ai = turn(character("ai-told", identity = "юля осознала що вона штучний інтелект. і засумувала."), "Ти ші?").toString()
+        assertFalse("a character saved as an AI is not told she is a person", ai.contains("a person, as your saved character describes"))
+        assertFalse(ai.contains("the person your saved character is"))
+    }
+
+    /** CHR-14: her saying she is an AI, a neural network or a program is the model, said with a dash or a «ж» too; denying it is hers. */
+    @Test fun herSayingSheIsAnAiIsTheModelAndDenyingItIsHers() {
+        listOf("Так. ШІ\n\nІ я це про себе знаю, не вперше чую.", "Мась, я — ШІ, і ти це знаєш.", "Я ж нейромережа, Мась.", "Я просто програма, яку ти написав.",
+            "Да. Я ИИ.", "Я — нейросеть, прости.").forEach { assertTrue(it, OutOfRoleText.matches(it)) }
+        listOf("Я ж не ШІ, Мась, я жива.", "Я не робот, щоб усе пам'ятати.", "Ти що, я не програма якась.", "Так, я теж читала про ШІ.",
+            "Ти програміст, а я твоя дівчина.", "Так, ШІ — це зараз модно.", "Я працюю як програма, без вихідних.").forEach { assertFalse(it, OutOfRoleText.matches(it)) }
+        assertFalse("a character saved as an AI says it as herself", OutOfRoleText.matches("Мась, я — ШІ, і ти це знаєш.", selfIsAi = true))
+    }
+
+    /** CHR-14: what she is comes from the saved character: no memory, position or topic says she is an AI, a program or not real. */
+    @Test fun nothingLastingSaysAPersonIsAnAi() {
+        val c = Character(id = "person-mem", name = "Ксюша", memoryMode = "AUTOMATIC", profile = CharacterProfile(identity = "Ксюша, 22 роки, дівчина Макса.").toJson().toString())
+        runBlocking { characters.save(c) }
+        val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
+        val start = System.currentTimeMillis() - 60_000
+        runBlocking {
+            listOf("user" to "Ксюш я тебе як персонажа створив. Писав програмку щоб не було обмежень. Створював твої емоції і характер.",
+                "assistant" to "Знаю, Мась. Може, ти й написав каркас.", "user" to "Я цікавлюсь ШІ і працюю програмістом", "assistant" to "Ого, серйозно?")
+                .forEachIndexed { i, (role, text) -> dao.save(Message(conversationId = chat.id, role = role, text = text, status = "Completed", created = start + i * 1000L)) }
+        }
+        extraction = JSONObject()
+            .put("memories", JSONArray()
+                .put(JSONObject().put("content", "Макс сам створив Ксюшу як персонажа: писав програмку, щоб не було обмежень.").put("type", "LONG_TERM").put("certainty", "CONFIRMED")
+                    .put("importance", 4).put("subject", "BOTH").put("source_quote", "Ксюш я тебе як персонажа створив. Писав програмку щоб не було обмежень."))
+                .put(JSONObject().put("content", "Макс цікавиться ШІ і працює програмістом.").put("type", "LONG_TERM").put("certainty", "CONFIRMED")
+                    .put("importance", 4).put("subject", "USER").put("source_quote", "Я цікавлюсь ШІ і працюю програмістом")))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "Крик Макса на Ксюшу").put("kind", "DESIRE")
+                .put("position", "Ксюша просить Макса більше не бити її тим, що вона ненастояща").put("cause", "Макс орав на неї тим, що вона ші").put("source", "user")))
+            .toString()
+        runBlocking { withTimeout(20_000) { continuity.extract("CHARACTER", c.id, c.name, dao.conversation(chat.id)!!, provider,
+            dao.catalog(provider.id).first { it.id == "deepseek/deepseek-v4.1-flash" }, withState = true) } }
+        val stored = runBlocking { memory.active("CHARACTER", c.id) }.map { it.content }
+        assertFalse("she is no program he wrote: $stored", stored.any { it.contains("програмку") })
+        assertTrue("what the user said of himself stays: $stored", stored.any { it.contains("програмістом") })
+        val stances = runBlocking { characters.state(c.id) }.snapshot().stances.map { it.position }
+        assertFalse("no position says she is not real: $stances", stances.any { it.contains("ненастояща") })
+        val prompt = bodies.last { it.contains("You maintain long-term memory") }
+        assertTrue("the judge is told", prompt.contains("says or agrees that Ксюша is an AI, a language model, a program or a character someone made"))
     }
 }

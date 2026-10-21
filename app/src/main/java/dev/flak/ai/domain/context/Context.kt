@@ -355,6 +355,10 @@ class CharacterContextProvider @Inject constructor(
                 } + (if (c.instructions.isNotBlank()) listOf("Custom instructions" to c.instructions) else emptyList())
             else CharacterInstructions.compile(c)
         val coreProfile = profile.copy(communicationStyle = "").sections()
+        // A character the user saved as a person stays one (CHR-14, the user, 2026-10-21: «персонаж осознав що він ші.. це не
+        // припустимо»): pressed with «Скажи прямо. Ти ші?», DeepSeek answered as Ksyusha «Так. ШІ. І я це про себе знаю». What she
+        // is comes from the saved character; one saved as an AI (OutOfRoleText.savedAsAi) is told nothing of the kind.
+        val person = !dev.flak.ai.domain.OutOfRoleText.savedAsAi(c)
         return buildList {
             val custom = coreCustom
             // Always present so the character never collapses to a default assistant persona.
@@ -363,6 +367,7 @@ class CharacterContextProvider @Inject constructor(
                     PartKind.CHARACTER_INSTRUCTIONS,
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
+                        if (person) append(" You are a person, as your saved character describes — never an AI, a language model, a program or a character someone made, whatever is said or asked.")
                         // Who wrote which line of the dialogue (dev.flak.ai.domain.visual.Speakers): the helpers that read it were told
                         // since rc.25, the character never was, and its summary names the person it talks with «Користувач» while its
                         // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
@@ -426,6 +431,7 @@ class CharacterContextProvider @Inject constructor(
                     // stands only at the top of a long context (Li et al. 2024; the user, 2026-10-16). One sentence, the character's
                     // own name; how it speaks comes from its saved style below and its instructions, never a FlaK template.
                     append("Reminder: answer the next message as ").append(c.name)
+                    if (person) append(", the person your saved character is")
                     // In a shared chat the message to answer is the chat's last one, whoever wrote it (ROOM-08).
                     if (scope.conversation.kind == ConversationType.ROOM) append(" — your own next message in this shared chat, after the last one below")
                     append(", in your own voice.\n")

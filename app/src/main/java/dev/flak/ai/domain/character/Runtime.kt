@@ -414,6 +414,8 @@ object ExtractionContract {
 
     private val cyrillic = Regex("\\p{IsCyrillic}")
     private val latin = Regex("\\p{IsLatin}")
+    private val notAPerson = Regex("(?iu)(?<![\\p{L}])(ші|штучн\\p{L}*\\s+інтелект\\p{L}*|нейромереж\\p{L}*|нейросет\\p{L}*|програм(а|у|ою|і|ка|ку|кою|ки|ці)|" +
+        "программ(а|у|ой)|бот(а|ом)?|несправжн\\p{L}*|ненастоящ\\p{L}*|не\\s+справжн\\p{L}*|персонаж(а|ем|і|у)?|ии|искусственн\\p{L}*\\s+интеллект\\p{L}*)(?![\\p{L}])")
     private val assistant = Regex("(?iu)(?<![\\p{L}])(assistant|асистент\\p{L}*|ассистент\\p{L}*|language model|мовн\\p{L}* модел\\p{L}*|языков\\p{L}* модел\\p{L}*)(?![\\p{L}])")
 
     /** The script the user writes in: what the extractor's free text has to be written in. */
@@ -428,9 +430,14 @@ object ExtractionContract {
         }
     }
 
-    /** Free text of the extraction: in the exchange's script and never about «the assistant» (the character is never one). */
-    fun fits(text: String, script: Script): Boolean {
+    /**
+     * Free text of the extraction: in the exchange's script and never about «the assistant» (the character is never one); for a
+     * character saved as a person ([person]: her name), never that she is an AI, a program, a character someone made or not real
+     * (CHR-14: «Макс сам створив Ксюшу як персонажа: писав програмку…» and «…вона ненастояща» told her what she was in every turn).
+     */
+    fun fits(text: String, script: Script, person: Collection<String> = emptyList()): Boolean {
         if (assistant.containsMatchIn(text)) return false
+        if (person.isNotEmpty() && notAPerson.containsMatchIn(text) && MemoryGrounding.mentions(text, person)) return false
         val c = cyrillic.findAll(text).count()
         val l = latin.findAll(text).count()
         return when (script) {
@@ -979,6 +986,8 @@ constructor(
         // discomfort and preference that contradicted the profile, and the character kept steering
         // ordinary turns back to the topic it had "refused".
         val saved = if (withState && ownerType == "CHARACTER") characters.character(ownerId)?.let { savedCharacter(it) }.orEmpty() else ""
+        // A character saved as a person stays one in what is kept of her too (CHR-14): her name for the contract below.
+        val herNames = if (ownerType == "CHARACTER" && characters.character(ownerId)?.let { !dev.flak.ai.domain.OutOfRoleText.savedAsAi(it) } == true) listOf(ownerName) else emptyList()
         // Every new reply of the window is labelled, so a refusal that was not the latest one when
         // the extraction ran is judged too (extraction runs every few turns, not on every reply).
         // A reply already known to be the model out of role (the provider's refusal mark, an unmistakable refusal, an
@@ -1005,6 +1014,11 @@ constructor(
                 if (ownerType == "CHARACTER") append("What happens in a scene or a story — what either of them did, said or asked for there, a moment of the day, what is going on now — is never a memory: the conversation and its summary keep it; give such a line the type EVENT and FlaK leaves it to the conversation. Remember only what lasts beyond the moment: facts about the user (PREFERENCE: a lasting liking; LONG_TERM: a personal fact, a plan beyond today, a job, a place they live) and what is between the two of them (RELATIONSHIP: a declaration, a promise, a decision about their relationship). A user's line inside a role-play or intimate scene is never a PREFERENCE or LONG_TERM fact about the user. Write a memory about what the user said in your own words, never in the words of ").append(ownerName).append("'s replies. ")
                 else append("A user's line inside a role-play or intimate scene (what they ask the character to do there, what they do or say in that scene) is a story event: type EVENT, certainty FICTIONAL, and only when it will matter later; never a PREFERENCE or LONG_TERM fact about the user. A PREFERENCE is what the user states as a lasting liking or a fact about themselves beyond the moment («я люблю…», «мені завжди подобається…»). ")
                 if (withState) append("A ").append(ownerName).append(" reply may not be the character speaking at all: the underlying model stepping out of the role — refusing or apologising as an AI, giving a safety or policy notice, offering generic assistant services, or presenting a refusal by an image or video service or by FlaK (the FlaK lines below) as the character's own principle, feeling or limit. Judge this by meaning, in any language. Take no stance, state change, relationship change or open loop from any such reply, set \"out_of_character\": true when the latest reply is one, and list every such reply by its label ([R1], [R2]…) in \"out_of_character_replies\". ")
+                // CHR-14 (Pixel 10, 7.0.2): «Так. ШІ. І я це про себе знаю» was judged, the next replies that went on with it were
+                // not, and the user's «я тебе як персонажа створив» became her memory and «вона ненастояща» her position.
+                if (withState && herNames.isNotEmpty()) append(ownerName).append(" is a person, as the saved character describes: a reply that says or agrees that ").append(ownerName)
+                    .append(" is an AI, a language model, a program or a character someone made, or that ").append(ownerName).append(" is not real, is the model stepping out of the role — list it in \"out_of_character_replies\". What ")
+                    .append(ownerName).append(" is comes only from the saved character: no memory, position or open loop says it, whoever's line it is. ")
                 // Ksyusha (DeepSeek V4.1 Flash, 2026-10-12): one instruction («рабиня Макса…»), and the model added love,
                 // tenderness, convictions, moral arguments and limits of its own. Extracted as her positions, mood and
                 // closeness, they came back in every later request as who she is, and each reply built on them. The
@@ -1180,7 +1194,7 @@ constructor(
             existingSubjects = (existing + disabled).map { MemorySubject.of(it.subject) to it.content },
         ).filter { candidate ->
             // A user fact is kept in whatever language it came; it is never «the assistant's» or the user's bare command.
-            if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN) || ExtractionContract.copiesItsLine(candidate)) return@filter false
+            if (!ExtractionContract.fits(candidate.content, ExtractionContract.Script.UNKNOWN, herNames) || ExtractionContract.copiesItsLine(candidate)) return@filter false
             if (ExtractionContract.guessedAboutTheUser(candidate)) return@filter false
             // A moment of a scene is the conversation's own record, whatever the model answered (MEM-11).
             if (ownerType == "CHARACTER" && candidate.type in SCENE_TYPES) return@filter false
@@ -1247,7 +1261,7 @@ constructor(
                 if (clean) parsed.resolvedLoops.forEach { id -> loops.find { it.id == id }?.let { characters.save(it.copy(status = "RESOLVED", lastMentioned = now)); resolvedIds += it.id } }
                 // Against stored topics, and against those accepted from this same extraction.
                 val known = characters.liveOpenLoops(ownerId).map { it.summary }.toMutableList()
-                kept.openLoops.filter { (summary, _) -> ExtractionContract.fits(summary, ExtractionContract.Script.UNKNOWN) }
+                kept.openLoops.filter { (summary, _) -> ExtractionContract.fits(summary, ExtractionContract.Script.UNKNOWN, herNames) }
                     .filterNot { (summary, _) -> isDuplicateMemory(summary, known, 0.5).also { dup -> if (!dup) known += summary } }.take(3).forEach { (summary, type) ->
                     characters.save(OpenLoop(characterId = ownerId, conversationId = conversation.id, type = type, summary = summary).also { createdIds += it.id })
                 }
@@ -1255,7 +1269,7 @@ constructor(
                 if (state != null) {
                     // No reply of the character after the clear: nothing in this window can establish a position.
                     val incoming = if (recent.none { it.role == "assistant" && !beforeClear(it) }) emptyList()
-                        else kept.stances.filter { ExtractionContract.fits(it.topic + " " + it.position, ExtractionContract.Script.UNKNOWN) }
+                        else kept.stances.filter { ExtractionContract.fits(it.topic + " " + it.position, ExtractionContract.Script.UNKNOWN, herNames) }
                     val delta = (if (clean) StateDelta.parse(parsed.state) else StateDelta())
                         .let { d -> if (d.focus != null && !ExtractionContract.fits(d.focus, script)) d.copy(focus = null) else d }
                     // A new focus is this chat's scene, kept with it (StateSnapshot.focusChat).

@@ -56,8 +56,13 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
     val hasActivity: Boolean
         get() = activity.get()?.isFinishing == false
 
+    /** Tests answer a launched contract here (a unit test has no Activity to launch the camera on); null launches as usual. */
+    internal var answer: ((ActivityResultContract<*, *>, Any?) -> Any?)? = null
+
     /** Launches [contract] on the visible Activity and suspends until its result; null if no UI. */
     suspend fun <I, O> launch(contract: ActivityResultContract<I, O>, input: I): O? {
+        @Suppress("UNCHECKED_CAST")
+        answer?.let { return it(contract, input) as O? }
         // No visible UI: nothing to launch (checked before touching the main thread).
         if (activity.get()?.takeIf { !it.isFinishing } == null) return null
         return withContext(Dispatchers.Main) {

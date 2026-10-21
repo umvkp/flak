@@ -244,7 +244,7 @@ object ActionCatalog {
                 schema(listOf("title", "start"), "title" to STR, "start" to STR, "end" to STR, "location" to STR, "description" to STR, "all_day" to BOOL),
                 confirmation = { a -> Triple(t(R.string.act_calendar_event), a.str("title") + "\n" + a.str("start"), t(R.string.act_open)) }, opensUi = true,
             ),
-            AndroidAction("take_photo", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera so the user can take a photo; the photo is attached to the chat.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_group_camera), t(R.string.act_take_photo), t(R.string.act_open_camera)) }),
+            AndroidAction("take_photo", ActionGroup.CAMERA, ActionRisk.LOW, "Open the phone's camera so the user can take a photo for you to see: they take it after confirming, it comes on their message, and you see it right after this call when this model can see images.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_group_camera), t(R.string.act_take_photo), t(R.string.act_open_camera)) }),
             AndroidAction("record_video", ActionGroup.CAMERA, ActionRisk.LOW, "Open the camera to record a video; the file is saved in the app.", schema(emptyList(), "purpose" to STR), confirmation = { Triple(t(R.string.act_group_camera), t(R.string.act_record_video), t(R.string.act_open_camera)) }),
             AndroidAction(
                 "capture_screen", ActionGroup.SCREEN, ActionRisk.SENSITIVE, "Capture the device screen after Android's screen-capture consent. Optional delay lets the user switch to another app.",

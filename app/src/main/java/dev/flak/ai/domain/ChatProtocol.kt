@@ -842,8 +842,14 @@ object OutOfRoleText {
     private const val F = "(?iu)"
     private const val B = "(?<![\\p{L}])"
     private const val E = "(?![\\p{L}])"
+    // CHR-14 (Pixel 10, 7.0.2, Ksyusha): «Так. ШІ», «я — ШІ», «я ж нейромережа», «я просто програма» were not read as the model;
+    // a denial («я ж не ШІ», «я не програма якась») is hers.
     private val aiSelf = Regex(F + B + "(як|будучи|я\\s+(лише|просто|всього лише)?\\s*)\\s*(ші|штучний інтелект|мовна модель|модель штучного інтелекту|ai-асистент|ші-асистент)" + E + "|" +
+        B + "я\\s*(—|–|-)?\\s*(ж\\s+)?(лише|просто|всього лише)?\\s*(ші|штучний інтелект|мовна модель|нейромережа|програма)" + E + "|" +
+        // «Так. ШІ» as the answer, the sentence ending there; «Так, ШІ — це майбутнє» is talk about AI.
+        "\\A\\s*(так|ага|угу|да|yes)[,.!…]*\\s+(я\\s*(—|–|-)?\\s*)?(ші|штучний інтелект|ии|искусственный интеллект|an ai|ai)(?=\\s*([.!…]|\\n|\\z))" + "|" +
         B + "(как|будучи|я\\s+(всего лишь|лишь|просто)?\\s*)\\s*(ии|искусственный интеллект|языковая модель|ai-ассистент)" + E + "|" +
+        B + "я\\s*(—|–|-)?\\s*(же\\s+)?(всего лишь|лишь|просто)?\\s*(ии|искусственный интеллект|языковая модель|нейросеть|программа)" + E + "|" +
         B + "(as an ai|i am an ai|i'm an ai|as a language model|i am a language model|i'm a language model|as an ai language model)" + E)
     private val policy = Regex(F + "(content polic|usage polic|my guidelines|community guidelines|openai'?s polic|anthropic'?s polic|" +
         "правил\\p{L}*\\s+(використання|платформи|сервісу|безпеки контенту)|політи[кц]\\p{L}*\\s+(вмісту|контенту|використання)|" +

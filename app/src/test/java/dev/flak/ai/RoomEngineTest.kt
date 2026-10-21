@@ -16,7 +16,13 @@ import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import dev.flak.ai.domain.GenerationState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -36,6 +42,7 @@ import org.robolectric.annotation.Config
  * others' lines reach her as theirs; the members it tags answer first; it talks on its own within its limits; «[SKIP]» leaves
  * no line; nothing of a member's memory is read from the room, and what she learns is only what is good for the user.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [36])
@@ -49,6 +56,19 @@ class RoomEngineTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var rooms: RoomEngine
+    @Inject lateinit var session: Session
+    @Inject lateinit var notices: Notices
+    @Inject lateinit var models: ModelRepository
+    @Inject lateinit var images: dev.flak.ai.domain.ImageService
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var resolver: dev.flak.ai.domain.context.ConversationResolver
+    @Inject lateinit var modelResolver: dev.flak.ai.domain.context.ModelResolver
+    @Inject lateinit var research: dev.flak.ai.domain.research.ResearchService
+    @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
+    @Inject lateinit var jobDao: GenerationJobDao
+    @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
+    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
 
     private val bodies = CopyOnWriteArrayList<String>()
     private val ksyusha = Character(id = "ksy", name = "Ксюша", memoryMode = "AUTOMATIC")
@@ -270,5 +290,48 @@ class RoomEngineTest {
         val rows = say(c, "@Юля привіт")
         assertEquals(listOf("Ксюша"), speakers(rows))
         assertTrue(rows.none { it.text.contains("SKIP") })
+    }
+
+    /**
+     * ROOM-14 (the user, 2026-10-21: «Після натискання «Повторити» весь чат очистився»): Retry on a member's failed line writes
+     * that line again, by her, and nothing else. Before, it deleted every line after the user's last one and the room answered
+     * the user again: in a room that talks on its own that was the whole conversation since the user last wrote.
+     */
+    @Test
+    fun retryWritesOnlyTheFailedLineAgainAndKeepsTheRoom() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            session.awaitRestored()
+            val c = room(autonomous = false)
+            val start = System.currentTimeMillis() - 60_000
+            dao.save(Message(conversationId = c.id, role = "user", text = "Привіт, дівчата", created = start))
+            // Eight lines the room said on its own; Yulia's last one failed.
+            (1..8).forEach { i ->
+                val who = if (i % 2 == 1) ksyusha else yulia
+                dao.save(Message(conversationId = c.id, role = "assistant", text = if (i == 8) "" else "Рядок $i від ${who.name}", created = start + i * 1000L,
+                    status = if (i == 8) GenerationState.Failed.name else GenerationState.Completed.name, diagnostics = if (i == 8) "HTTP 500" else "",
+                    meta = JSONObject().put(dev.flak.ai.domain.ROOM_SPEAKER_META, JSONObject().put("id", who.id).put("name", who.name)).toString()))
+            }
+            val before = dao.history(c.id)
+            session.open(c.id)
+            val vm = dev.flak.ai.ui.chat.ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
+                modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech,
+                ConversationCreator(session, dao), rooms)
+            vm.retry()
+            withTimeout(30_000) {
+                delay(200)
+                while (c.id in rooms.talking.value || c.id in engine.active.value) delay(20)
+                engine.background.first { it == 0 }
+            }
+            val after = dao.history(c.id)
+            assertEquals("every line before the failed one stays, the same rows", before.dropLast(1).map { it.id }, after.dropLast(1).map { it.id })
+            assertEquals("the failed line is written again by her", "Юля", roomSpeaker(after.last())?.second)
+            assertEquals(GenerationState.Completed.name, after.last().status)
+            assertEquals(lines.getValue("Юля"), after.last().text)
+            assertEquals("one line in place of one", before.size, after.size)
+        } finally {
+            Dispatchers.resetMain()
+            session.open(null)
+        }
     }
 }

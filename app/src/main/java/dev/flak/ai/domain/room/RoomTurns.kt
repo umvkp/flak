@@ -120,11 +120,24 @@ object RoomTurns {
         return if (silence.size > 1 && random.nextDouble() < 0.3) silence[1] else silence.first()
     }
 
-    /** How long the room waits before a member speaks on her own, ms: longer after a long line, never the same twice. */
+    /** Reading speed the room allows for a line, ms a character (about 25 characters a second). */
+    const val READ_MS = 40L
+
+    /** A line longer than this is given this much reading time. */
+    const val READ_CHARS = 1_200
+
+    /** How long the user needs to read a line of [length] characters, ms (ROOM-15). */
+    fun reading(length: Int): Long = length.coerceIn(0, READ_CHARS) * READ_MS
+
+    /**
+     * How long the room waits before a member speaks after a line, ms (ROOM-15): the pace's own pause, never the same twice,
+     * and then the time to read that line. Before, a line got 12 ms a character of the pause's random share, and a second
+     * answer to the same line came a third of a short pause after the first, whatever its length (the user, 2026-10-21:
+     * «зроби таймаут між повідомленнями персонажів трошки довший бо не встигаєш читати»).
+     */
     fun pause(pace: String, lastLength: Int, random: Random = Random.Default): Long {
         val base = when (pace) { "SLOW" -> 9_000L; "LIVELY" -> 2_500L; else -> 5_000L }
-        val reading = (lastLength.coerceAtMost(600) * 12L)
-        return ((base + reading) * (0.6 + random.nextDouble())).toLong()
+        return (base * (0.6 + random.nextDouble())).toLong() + reading(lastLength)
     }
 
     /** The member's reply said nothing for the room ([SKIP], or nothing at all). */

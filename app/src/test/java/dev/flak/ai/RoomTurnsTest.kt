@@ -57,6 +57,17 @@ class RoomTurnsTest {
         assertTrue("never the same twice", lively.distinct().size > 40)
     }
 
+    /** ROOM-15: every pause after a line gives the user its reading time, whatever the pace and the chance. */
+    @Test fun aLineIsGivenTimeToBeRead() {
+        for (pace in listOf("LIVELY", "NATURAL", "SLOW")) for (length in listOf(0, 40, 300, 900, 5_000)) for (seed in 0 until 20) {
+            val pause = RoomTurns.pause(pace, length, Random(seed))
+            assertTrue("$pace, $length characters: $pause ms", pause >= RoomTurns.reading(length))
+        }
+        // About 25 characters a second: a 300-character line is 12 s of reading.
+        assertEquals(12_000L, RoomTurns.reading(300))
+        assertEquals(RoomTurns.READ_CHARS * RoomTurns.READ_MS, RoomTurns.reading(100_000))
+    }
+
     private val never = object : Random() { override fun nextBits(bitCount: Int) = if (bitCount >= 32) -1 else (1 shl bitCount) - 1 }
     private val always = object : Random() { override fun nextBits(bitCount: Int) = 0 }
 

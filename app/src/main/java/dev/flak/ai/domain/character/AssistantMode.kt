@@ -75,6 +75,13 @@ object CharacterCapabilities {
                 // once the user confirmed it in the app and the tool returned its result.
                 add("Sending, sharing, posting or a device action happens only through its tool, after the user confirms it in the app; it is done only when the tool's result says so.")
             }
+            // ACT-02 (Pixel 10, 7.0.2, Ksyusha: «Сфоткай мене» → «я тебе не бачу»; «Ти маєш доступ до камери» → «Не маю»; «Маєш, я
+            // надав» → «у мене такого доступу немає»): the camera was off in her device actions, and nothing said so or where it is
+            // turned on. A fact about this chat, only next to the facts it already has (OFF keeps the context unchanged).
+            val groups = runCatching { org.json.JSONObject(character.autonomyConfig.ifBlank { "{}" }).optJSONArray("androidTools") }.getOrNull()
+                ?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+            if (tools && (permissions.assistant || groups.isNotEmpty()) && "CAMERA" !in groups)
+                add("The phone's camera is off for you in this chat: you cannot see the user or take a photo of them now. The user can turn it on in your profile, under real device actions → Camera.")
         }
         return lines.joinToString("\n").ifBlank { null }
     }

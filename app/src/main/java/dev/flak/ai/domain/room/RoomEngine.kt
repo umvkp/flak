@@ -61,6 +61,29 @@ constructor(
     /** The room talks on its own again (the user pressed play), from where it stopped. */
     fun resume(roomId: String, settings: ChatSettings) = start(roomId, settings, fromUser = false)
 
+    /**
+     * «Повторити» or «Згенерувати знову» on the room's last line (ROOM-14): that line only is written again, by the member who
+     * wrote it; every other line stays. A user's line nobody answered yet is answered as when it was sent. Before, the room
+     * deleted every line after the user's last one and answered it again — in a room that talks on its own, everything the
+     * members said since the user last wrote (the user, 2026-10-21: «Після натискання «Повторити» весь чат очистився»).
+     */
+    fun retry(roomId: String, settings: ChatSettings) {
+        loops.remove(roomId)?.cancel()
+        _talking.update { it + roomId }
+        val job = scope.launch {
+            try {
+                engine.active.first { roomId !in it }
+                val last = dao.recentHistory(roomId, 1).lastOrNull() ?: return@launch
+                val speaker = roomSpeaker(last)?.first
+                if (speaker != null) dao.delete(last)
+                run(roomId, settings, fromUser = speaker == null, first = speaker)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { JobLog.warn("ROOM_STOPPED", error = e) }
+            finally { if (loops[roomId] === coroutineContext[Job]) { loops.remove(roomId); _talking.update { it - roomId } } }
+        }
+        loops[roomId] = job
+    }
+
     /** Stop the room's queue and the line being written. */
     fun stop(roomId: String) {
         loops.remove(roomId)?.cancel()
@@ -93,13 +116,14 @@ constructor(
     /** How many lines the room says on its own without the user ([RoomTurns.MAX_AUTONOMOUS]); tests make it short. */
     internal var maxAutonomous: Int = RoomTurns.MAX_AUTONOMOUS
 
-    private suspend fun run(roomId: String, settings: ChatSettings, fromUser: Boolean) {
+    /** [first]: the member who speaks first, before the room's own choice (a line written again, [retry]). */
+    private suspend fun run(roomId: String, settings: ChatSettings, fromUser: Boolean, first: String? = null) {
         // A line being written when the user spoke is finished first: she was typing before them. It is never cut (the user's
         // Send stopped it — «Генерацію зупинено») and never left alone (a second turn could not start, and the user's line went
         // unanswered: Pixel 10 rc.16, ROOM-10).
         engine.active.first { roomId !in it }
         dropUnsent(roomId)
-        val queue = ArrayDeque<String>()
+        val queue = ArrayDeque<String>(listOfNotNull(first))
         // The user's line whose answers are planned; members who said [SKIP] (or have no model) since the last line.
         var plannedFor = ""
         var since = 0
@@ -139,8 +163,8 @@ constructor(
             val speaker = queue.removeFirstOrNull() ?: return
             // Never twice in a row, never one who has nothing to add: she is left out until someone speaks, so no pick repeats.
             if (speaker in silent || roomSpeaker(last)?.first == speaker) { silent += speaker; continue }
-            // A second answer to the same line comes after a moment, as people type.
-            if (!waited && last.role != "user") delay(pause(setup.pace, 0) / 3)
+            // A second answer to the same line comes once the first one can be read (ROOM-15).
+            if (!waited && last.role != "user") delay(pause(setup.pace, last.text.length))
             val member = resolver.member(room, speaker)
             if (member == null) { silent += speaker; continue }
             // She speaks with the model she talks to the user with: a character chat holds its own model (chooseModel), and her

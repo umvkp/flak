@@ -56,6 +56,9 @@ val DEFAULT_CONTEXT_STRATEGY = ContextStrategy.SUMMARY_PLUS_RECENT
 /** Summary batches one background compaction may send while catching up a long chat. */
 private const val MAX_COMPACTION_ROUNDS = 5
 
+/** FlaK's line over the pictures a device action brought (ACT-01): what they are, so they are never read as the user's new message. */
+internal const val SHOWN_MEDIA_NOTE = "FlaK: what the device action you called brought (a photo the user took, a picture or file picked, a screenshot), for you to see. Not a new message from the user."
+
 /** A condensed account shorter than this share of what it condenses (1/5) told a line in place of the whole: not kept. */
 private const val CONDENSED_MIN_SHARE = 5
 
@@ -1585,6 +1588,8 @@ constructor(
         var activeInfo: ModelInfo,
     ) {
         val actionFailures = mutableSetOf<String>()
+        /** Pictures a device action brought for the model to see (ACT-01), shown to it right after this step's tool results. */
+        val shownMedia = mutableListOf<String>()
         val readCache = ReadCache()
         var fallbackUsed = false
         var done = false
@@ -2071,6 +2076,10 @@ constructor(
         // still runs and is appended to this same message, so a false claim gets an honest,
         // visible self-correction right below it instead of a silent disappearance.
         toolResultTurns(dialect, results).forEach(messages::put)
+        // ACT-01: what a device action brought to be seen, right after its result, as the user's picture.
+        val pictures = synchronized(shownMedia) { shownMedia.toList().also { shownMedia.clear() } }
+        if (pictures.isNotEmpty()) turnsJson(listOf(Turn("user", SHOWN_MEDIA_NOTE, images = pictures.map(::encodeAttachment))), dialect == Dialect.ANTHROPIC)
+            .let { messages.put(it.getJSONObject(0)) }
         if (raw.isNotBlank() && !raw.endsWith("\n\n")) { raw.setLength(raw.trimEnd().length); raw.append("\n\n") }
         true
     }
@@ -2313,13 +2322,27 @@ constructor(
                     val outcome = androidActions.execute(call.name, call.arguments, scopeNow, requesterName(scopeNow), record.id) {
                         dao.save(record.copy(text = toolRecord(call.name, call.arguments, "", "pending")))
                     }
+                    // ACT-01: a photo the user took, a picture or file picked, a screenshot — what the model asked to see. It is the
+                    // user's (on their line: in a character chat a picture on her reply is her photo to every reader of the chat),
+                    // and the model sees it in this very step. Told only «Photo taken and attached», the model never saw it, and an
+                    // agent that captured the screen to look at it worked blind (the user, 2026-10-21: «перевір всі можливості
+                    // взаємодії з інструментами телефону»).
+                    val pictures = outcome.attachments.filter { it.substringBefore('|').startsWith("image/") }
                     if (outcome.attachments.isNotEmpty()) {
-                        answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
-                        dao.save(answer)
+                        val theirs = lastUser?.let { dao.message(it.id) }
+                        if (theirs != null) dao.save(theirs.copy(images = JSONArray(theirs.images).apply { outcome.attachments.forEach { put(it) } }.toString()))
+                        else {
+                            answer = answer.copy(images = JSONArray(answer.images).apply { outcome.attachments.forEach { put(it) } }.toString())
+                            dao.save(answer)
+                        }
                     }
+                    val sees = activeInfo.capabilities.vision
+                    if (pictures.isNotEmpty() && sees) synchronized(shownMedia) { shownMedia += pictures }
                     if (!outcome.success) actionFailures += call.id
                     storedResult = outcome.toJson().toString()
-                    outcome.forModel()
+                    if (pictures.isEmpty()) outcome.forModel()
+                    else JSONObject(outcome.forModel()).put("message", outcome.message + if (sees) ". It is on the user's message; you see it in the next message." else
+                        ". It is on the user's message, but the model in this chat cannot see images: never describe what it shows.").toString()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
                 else readCache.repeated(call) ?: readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }

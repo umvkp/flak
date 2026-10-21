@@ -1679,11 +1679,9 @@ constructor(
         // The failed/previous answer is replaced by the new attempt; the user turn is reused as is.
         val history = dao.history(c.id)
         val lastUser = history.indexOfLast { it.role == "user" }
-        // A shared chat answers the user's last line again, from its first member's reply (ROOM-02).
+        // A shared chat writes its last line again, by the member who wrote it; the room's other lines stay (ROOM-14).
         if (c.kind == ConversationType.ROOM && dev.flak.ai.domain.Mention.of(history.getOrNull(lastUser)?.meta)?.type != dev.flak.ai.domain.Mention.AGENT) {
-            if (lastUser < 0) return
-            history.drop(lastUser + 1).forEach { dao.delete(it) }
-            rooms?.userSpoke(c.id, chatSettings())
+            rooms?.retry(c.id, chatSettings())
             return
         }
         // A turn addressed to «@агент» is regenerated with that agent's model, as it was sent
