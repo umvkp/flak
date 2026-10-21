@@ -306,7 +306,10 @@ class ResearchEngine(
             candidates.map { s ->
                 async {
                     gate.withPermit {
-                        if (interrupted() || rdao.claim(s.id) == 0) return@withPermit
+                        if (interrupted()) return@withPermit
+                        // The claim is not cut by a cancellation: cut once the row said FETCHING, the source stayed so until a run
+                        // was started again (requeueInterrupted); claimed, a stop lands in readOne, which puts it back in the queue.
+                        if (kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { rdao.claim(s.id) } == 0) return@withPermit
                         readOne(s)
                         synchronized(this@ResearchEngine) { done++ }
                         save(progress = text.t(dev.flak.ai.R.string.rs_p_reading, done, candidates.size))

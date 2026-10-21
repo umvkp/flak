@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-21, **7.0.4/208** (blocks 4, 9, 11; the user's list of 2026-10-21 and the agent platform, `docs/AUDIT_2026-10-21.md` § 8): Retry in a room keeps the room (ROOM-14), a person character stays one (CHR-14), device pictures reach the model (ACT-01…03), rooms pause for reading, wait for the screen and change members in place (ROOM-15…17), no coffee named where nobody said it (REP-03); agents read files of any size in parts (FILE-01), public Telegram channels with monitoring (OSINT-01/02), Deep Research acceptance (AGT-16). Live checks on the device pending.
+
 2026-10-21, **7.0.3/207** (block 4, the user: «Так, виправляй підсумок розмови й пам'ять у FlaK»): the summary is an account written part by part (CTX-13), and a character's memory takes neither her words (MEM-15) nor a scene's moment (MEM-14). From the backup of 2026-10-21 07:25 (`docs/AUDIT_2026-10-21.md` § 7). Not on the device with a live model.
 
 2026-10-21, **7.0.2/206** (block 7, frozen pipeline with the user's permission): a selfie's «Альтернатива» covers with no hand (IMG-55, tag `photo-frozen-7.0.2`, fingerprint unchanged). Not on the device (a paid photo).
@@ -219,6 +221,7 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 ## 9. Tools / Agents / Projects — IN PROGRESS
 
 - **Objective:** Scoped actions and isolated project/agent/character data with explicit permissions.
+- **State (2026-10-21, 7.0.4):** files of any size read in parts (FILE-01: a 105 MB file, 100 files of ten formats), public Telegram channels and their monitoring without duplicates (OSINT-01/02), Deep Research acceptance with 30 sources in three languages and failures (AGT-16), device pictures seen by the model (ACT-01). Not verified live: t.me, the web, a scheduled monitor on the phone; private Telegram (MTProto) not built.
 - **State (2026-10-21, 7.0.1):** a money budget per agent run (AGT-14, `AgentBudget`), step durations in the run card (AGT-15).
 - **State (2026-10-21, 7.0.0):** parallel delegation to different agents (AGT-11), a repeated read said to be one (AGT-12), the optional answer check at the run's end (AGT-13, `AgentVerification`), dataset count/cleanup/column fixes (AGT-07, AGT-10), `calculator` and `http_request` inputs (AGT-08, AGT-09). Open: block E (server), live-model checks on the device.
 - **State (2026-10-19, 6.0.0-rc.5):** block D done: Google Docs write with confirmation, Drive files and Sheets into the chat's tables (AGT-04/05). Next: E (Linux server for agents, design in the audit § 4). Google consent with the new scope not checked on the device.
