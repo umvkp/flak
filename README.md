@@ -2,9 +2,9 @@
 
 Native Android BYOK AI client: chats, characters, agents, projects, image generation, Deep Research, Markdown, attachments and configurable providers. English is the fallback; Ukrainian and Russian are explicitly localized.
 
-## Current state — 2026-10-21
+## Current state — 2026-10-22
 
-**FlaK 7.0.8** (code 212) on `claude/chat-text-flickering-a4b7a1` (off `main`), built from `3d878ed`: APK SHA-256 `7be94a436be48377498a19912ae96b35a648297875882d5cf2c8f554ee87734a` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-7.0.8/`; 7.0.6 is on Pixel 10. 7.0: the main chat's fast text without shimmer and «Міркую…» without «Пише…», agents working in parallel with an optional answer check and a money budget, agent files of any size read in parts, public Telegram channels with monitoring, Deep Research checked against 30 sources, a selfie's «Альтернатива» without a third hand, the conversation summary as an account, memory without her words or a scene's moments, a person character who stays one, a room's Retry and members (`docs/AUDIT_2026-10-21.md`). Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
+**FlaK 7.0.8** (code 212) on `main` (pushed to `origin/main` on 2026-10-22), built from `3d878ed`: APK SHA-256 `7be94a436be48377498a19912ae96b35a648297875882d5cf2c8f554ee87734a` (GriM v2), in `/Users/grim/Desktop/FLAK-GIT/releases/FlaK-7.0.8/`; installed on Pixel 10 (2026-10-21 23:45, data kept). 7.0: the main chat's fast text without shimmer and «Міркую…» without «Пише…», agents working in parallel with an optional answer check and a money budget, agent files of any size read in parts, public Telegram channels with monitoring, Deep Research checked against 30 sources, a selfie's «Альтернатива» without a third hand, the conversation summary as an account, memory without her words or a scene's moments, a person character who stays one, a room's Retry and members (`docs/AUDIT_2026-10-21.md`). Roadmap: `DEVELOPMENT_PLAN.md`; handoff: `HANDOFF.md`; changes: `CHANGELOG.md`; behaviour contracts: `docs/BEHAVIOR_CONTRACTS.md`; the frozen photo pipeline: `docs/PHOTO_FREEZE.md`.
 
 ## Earlier — 2026-10-14
 
