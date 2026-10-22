@@ -33,8 +33,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -561,6 +563,11 @@ fun AssistantMessage(
         Box(modifier.fillMaxWidth()) { LocalResearchCard.current?.invoke(meta.researchId) }
         return
     }
+    // FlaK Graphite writes the reply on the page (ThemeLayout.assistantBubble off); a character chat keeps its bubble.
+    val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble && LocalReplyBubble.current
+    // A bubbled reply's label is never wider than its bubble (the user, 2026-10-22: «міркування вийшло за бульбашку»): the width the
+    // bubble was laid out with; it changes no height, so nothing in the list moves.
+    var bubbleWidth by remember(message.id) { mutableIntStateOf(0) }
     Column(modifier.fillMaxWidth().entrance(message.created, enabled = meta.mode != "image").testTag("assistant-message").semantics(mergeDescendants = false) {}) {
         // One model label for the whole assistant turn, before its text or generated media.
         // Keep the actions below the result free of a second copy of the name.
@@ -569,13 +576,14 @@ fun AssistantMessage(
                 (if (meta.roomSpeaker.isNotBlank()) "${meta.roomSpeaker} · " else "") +
                 (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/') +
                     // How long the model reasoned before it answered: on the name's line, so the reply does not move when it comes.
-                    (if (!active && meta.thoughtMs > 0) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),
+                    // Only where the chat shows what the model does (LocalBrandedWaiting, UI-26): in a character chat a person writes.
+                    (if (!active && meta.thoughtMs > 0 && LocalBrandedWaiting.current) " · " + stringResource(R.string.chat_thought_for, thoughtDuration(meta.thoughtMs)) else ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(if (bubbled && bubbleWidth > 0) Modifier.widthIn(max = with(LocalDensity.current) { bubbleWidth.toDp() }) else Modifier.fillMaxWidth())
                     .padding(top = if (meta.mode == "image" || meta.mode == "video") 8.dp else 0.dp, bottom = 6.dp)
                     .clickable(onClickLabel = identity.displayName.ifBlank { identity.id }) { modelDetails = true }
                     .testTag("assistant-model"),
@@ -592,11 +600,11 @@ fun AssistantMessage(
                 // Same rules as the user bubble: content-sized up to the token fraction, the theme's
                 // message radius and the theme's assistant colour (imported themes set both).
                 val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
-                // FlaK Graphite writes the reply on the page (ThemeLayout.assistantBubble off): the same surface and the same
-                // measured bounds, without its colour and inner padding, so the text starts at the chat column's edge.
-                val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble && LocalReplyBubble.current
+                // Without the bubble (FlaK Graphite, the main chats) the same surface and the same measured bounds, without its
+                // colour and inner padding, so the text starts at the chat column's edge.
                 Surface(
-                    modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth),
+                    modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth)
+                        .then(if (bubbled) Modifier.onSizeChanged { bubbleWidth = it.width } else Modifier),
                     // On the page the surface has no shape: its rounded corner clipped the first letter of the first and last
                     // lines, the text starting at the very edge («Київ» → «‹иїв», FlaK Graphite, 2026-10-16).
                     shape = if (bubbled) RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble) else androidx.compose.ui.graphics.RectangleShape,

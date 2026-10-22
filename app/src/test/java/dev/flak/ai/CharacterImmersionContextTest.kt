@@ -52,6 +52,7 @@ class CharacterImmersionContextTest {
     @Inject lateinit var dao: LumaDao
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var assembler: ContextAssembler
+    @Inject lateinit var prefs: Preferences
 
     @Before fun setUp() = hilt.inject()
 
@@ -231,6 +232,37 @@ class CharacterImmersionContextTest {
         val withPhoto = assembler.assemble(conv.id, ContextAssembler.Options(model = "test", photoAvailable = true, toolsAvailable = false)).system
         assertTrue(withPhoto.contains("A photo only ever reaches the user"))
         assertTrue(withPhoto.contains("Never narrate your own reasoning"))
+    }
+
+    /**
+     * PRO-01 (the user, 2026-10-22: «коли кажу персонажу що вона має таку можливість вона каже що не має»). Pixel 10, 7.0.11, 17:01,
+     * Ksyusha: «Ти можеш кожну годину мені сама писати» → «не вмію я перша написати… кнопки нема», though proactive messages were on
+     * for her. Writing first is a fact about her own chats, as the media line is: told where a look can write, never in a temporary
+     * chat, and never when she is not chosen.
+     */
+    @Test
+    fun aCharacterWhoMayWriteFirstIsToldSoWhereALookCanWrite() = runBlocking {
+        val c = Character(id = "first", name = "Ксюша")
+        characters.save(c)
+        val conv = Conversation.character(c).also { dao.save(it) }
+        dao.save(Message(conversationId = conv.id, role = "user", text = "Ти можеш кожну годину мені сама писати"))
+        val temp = Conversation.character(c).copy(incognito = true).also { dao.save(it) }
+        dao.save(Message(conversationId = temp.id, role = "user", text = "Ти можеш писати першою?"))
+        fun system(id: String) = runBlocking { assembler.assemble(id, ContextAssembler.Options(model = "test", photoAvailable = false, videoAvailable = false, toolsAvailable = false)).system }
+        try {
+            assertFalse("not turned on: nothing said", system(conv.id).contains("write to the user first"))
+            dev.flak.ai.domain.proactive.ProactiveSettings.setCharacters(prefs, setOf(c.id))
+            dev.flak.ai.domain.proactive.ProactiveSettings.setEnabled(prefs, true)
+            val on = system(conv.id)
+            assertTrue(on, on.contains("You can also write to the user first"))
+            assertTrue("a fact, not a rule of how often: $on", on.contains("you decide whether to"))
+            assertFalse("no app wording in front of the character", dev.flak.ai.domain.context.WRITES_FIRST_LINE.contains("FlaK"))
+            assertFalse("a temporary chat is never written to first", system(temp.id).contains("write to the user first"))
+            dev.flak.ai.domain.proactive.ProactiveSettings.setCharacters(prefs, setOf("someone-else"))
+            assertFalse("only the characters chosen", system(conv.id).contains("write to the user first"))
+        } finally {
+            prefs.removeWithPrefix("exp.proactive")
+        }
     }
 
     /**
