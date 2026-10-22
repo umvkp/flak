@@ -1,3 +1,10 @@
+## 7.0.11 (2026-10-22, VERSION_CODE 215): a selfie in a mirror; 7.0.10 on the phone
+
+- 7.0.10/214 from `167b5578`: APK `f5edcdb1c311ae290299a00a12f1620fe693b9f203135b7a4592b919a8fc2bbf` (GriM v2), `releases/FlaK-7.0.10/`; full suite 2157/2157 twice, lint 0 errors; installed on Pixel 10 over 7.0.8 (data kept). Ksyusha's instructions K1–K4 (v5) and the copy's Kp1 (v3) applied on the user's request.
+- Live test (`docs/AUDIT_2026-10-21.md` § 15, 6 paid requests): selfie, two croissants, «киць» as designed; «А тепер селфі в дзеркалі» came as a front-camera selfie → IMG-60 in 7.0.11.
+- 7.0.11/215 from `79393a82`: APK `ef520116be3e50c381fa19306ce6db3523b2220bb1c8d1f7e1cd81c429ca6f6d` (GriM v2), `releases/FlaK-7.0.11/`, restore point `releases/PHOTO-FROZEN-7.0.11/`, tag `photo-frozen-7.0.11`; full suite green, lint 0 errors; not installed yet (the user was using the phone), not pushed.
+- Photo time: the generator's own time grew (Seedream 4.5 28.6 s on 18.10 → 53 s on 22.10), FlaK's part steady (decision ≈ 2 s, brief 2.5–5 s). Splitting upload / wait / download in the generator call is the next diagnostic.
+
 ## 7.0.10 (2026-10-22, VERSION_CODE 214): coffee and props, model choice, analysis and Google in the main chat, the mood word
 
 - The user's prompts after 7.0.9: model choice («галочка біля MiniMax M3»), the analytics/OSINT mode with FlaK's own restrictions and suspicious-code analysis, Ksyusha's coldness and the memory audit, «ЗНОВУ ПО ТРИ РУКИ НА ФОТО І ЗНОВУ ЗГАДКИ ПРО КАВУ ПОСТІЙНІ»; then «Телефон підключу пізніше — продовжуй план без нього». All in `docs/AUDIT_2026-10-21.md` § 13 and the contracts MODEL-01, CHAT-02, FLAK-01/02, SCN-05, CTX-15, REP-04, OSINT-04, GDOC-01…04, CONFIRM-01.
