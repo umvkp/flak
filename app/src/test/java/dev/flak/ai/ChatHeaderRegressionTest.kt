@@ -55,4 +55,22 @@ class ChatHeaderRegressionTest {
         compose.onNodeWithTag("active-context-pill").assertDoesNotExist()
         compose.onNodeWithTag("composer").assertIsDisplayed()
     }
+    /**
+     * UI-29 (the user, 2026-10-22, Pixel 10: «частина повідомлення перекривається верхньою панеллю»). The list starts under the top
+     * bar; its top edge cut a line in half, and on the bar's colour that read as the bar covering it. The top edge fades, right under
+     * the bar and never over it, and only when there are messages to fade.
+     */
+    @Test fun theListsTopEdgeFadesUnderTheBarNotOverIt() {
+        var state by mutableStateOf(ChatUiState(conversation = Conversation(id = "c", title = "Ксюша", type = "CHARACTER", ownerId = "o"),
+            ownerType = ConversationType.CHARACTER, messages = (1..30).map { Message(id = "m$it", conversationId = "c", role = if (it % 2 == 0) "assistant" else "user",
+                text = "Рядок $it: Ти просто перевіряєш, чи я не зникла? Я тут, нікуди не ділась.", created = it.toLong()) }))
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { ChatScreen(state, "", 0, actions, callbacks, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }) } } }
+        compose.waitForIdle()
+        val header = compose.onNodeWithTag("chat-header").fetchSemanticsNode().boundsInRoot
+        val fade = compose.onNodeWithTag("list-top-fade", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the fade starts where the bar ends: header=$header fade=$fade", fade.top >= header.bottom - 1f)
+        assertEquals("20 dp of fade", 20f * compose.density.density, fade.height, 2f)
+        compose.runOnIdle { state = state.copy(messages = emptyList()) }
+        compose.onNodeWithTag("list-top-fade", useUnmergedTree = true).assertDoesNotExist()
+    }
 }

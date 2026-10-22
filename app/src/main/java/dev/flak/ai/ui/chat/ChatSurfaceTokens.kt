@@ -27,6 +27,8 @@ internal object ChatSurfaceTokens {
     val jumpButtonGap = 12.dp
     /** The composer backdrop's top clearance: a transparent-to-opaque fade; everything below is opaque. */
     val composerFade = 12.dp
+    /** The list's top edge under the top bar: opaque-to-transparent, as the composer's fade at its bottom (UI-29). */
+    val topFade = 20.dp
     val documentBlockGap = 8.dp
     val documentSectionGap = 20.dp
     /** Gap between a bubble and its compact actions/model row directly underneath. */

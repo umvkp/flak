@@ -364,6 +364,11 @@ fun ChatScreen(
                     }
             }
             val surface = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface
+            // UI-29 (the user, 2026-10-22: «частина повідомлення перекривається верхньою панеллю»): the list starts under the top bar
+            // and its top edge cut a line in half — on the bar's own colour it read as hidden by the bar. The top edge fades as the
+            // composer's does at the bottom (ChatGPT's); it takes no touch and moves nothing.
+            if (items.isNotEmpty()) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(ChatSurfaceTokens.topFade).testTag("list-top-fade")
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to surface, 1f to surface.copy(alpha = 0f))))
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()

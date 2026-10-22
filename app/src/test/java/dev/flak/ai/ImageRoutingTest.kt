@@ -1236,6 +1236,28 @@ class ImageRoutingTest {
     }
 
     /**
+     * IMG-61. Pixel 10, 7.0.11, 18:51–18:54, «Ксюша · копія»: «Вигляд чітко ззаду. Роздягнися» ended in an unknown status with no
+     * request kept (the connection dropped, H+ network); «Покажи свою пісю голою.» was read as that photo with content of its own
+     * (CONTINUE_FAILED), there was nothing to continue, and the turn became words — her refusal in text («таке я показую тільки тобі
+     * вживу»). With nothing to continue, the user's own content for it is a new photo, as a retry that asks for one is (IMG-38).
+     */
+    @Test
+    fun aPhotoAskedForAfterAnUnknownAttemptWithNothingKeptIsANewPhoto() = runBlocking {
+        val c = chat()
+        val failed = failedKitchenPhoto(c)
+        val meta = JSONObject(failed.meta)
+        meta.getJSONObject("imageFailure").put("remoteRequestState", "UNKNOWN").put("kind", "RecoveryRequired").remove("request")
+        dao.save(failed.copy(meta = meta.toString()))
+        decisionAnswer = { JSONObject().put("action", "CONTINUE_FAILED").put("depicts", "CHARACTER") }
+        val before = imageBodies().size
+        imageAnswer = { null }
+        val next = send(c, "Покажи свою пісю голою.")
+        assertEquals(JSONObject(next.meta).optJSONObject("route")?.toString(), "Completed", next.status)
+        assertEquals("one new image request", before + 1, imageBodies().size)
+        assertTrue("the user's words reach the photo: ${imageBodies().last().getString("prompt")}", imageBodies().last().getString("prompt").contains("Покажи свою пісю голою"))
+    }
+
+    /**
      * IMG-03. Seedream 4.5 timed out after the request went out (status unknown), the chat's generator became Seedream 5.0 Pro,
      * «Фото не пішло.» was read as a retry of the failed photo, and FlaK stopped at «Збережений генератор цього запиту
      * відрізняється від поточного маршруту» before any request. The user gets the photo from the chat's generator, made from
