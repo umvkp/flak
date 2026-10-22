@@ -67,7 +67,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - `ImagePromptBudget` adds «Appearance: preserve…» only in place of a written look it dropped.
 - The user: «оптимізуй промти кількість символів які йдуть генератору чи моделі». The photo prompt says each thing once (no «Current visual request» equal to the scene's action, no selfie «Point of view», a shorter «Another natural moment»); the memory extraction puts the saved character right after its fixed instructions, ahead of what changes, for the provider's prompt cache. The scene brief is not shortened: each sentence has its incident; shorten it only with a live generator check.
 - CHAT-01 (main chat audit): the draft typed and not yet written (300 ms) is written to its chat when another opens; never write a sent or cleared text back.
-- 7.0.9/213: full suite and lint, APK and device check — see `HANDOFF.md`.
+- 7.0.9/213 from `762bded`: APK SHA-256 `4d9e7438d40fa1220bab6dd74cebe33053b643e39a01a1f0e945a442e7c49bb1` (GriM v2), `releases/FlaK-7.0.9/`; full suite 2138/2138, lint 0 errors; not installed, not pushed.
 
 ### A selected preset is her photo's style (7.0.8, IMG-56, frozen pipeline with the user's permission)
 - The user: «Дозволяю змінити заморожений конвеєр фото: у чаті персонажа вибраний пресет (CUSTOM) замінює рядок «Стиль фото» персонажа, а «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.» `characterPhotoInput(presetStyle)`: with no style named in the request, a CUSTOM preset is the «Style:» line (`ImagePresetCompiler.styleLine`, one owner of what a preset means), and `compile(styleInPrompt)` says its cues no more; AUTO is unchanged. The fingerprint is unchanged (its scenes have no preset). Tag `photo-frozen-7.0.8`.
