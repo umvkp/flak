@@ -42,12 +42,15 @@ class GoogleApiClient internal constructor(
         val q = query?.let { " and $it" } ?: ""
         val url = driveBaseUrl.toHttpUrl().newBuilder()
             .addQueryParameter("pageSize", pageSize.toString())
-            .addQueryParameter("fields", "files(id,name,mimeType,modifiedTime,size,webViewLink,iconLink,thumbnailLink)")
+            .addQueryParameter("fields", "nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,iconLink,thumbnailLink)")
             .addQueryParameter("q", "trashed = false$q")
+            // GDOC-04: newest first, so the files a cut list keeps are the ones most likely meant.
+            .addQueryParameter("orderBy", "modifiedTime desc")
             .build()
         val request = Request.Builder().url(url).bearer().build()
         val text = call(request)
         val body = JSONObject(text)
+        lastSearchHadMore = body.optString("nextPageToken").isNotBlank()
         val arr = body.optJSONArray("files") ?: JSONArray()
         List(arr.length()) { i ->
             val f = arr.getJSONObject(i)
@@ -63,6 +66,10 @@ class GoogleApiClient internal constructor(
             )
         }
     }
+
+    /** Whether the last [listDriveFiles] left more files on Drive's next page (GDOC-04). */
+    @Volatile var lastSearchHadMore = false
+        private set
 
     /** Plain-text export of a Google Doc. Returns the rendered text. */
     suspend fun readDoc(fileId: String): Result<String> = runApi {
@@ -198,6 +205,19 @@ class GoogleApiClient internal constructor(
 
     companion object {
         private val ID = Regex("[A-Za-z0-9_-]{1,200}")
+        private val LINK_ID = Regex("/d/([A-Za-z0-9_-]{10,200})")
+        private val QUERY_ID = Regex("[?&]id=([A-Za-z0-9_-]{10,200})")
+
+        /**
+         * GDOC-01: a Drive, Docs or Sheets link as its file ID — what the user pastes is a link (`/document/d/<id>/edit`,
+         * `/spreadsheets/d/<id>`, `/file/d/<id>/view`, `open?id=<id>`), and «Invalid document ID» stopped it before any request.
+         * Anything else is returned trimmed, and checked where it is used.
+         */
+        fun fileId(text: String): String {
+            val t = text.trim()
+            if (!t.contains("google.com")) return t
+            return LINK_ID.find(t)?.groupValues?.get(1) ?: QUERY_ID.find(t)?.groupValues?.get(1) ?: t
+        }
 
         /** A Drive `q` clause for a name search, quotes and backslashes escaped as Drive requires. */
         fun nameContains(text: String): String = "name contains '" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
@@ -259,7 +279,18 @@ class GoogleApiClient internal constructor(
         catch (failure: Exception) { Result.failure(failure) }
 }
 
-class GoogleHttpError(val status: Int) : java.io.IOException("Google API HTTP $status")
+/**
+ * GDOC-03: what Google's answer means and what to do, never only «Google API HTTP 403». The response body is not in it (it can
+ * quote the file).
+ */
+class GoogleHttpError(val status: Int) : java.io.IOException(when (status) {
+    401 -> "Google access expired or was revoked (HTTP 401). Reconnect Google in Settings → Connectors."
+    403 -> "Google says this account has no access to the file (HTTP 403): it is not shared with this account, the owner limited it, or the connection lacks the permission. Ask the owner to share it, or reconnect Google."
+    404 -> "Google file not found (HTTP 404): check the ID or link — the file may be deleted, in the trash or not shared with this account."
+    429 -> "Google: too many requests right now (HTTP 429). Try again in a minute."
+    in 500..599 -> "Google is not answering properly right now (HTTP $status). Try again later."
+    else -> "Google API error (HTTP $status)."
+})
 
 data class DriveFile(
     val id: String,

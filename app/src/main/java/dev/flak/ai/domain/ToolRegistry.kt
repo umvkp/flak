@@ -60,6 +60,8 @@ object ToolRegistry {
         webLocal: Boolean,
         imageAvailable: Boolean,
         videoAvailable: Boolean = false,
+        /** OSINT-04: the main or a project chat works with sources ([ANALYSIS_TOOLS]); never a character's or an agent's own list. */
+        analysis: Boolean = false,
     ): Selection {
         if (!info.capabilities.tools) return Selection(emptyList(), JSONObject())
         return when (scope) {
@@ -97,6 +99,8 @@ object ToolRegistry {
                     if (webLocal) addAll(listOf("web_search", "url_reader"))
                     // Image generation is automatic in every chat once an image model exists.
                     if (imageAvailable) add("generate_image")
+                    // Google is offered only for the scopes the user granted (GoogleSheetsTools.specs); writes keep their preview.
+                    if (analysis) addAll(ANALYSIS_TOOLS)
                 }
                 Selection(local.specs(scope.project?.id).filter { it.name in names }, JSONObject())
             }
@@ -114,6 +118,21 @@ object ToolRegistry {
      * best-effort measure, not a guarantee: this is the backstop that holds even if a router
      * heuristic, a parser, or some future call site forgets to ask first.
      */
+    /**
+     * OSINT-04 (the user, 2026-10-22: «головний чат буде одним з основних інструментів для аналітики та OSINT», «довести до надійного
+     * робочого стану інтеграцію головного чату Flak із Google Drive та Google Docs»). Until then the main chat had web search and
+     * images only, and Google was an agent's alone (FlaK 3.0, direction 6).
+     */
+    val ANALYSIS_TOOLS: Set<String> = setOf("calculator", "current_datetime", "telegram_channel", "dataset_import", "dataset_query", "dataset_describe") +
+        dev.flak.ai.domain.connectors.GoogleSheetsTools.names + dev.flak.ai.domain.connectors.GoogleSheetsTools.DRIVE_IMPORT
+
+    /** Whether [scope] works with sources: the main or a project chat, unless its settings or the global default turn it off. */
+    fun analysis(scope: ConversationScope, settings: Map<String, String>): Boolean =
+        (scope is ConversationScope.Main || scope is ConversationScope.ProjectChat) &&
+            (dev.flak.ai.data.ChatConfig.of(scope.conversation).analysis ?: (settings[ANALYSIS_KEY] != "false"))
+
+    const val ANALYSIS_KEY = "analysisTools"
+
     fun imageAllowed(scope: ConversationScope): Boolean =
         when (scope) {
             is ConversationScope.AgentChat -> scope.agent.tools.split(',').map { it.trim() }.any { it == "generate_image" }

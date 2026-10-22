@@ -74,6 +74,9 @@ fun ChatSettingsSheet(vm: ChatViewModel, state: ChatUiState, pickModel: (String)
             ) { v -> update { it.copy(adaptation = v) } }
             Choice(stringResource(R.string.chat_settings_web_search), stringResource(R.string.chat_settings_global_value, if (global.web) on else off), listOf("true" to enabled, "false" to disabled), config.web?.toString()) { v -> update { it.copy(web = v?.toBooleanStrict()) } }
             Choice(stringResource(R.string.chat_settings_tools), stringResource(R.string.chat_settings_global_value, on), listOf("true" to enabled, "false" to disabled), config.tools?.toString()) { v -> update { it.copy(tools = v?.toBooleanStrict()) } }
+            // OSINT-04: research tools and rules in the main and project chats (a character and an agent have their own).
+            if (state.ownerType != ConversationType.CHARACTER && state.ownerType != ConversationType.AGENT && state.ownerType != ConversationType.ROOM)
+                Choice(stringResource(R.string.chat_settings_analysis), stringResource(R.string.chat_settings_global_value, on), listOf("true" to enabled, "false" to disabled), config.analysis?.toString()) { v -> update { it.copy(analysis = v?.toBooleanStrict()) } }
             val info = state.model?.info
             if (info?.reasoning?.supported == true)
                 Choice(

@@ -33,6 +33,8 @@
 
     <!-- Disconnect -->
     <string name="connectors_disconnect">Disconnect</string>
+    <string name="connectors_confirm_new">Preview new documents and spreadsheets</string>
+    <string name="connectors_confirm_new_hint">Reading never asks. A change to an existing Doc or spreadsheet is always shown first; turned off, a new one is created without its preview.</string>
 
     <!-- Help -->
     <string name="connectors_help_body">Drive is read access (agents can load a file or a spreadsheet into their data). Docs and Sheets can create and change documents and spreadsheets on your request, with a preview and confirmation before each change. If Google was connected before 6.0.0-rc.5, connect again to allow writing to Docs. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>

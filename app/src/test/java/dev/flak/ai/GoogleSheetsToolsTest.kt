@@ -189,4 +189,81 @@ class GoogleSheetsToolsTest {
         assertTrue(runCatching { tools.run(call("google_sheets_read", args), args) }.isFailure)
         assertEquals(0, server.requestCount)
     }
+
+    // GDOC-01…04 (the user, 2026-10-22: «Потрібно перевірити та довести до надійного робочого стану інтеграцію головного чату Flak із
+    // Google Drive та Google Docs»). What the user pastes is a link, not an ID: «Invalid document ID» before any request.
+    @Test fun aGoogleLinkIsReadAsItsFile() = test { server, tools, _ ->
+        val paragraph = JSONObject().put("paragraph", JSONObject().put("elements", JSONArray().put(JSONObject().put("textRun", JSONObject().put("content", "Звіт\n")))))
+        server.enqueue(MockResponse().setBody(JSONObject().put("body", JSONObject().put("content", JSONArray().put(paragraph))).toString()))
+        val args = JSONObject().put("document_id", "https://docs.google.com/document/d/1AbC_def-XYZ123/edit?usp=sharing")
+        assertEquals("Звіт\n", JSONObject(tools.run(call("google_docs_read", args), args)).getString("text"))
+        assertTrue(server.takeRequest().path!!.endsWith("/v1/documents/1AbC_def-XYZ123"))
+        server.enqueue(MockResponse().setBody("""{"values":[["a"]]}"""))
+        val sheet = JSONObject().put("spreadsheet_id", "https://docs.google.com/spreadsheets/d/9Sheet_ID-x/edit#gid=0").put("range", "A1:B2")
+        tools.run(call("google_sheets_read", sheet), sheet)
+        assertTrue(server.takeRequest().path!!.contains("/v4/spreadsheets/9Sheet_ID-x/values/"))
+        assertEquals("9Sheet_ID-x", GoogleApiClient.fileId("https://drive.google.com/file/d/9Sheet_ID-x/view"))
+        assertEquals("9Sheet_ID-x", GoogleApiClient.fileId("https://drive.google.com/open?id=9Sheet_ID-x"))
+        assertEquals("plain_id", GoogleApiClient.fileId(" plain_id "))
+    }
+
+    // A long Doc is read in parts: the rest is never lost behind «truncated».
+    @Test fun aLongDocIsReadInParts() = test { server, tools, _ ->
+        val long = "a".repeat(GoogleSheetsTools.MAX_DOC_CHARS) + "b".repeat(10)
+        val run = JSONObject().put("textRun", JSONObject().put("content", long))
+        val doc = JSONObject().put("body", JSONObject().put("content", JSONArray().put(JSONObject().put("paragraph", JSONObject().put("elements", JSONArray().put(run)))))).toString()
+        server.enqueue(MockResponse().setBody(doc)); server.enqueue(MockResponse().setBody(doc))
+        val first = JSONObject(tools.run(call("google_docs_read", JSONObject().put("document_id", "doc_1")), JSONObject().put("document_id", "doc_1")))
+        assertTrue(first.getBoolean("truncated"))
+        assertEquals(GoogleSheetsTools.MAX_DOC_CHARS, first.getInt("next_offset"))
+        val restArgs = JSONObject().put("document_id", "doc_1").put("offset", first.getInt("next_offset"))
+        val rest = JSONObject(tools.run(call("google_docs_read", restArgs), restArgs))
+        assertEquals("b".repeat(10), rest.getString("text"))
+        assertFalse(rest.getBoolean("truncated"))
+        assertFalse(rest.has("next_offset"))
+    }
+
+    // An error says what happened and what to do, never only «Google API HTTP 403».
+    @Test fun aGoogleErrorSaysWhatToDo() = test { server, tools, _ ->
+        val args = JSONObject().put("document_id", "doc_1")
+        fun failure(code: Int): String {
+            server.enqueue(MockResponse().setResponseCode(code).setBody("""{"error":{"message":"SECRET body"}}"""))
+            return runCatching { runBlocking { tools.run(call("google_docs_read", args, "c$code"), args) } }.exceptionOrNull()?.message.orEmpty()
+        }
+        assertTrue(failure(401), failure(401).contains("Reconnect Google"))
+        val denied = failure(403)
+        assertTrue(denied, denied.contains("no access") && denied.contains("owner"))
+        val missing = failure(404)
+        assertTrue(missing, missing.contains("not found") && missing.contains("ID or link"))
+        assertTrue(failure(429).contains("too many requests"))
+        assertFalse("the response body is not the message", failure(500).contains("SECRET"))
+    }
+
+    // A search says when Drive has more than one page, newest first: never a silent cut at 30.
+    @Test fun aDriveSearchSaysWhenThereAreMore() = test { server, tools, _ ->
+        server.enqueue(MockResponse().setBody("""{"files":[{"id":"d1","name":"План","mimeType":"application/vnd.google-apps.document"},{"id":"d2","name":"План","mimeType":"application/vnd.google-apps.document"}],"nextPageToken":"t2"}"""))
+        val args = JSONObject().put("name", "План")
+        val result = JSONObject(tools.run(call("google_drive_search", args), args))
+        assertTrue(result.getBoolean("more"))
+        assertEquals("two files share a name: both are listed with their IDs", listOf("d1", "d2"), (0 until 2).map { result.getJSONArray("files").getJSONObject(it).getString("id") })
+        assertEquals("modifiedTime desc", server.takeRequest().requestUrl!!.queryParameter("orderBy"))
+    }
+
+    // CONFIRM-01: turned off, a NEW Doc is created without its preview; a change to an existing one is still previewed.
+    @Test fun aNewDocMayGoWithoutItsPreviewAndAChangeNever() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val api = GoogleApiClient(OkHttpClient(), { "test-token" }, server.url("/v4/spreadsheets").toString(), server.url("/v1/documents").toString(), server.url("/drive/v3/files").toString())
+            val previews = mutableListOf<String>()
+            val tools = GoogleSheetsTools({ true }, api, { _, preview -> previews += preview; true }, confirmNew = { false })
+            server.enqueue(MockResponse().setBody("""{"documentId":"new-doc"}"""))
+            val create = JSONObject().put("title", "Звіт")
+            assertEquals("created", JSONObject(tools.run(call("google_docs_create", create), create)).getString("status"))
+            assertTrue("no preview for a new file", previews.isEmpty())
+            server.enqueue(MockResponse().setBody("""{"replies":[]}"""))
+            val append = JSONObject().put("document_id", "new-doc").put("text", "Ще рядок")
+            tools.run(call("google_docs_append", append, "c2"), append)
+            assertEquals("a change to an existing one is previewed", 1, previews.size)
+        }
+    }
 }

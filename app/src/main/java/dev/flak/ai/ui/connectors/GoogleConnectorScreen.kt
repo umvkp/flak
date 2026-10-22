@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import dev.flak.ai.domain.connectors.*
 import dev.flak.ai.ui.components.ScreenTopBar
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -37,7 +39,11 @@ import javax.inject.Inject
 class GoogleConnectorViewModel @Inject constructor(
     private val auth: GoogleAuth,
     private val registry: ConnectorsRegistry,
+    private val prefs: dev.flak.ai.data.Preferences,
 ) : ViewModel() {
+    /** CONFIRM-01: a new Doc or spreadsheet is previewed before it is created (default on); changes to existing ones always are. */
+    val confirmNew = prefs.values.map { it[GoogleSheetsTools.CONFIRM_NEW_KEY] != "false" }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    fun setConfirmNew(on: Boolean) = viewModelScope.launch { prefs.set(GoogleSheetsTools.CONFIRM_NEW_KEY, on.toString()) }
     val registryState = registry.state
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -64,6 +70,7 @@ fun GoogleConnectorRoute(onBack: () -> Unit, openDrive: () -> Unit, openDocs: ()
     val snapshot by vm.registryState.collectAsState()
     val busy by vm.busy.collectAsState()
     val error by vm.error.collectAsState()
+    val confirmNew by vm.confirmNew.collectAsState()
     val connected = snapshot.google is ConnectorStatus.Connected
     Scaffold(topBar = { ScreenTopBar(stringResource(R.string.connectors_google_title), onBack) }) { padding ->
         // The settings design system (SettingsKit): status and commands as rows in groups.
@@ -81,6 +88,10 @@ fun GoogleConnectorRoute(onBack: () -> Unit, openDrive: () -> Unit, openDocs: ()
                     SettingsRow(stringResource(R.string.connectors_service_drive), icon = dev.flak.ai.ui.components.FlakIcons.folder, onClick = openDrive)
                     SettingsRow(stringResource(R.string.connectors_service_docs), icon = dev.flak.ai.ui.components.FlakIcons.document, onClick = openDocs)
                     SettingsRow(stringResource(R.string.connectors_service_sheets), icon = dev.flak.ai.ui.components.FlakIcons.table, onClick = openSheets)
+                }
+            if (connected)
+                SettingsGroup(footer = stringResource(R.string.connectors_confirm_new_hint)) {
+                    dev.flak.ai.ui.components.SettingsSwitch(stringResource(R.string.connectors_confirm_new), checked = confirmNew, modifier = Modifier.testTag("google-confirm-new")) { vm.setConfirmNew(it) }
                 }
             SettingsFooter(stringResource(R.string.connectors_help_body))
         }

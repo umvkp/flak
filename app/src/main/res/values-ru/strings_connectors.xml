@@ -27,6 +27,8 @@
     <string name="connectors_service_sheets">Sheets</string>
 
     <string name="connectors_disconnect">Отключить</string>
+    <string name="connectors_confirm_new">Показывать новые документы и таблицы перед созданием</string>
+    <string name="connectors_confirm_new_hint">Чтение никогда не спрашивает. Изменение существующего документа или таблицы всегда показывается сначала; если выключить, новый документ или таблица создаётся без просмотра.</string>
 
     <string name="connectors_help_body">Drive — доступ к чтению (агенты могут загрузить файл или таблицу в свои данные). Docs и Sheets могут создавать и менять документы и таблицы по вашему запросу, с просмотром и подтверждением каждого изменения. Если Google подключён до версии 6.0.0-rc.5, подключите ещё раз, чтобы разрешить запись в Docs. Google Play services управляет согласием и обновлением токенов; токены отправляются только в API Google. Отключите коннектор, чтобы отозвать доступ.</string>
     <string name="connectors_android_setup">Для авторизации нужен Android-клиент в Google Cloud для dev.flak.ai и сертификата релиза, включённые API Drive/Docs/Sheets и разрешённый тестовый аккаунт или опубликованный экран согласия. Вставленный Web Client ID или custom-scheme redirect не поддерживается.</string>

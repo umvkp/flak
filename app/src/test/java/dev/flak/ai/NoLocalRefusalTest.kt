@@ -90,4 +90,24 @@ class NoLocalRefusalTest {
             assertEquals("Completed", reply.status)
         }
     }
+
+    /** OSINT-04: the research rules travel with the analysis tools in the main chat, and neither is sent where the chat turned them off. */
+    @Test fun researchRulesTravelWithTheAnalysisTools() = runBlocking {
+        val provider = Fixtures.seedProvider(dao, prefs)
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        fun send(c: Conversation): JSONObject = runBlocking {
+            TestServer.reset()
+            TestServer.handler = { TestServer.sse(Fixtures.chunk(answer), Fixtures.finish(), "[DONE]") }
+            dao.save(Message(conversationId = c.id, role = "user", text = "Що пишуть про цю подію різні джерела?"))
+            withTimeout(20_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings())!!.join(); engine.background.first { it == 0 } }
+            TestServer.requests.map { JSONObject(it.body.clone().readUtf8()) }.single { it.has("messages") && it.optBoolean("stream") }
+        }
+        fun tools(body: JSONObject) = body.optJSONArray("tools")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optJSONObject("function")?.optString("name").orEmpty() } }.orEmpty()
+        val on = send(Conversation.main().also { dao.save(it) })
+        assertTrue(on.toString().contains("Research work: keep apart what a source states"))
+        assertTrue(tools(on).toString(), tools(on).containsAll(listOf("telegram_channel", "dataset_query", "calculator")))
+        val off = send(Conversation.main().copy(chatConfig = ChatConfig(analysis = false).toJson()).also { dao.save(it) })
+        assertFalse(off.toString().contains("Research work:"))
+        assertTrue(tools(off).none { it in setOf("telegram_channel", "dataset_query", "calculator") })
+    }
 }

@@ -364,6 +364,7 @@
     <string name="chat_settings_global_value">Глобально (%1$s)</string>
     <string name="chat_settings_web_search">Пошук в інтернеті</string>
     <string name="chat_settings_tools">Інструменти</string>
+    <string name="chat_settings_analysis">Аналітика й OSINT</string>
     <string name="chat_settings_reasoning">Міркування</string>
     <string name="chat_settings_as_model">Як у моделі</string>
     <string name="chat_settings_effort_model_default">як у моделі</string>

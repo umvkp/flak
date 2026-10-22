@@ -35,6 +35,11 @@ data class ChatConfig(
     val selectedImagePreset: String? = null,
     /** Tools (image generation, web, device actions…) offered to the model in this chat. */
     val tools: Boolean? = null,
+    /**
+     * OSINT-04: analysis tools in the main or a project chat (calculator, date, public Telegram channels, the chat's own tables,
+     * Google Drive and Docs when connected) with their research rules; null = the global default (on).
+     */
+    val analysis: Boolean? = null,
     /** Use and update long-term memory (agents/characters) from this chat. */
     val memory: Boolean? = null,
     /** Character reference photos chosen for this chat's generations; null = the character's default set. */
@@ -71,6 +76,7 @@ data class ChatConfig(
                 imagePreset?.let { put("imagePreset", it) }
                 selectedImagePreset?.let { put("selectedImagePreset", it) }
                 tools?.let { put("tools", it) }
+                analysis?.let { put("analysis", it) }
                 memory?.let { put("memory", it) }
                 references?.let { put("references", JSONArray(it)) }
                 speechModel?.let { put("speechModel", it) }
@@ -99,6 +105,7 @@ data class ChatConfig(
                 imagePreset = str("imagePreset"),
                 selectedImagePreset = str("selectedImagePreset"),
                 tools = bool("tools"),
+                analysis = bool("analysis"),
                 memory = bool("memory"),
                 references = o.optJSONArray("references")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
                 speechModel = str("speechModel")?.takeIf { it.isNotBlank() },

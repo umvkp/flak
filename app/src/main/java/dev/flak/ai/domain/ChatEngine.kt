@@ -1889,7 +1889,8 @@ constructor(
         // The character may start a video itself only when its own video settings allow it.
         val videoAvailable = !inRoom && scopeNow is ConversationScope.CharacterChat &&
             dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, ToolRegistry.CHARACTER_VIDEO_TOOL, false) && characterVideoTarget(scopeNow) != null
-        val selection = ToolRegistry.select(scopeNow, info, localTools, web == WebAccess.LOCAL_TOOL, imageAvailable, videoAvailable)
+        val analysis = ToolRegistry.analysis(scopeNow, preferences.values.first())
+        val selection = ToolRegistry.select(scopeNow, info, localTools, web == WebAccess.LOCAL_TOOL, imageAvailable, videoAvailable, analysis)
         // The tool rules travel with the tools this request offers (ContextAssembler): a character «only on request»
         // got the photo-tool rules on every ordinary turn with no tool in the request (Ksyusha, 2026-10-12).
         val (summaryUsed, assembled) = boundedTextContext(scopeNow, provider, model, settings, regenerate, answer.id, info, jobId, web, notesTokens,
@@ -2141,7 +2142,7 @@ constructor(
                 // The first model's reasoning of the earlier steps belongs to it alone.
                 messages = if (step == 0) turnsJson(cacheLayout(assembled.turns, nextDialect, nextModel.id), nextDialect == Dialect.ANTHROPIC) else withoutReasoning(messages)
                 dialect = nextDialect
-                selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable)
+                selection = ToolRegistry.select(route.scopeNow, activeInfo, localTools, webLocal, imageAvailable, videoAvailable, ToolRegistry.analysis(route.scopeNow, preferences.values.first()))
                 tools = offeredTools(route.scopeNow, agent, activeInfo, selection, toolsAllowed)
                 // What the request asks of the model follows the model that now answers.
                 options = options.copy(

@@ -363,6 +363,7 @@
     <string name="chat_settings_global_value">Global (%1$s)</string>
     <string name="chat_settings_web_search">Web search</string>
     <string name="chat_settings_tools">Tools</string>
+    <string name="chat_settings_analysis">Analysis and OSINT</string>
     <string name="chat_settings_reasoning">Reasoning</string>
     <string name="chat_settings_as_model">Model default</string>
     <string name="chat_settings_effort_model_default">model default</string>
