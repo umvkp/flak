@@ -1271,6 +1271,9 @@ class VisualEngineTest {
         send(a, "зроби фото в кафе")
         seed(a, "user", "Іще зроби")
         seed(a, "assistant", "Фото не пішло, телефон зламався; я лежу під теплою лампою.")
+        // A made-up technical failure is the model's, as the out-of-role judgement reads it (P1-3), and that judgement keeps it out
+        // of the brief's exchange. Since IMG-59 «Ще» reads the exchange too: before, only «ще» skipping it kept this line out.
+        runBlocking { dao.history(a.id).last { it.role == "assistant" }.let { dao.messageMeta(it.id, JSONObject().put(dev.flak.ai.domain.OUT_OF_ROLE_META, "extraction").toString()) } }
         continuationDecision = JSONObject().put("action", "GENERATE_NEW").put("scene_continuation", true).put("shot_relation", "ANOTHER_FRAME")
         val next = send(a, "Ще")
         val prompt = runBlocking { visual.snapshotFor(next.id)!! }.prompt

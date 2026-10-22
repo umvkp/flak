@@ -10,10 +10,10 @@ internal object ImagePromptBudget {
     // were glued to the Appearance chunk and dropped with it whenever a face reference existed.
     private const val NAMES = "Subject|Appearance|Fixed visual traits|Current request|Current visual request|Reference images, in order|References|" +
         "Requested for this photo|Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Gaze|Hair|" +
-        "Clothing|Accessories|Capture|Camera|Light|Time|Style|Do not show|Latest user request"
+        "Clothing|Accessories|Capture|Camera height|Camera|Light|Time|Style|Do not show|Latest user request"
     private val labels = Regex("(?=\\b(?:$NAMES):\\s)")
     private val required = Regex("^(?:Subject|Appearance|Fixed visual traits|Current request|Current visual request|Reference images, in order|References|Requested for this photo|" +
-        "Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Clothing|Capture|Style|Do not show|Latest user request):")
+        "Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Clothing|Capture|Camera height|Style|Do not show|Latest user request):")
     private val useful = Regex("^(?:Gaze|Hair|Accessories|Camera|Light|Time):")
 
     fun limit(info: ModelInfo): Int? {
@@ -54,8 +54,10 @@ internal object ImagePromptBudget {
             throw PromptTooLong("Промпт ${prompt.length} символів перевищує ліміт моделі $ceiling; змініть генератор або скоротіть запит")
         }
         val identityText = Regex("(?i)^(?:Appearance|Fixed visual traits):")
+        // The reference line stands in for a written look it leaves out; a prompt with none had 95 characters added for nothing.
+        val replacesLook = identityReferenceAvailable && chunks.any { identityText.containsMatchIn(it) }
         val must = chunks.filter { required.containsMatchIn(it) && !(identityReferenceAvailable && identityText.containsMatchIn(it)) } +
-            if (identityReferenceAvailable) listOf("Appearance: preserve the exact canonical identity from the supplied face/body reference images.") else emptyList()
+            if (replacesLook) listOf("Appearance: preserve the exact canonical identity from the supplied face/body reference images.") else emptyList()
         val optional = chunks.filter { useful.containsMatchIn(it) }
         val extras = chunks.filterNot { it in must || it in optional || identityReferenceAvailable && identityText.containsMatchIn(it) }
         fun packet(parts: List<String>) = parts.joinToString("\n")

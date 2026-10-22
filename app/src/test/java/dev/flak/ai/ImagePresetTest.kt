@@ -116,6 +116,34 @@ class ImagePresetTest {
         assertNotEquals(images.prompt, chat.prompt)
     }
 
+    /**
+     * IMG-57 (the user, 2026-10-22: «Перевір, чи не суперечать новим інструкціям загальні пресети ракурсу, кадрування або пози.
+     * Усунь конфлікти для селфі, не змінюючи поведінку інших типів фото»). «Not a phone snapshot» (REAL_PHOTO) and «gaze follows the
+     * action, not arranged for the camera» (CANDID) describe someone else's camera; a selfie is her front camera's. Other frames keep
+     * the IMG-56 lines word for word, CANDID with the words of a real photo.
+     */
+    @Test fun aSelfieSaysEveryPresetAsHerFrontCameraAndOtherFramesAsBefore() {
+        val all = setOf(ImagePreset.REAL_PHOTO, ImagePreset.RAW_PHONE, ImagePreset.CANDID, ImagePreset.MINIMAL_PROCESSING)
+        assertEquals("a real camera photograph, not a phone snapshot: a proper camera and lens, true-to-life colour, physically plausible light, natural depth of field and crisp detail; no illustration or CGI look",
+            ImagePresetCompiler.styleLine(setOf(ImagePreset.REAL_PHOTO)))
+        // The user, 2026-10-22: «персонажі мають бути максимально подібними до реальних людей» — CANDID alone said no word of a real photo.
+        assertEquals("a real photograph of a candid, unposed moment caught as it happens: posture and gaze follow what she is doing, not arranged for the camera; real skin and hair texture, no staged gestures; identity, clothing and setting as specified",
+            ImagePresetCompiler.styleLine(setOf(ImagePreset.CANDID)))
+        val selfie = ImagePresetCompiler.styleLine(all, selfie = true)!!
+        assertFalse(selfie, selfie.contains("not a phone snapshot") || selfie.contains("not arranged for the camera") || selfie.contains("proper camera and lens"))
+        assertTrue(selfie, selfie.contains("as her phone's front camera records it") && selfie.contains("a real, unposed, spontaneous selfie"))
+        assertEquals("RAW_PHONE and MINIMAL_PROCESSING already fit a selfie",
+            ImagePresetCompiler.styleLine(setOf(ImagePreset.RAW_PHONE, ImagePreset.MINIMAL_PROCESSING)),
+            ImagePresetCompiler.styleLine(setOf(ImagePreset.RAW_PHONE, ImagePreset.MINIMAL_PROCESSING), selfie = true))
+        // Outside the style line (AUTO, the main chat) CANDID's cue says a selfie's gaze too.
+        val asked = "Зроби невимушене селфі дівчини в кав'ярні"
+        val cue = ImagePresetCompiler.compile(asked, custom(ImagePreset.CANDID), false, model("a"), emptyList(), JSONObject(), asked).prompt
+        assertTrue(cue, cue.contains("an unposed selfie") && cue.contains("looking into the lens or at the screen"))
+        assertFalse(cue, cue.contains("posture and gaze follow the action"))
+        val portrait = ImagePresetCompiler.compile("Person walking outdoors", custom(ImagePreset.CANDID), false, model("a"), emptyList(), JSONObject()).prompt
+        assertTrue("another frame keeps its cue", portrait.contains("Let posture and gaze follow the action"))
+    }
+
     @Test fun editWithPhotoPresetKeepsSourceComposition() {
         val result = ImagePresetCompiler.compile("Make this photo more natural", custom(ImagePreset.RAW_PHONE), true,
             model("vendor/a"), listOf("source"), JSONObject())

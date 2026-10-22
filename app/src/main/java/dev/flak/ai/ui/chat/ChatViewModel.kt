@@ -557,6 +557,12 @@ constructor(
             .getOrDefault(emptyList())
 
     private var loadedDraftFor: String? = "unset"
+    /**
+     * CHAT-01: the chat and the text typed in it that updateDraft has not written yet. A switch to another chat within the
+     * 300 ms wait dropped that write, and the chat kept an older draft or none (the user, 2026-10-22: «чи не губиться текст у полі
+     * введення під час … перемикання чатів»). Emptied when the text is written, sent or cleared.
+     */
+    private var unwrittenDraft: Pair<String, String>? = null
     private var draftEditRevision = 0L
     private var attachmentEditRevision = 0L
     // The chat selection (Session.selectionEpoch) the user last edited the draft / attachments in.
@@ -567,6 +573,8 @@ constructor(
     private var attachmentEditEpoch = -1L
 
     private suspend fun loadDraft(id: String?) {
+        // What was typed in the chat the user leaves and not yet written (the 300 ms wait of updateDraft) is that chat's draft now.
+        unwrittenDraft?.takeIf { it.first != id }?.let { (chat, text) -> unwrittenDraft = null; dao.draft(chat, text) }
         if (id == loadedDraftFor) return
         loadedDraftFor = id
         val epoch = session.selectionEpoch()
@@ -670,6 +678,7 @@ constructor(
         draftEditEpoch = session.selectionEpoch()
         draft.value = value
         draftJob?.cancel()
+        unwrittenDraft = session.current.value?.let { it to value }
         val selection = session.selectionEpoch()
         draftJob =
             viewModelScope.launch {
@@ -679,6 +688,7 @@ constructor(
                 val c = ensureConversation()
                 if (session.selectionEpoch() != selection) return@launch
                 dao.draft(c.id, value)
+                if (unwrittenDraft == c.id to value) unwrittenDraft = null
             }
     }
 
@@ -1453,6 +1463,7 @@ constructor(
     /** Empties the composer (text and attachments); the field keeps focus (keyed replacement, as before). */
     private fun clearComposer() {
         draftJob?.cancel()
+        unwrittenDraft = null
         draftEditRevision++
         draft.value = ""
         draftGeneration.update { it + 1 }
@@ -1547,6 +1558,7 @@ constructor(
         // The command leaves the field first: text typed once the divider is shown is never wiped by
         // the slower clean-up below.
         draftJob?.cancel()
+        unwrittenDraft = null
         draftEditRevision++
         draft.value = ""
         draftGeneration.update { it + 1 }

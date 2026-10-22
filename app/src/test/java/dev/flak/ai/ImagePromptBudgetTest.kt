@@ -143,4 +143,34 @@ class ImagePromptBudgetTest {
         assertTrue(result.contains("Latest user request: Роздягнися"))
         assertFalse(result.contains("дубль канону"))
     }
+
+    /**
+     * The user, 2026-10-22: «оптимізуй промти кількість символів які йдуть генератору чи моделі». Backup 05:08, 21:28: «Current
+     * visual request: taking a quick selfie while she waits at the checkout with her shopping» and «action: …» the same words twice,
+     * «Point of view: Ксюша takes this photo herself.» under a selfie's own Capture line. Each said once; nothing of the scene lost.
+     */
+    @Test fun aPhotoPromptSaysEachThingOnce() {
+        val activity = "taking a quick selfie while she waits at the checkout with her shopping"
+        fun input(type: String, takenBy: String) = dev.flak.ai.domain.character.characterPhotoInput(
+            name = "Ксюша",
+            identity = dev.flak.ai.domain.character.VisualIdentity(),
+            scene = dev.flak.ai.domain.character.VisualScene(location = "a small market, at the checkout", action = activity, heldObjects = "a jar of honey"),
+            request = dev.flak.ai.domain.character.PhotoRequest(type, "", activity, null, null, false,
+                if (type == "SELFIE") dev.flak.ai.domain.character.PhotoCapture.SELFIE else dev.flak.ai.domain.character.PhotoCapture.PHOTO_OF_CHARACTER),
+            currentRequest = "",
+            referenceLabels = listOf("IDENTITY_PRIMARY_FACE"),
+            freshScene = false,
+            shotRelation = dev.flak.ai.domain.visual.ShotRelation.ANOTHER_FRAME,
+            style = "", natural = true, avoid = emptyList(),
+            cast = dev.flak.ai.domain.character.PhotoCast("", takenBy, composition = "waist-up, at her eye level"),
+        )
+        val selfie = input("SELFIE", "SELF")
+        assertEquals(selfie, 1, Regex(Regex.escape(activity)).findAll(selfie).count())
+        assertFalse("the selfie's Capture line says whose camera it is: $selfie", selfie.contains("Point of view:"))
+        assertTrue(selfie, selfie.contains("Capture: SELFIE") && selfie.contains("props: a jar of honey"))
+        assertTrue(selfie, selfie.contains("Another natural moment in the current scene: keep the place and the objects in it; follow the composition above."))
+        val taken = input("PORTRAIT", "USER")
+        assertTrue("someone else's photo keeps its point of view: $taken", taken.contains("Point of view: the user takes this photo of Ксюша"))
+        assertEquals(taken, 1, Regex(Regex.escape(activity)).findAll(taken).count())
+    }
 }

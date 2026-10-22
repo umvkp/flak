@@ -368,7 +368,9 @@ object CharacterImagePromptCompiler {
 
     private val cameras =
         mapOf(
-            "SELFIE" to listOf("front phone camera held at arm's length, slightly above eye level", "front camera at chest height, slight low angle", "front camera held to the side, three-quarter face"),
+            // A repeated shot sends its camera to the generator («Camera: …»): a selfie's is in front of her at her eye level (IMG-57,
+            // IMG-58); «held to the side, three-quarter face» and «slightly above eye level» were someone else's angle and height.
+            "SELFIE" to listOf("front phone camera at arm's length in front of her face, eye level", "front camera at arm's length, eye level, face and shoulders filling the frame", "front camera at arm's length, eye level, a little more of the place behind her"),
             "PORTRAIT" to listOf("rear phone camera, head and shoulders, eye level", "rear camera, waist-up, slight side angle", "rear camera from a short distance, off-center framing"),
             "FULL_BODY" to listOf("rear phone camera from about three meters, full figure, eye level", "rear camera from slightly below, full figure with surroundings", "rear camera, full figure, subject off-center"),
             "MIRROR" to listOf("phone held in front of a mirror, phone visible in the reflection", "mirror shot from the hip, phone partly covering the face", "mirror shot at an angle, room visible"),
@@ -388,7 +390,7 @@ object CharacterImagePromptCompiler {
      */
     private val naturalCameras =
         mapOf(
-            "SELFIE" to listOf("phone held up in one hand, whatever framing that gives", "phone raised without carefully composing the shot", "phone held out to the side, ordinary arm's-length framing"),
+            "SELFIE" to listOf("front camera at arm's length, ordinary unposed framing", "front camera at arm's length, not carefully composed", "front camera at arm's length, a little off-centre"),
             "PORTRAIT" to listOf("phone held up at whatever distance felt natural, unremarkable framing", "quick phone shot, not carefully composed", "ordinary phone framing, nothing centred on purpose"),
             "FULL_BODY" to listOf("phone held back to fit them in, ordinary framing", "quick full-length phone shot, not carefully composed", "phone at whatever distance fit the room"),
             "OUTFIT" to listOf("phone held up to show the outfit, ordinary framing", "quick phone shot of the outfit, not carefully composed"),
@@ -1146,7 +1148,7 @@ constructor(
         // «Невимушений момент» діє й тоді, коли бриф пише Composition. AUTO лишається як зараз.»). A style the request names in words
         // (context.style) still wins over the selected preset.
         val presetStyle = if (context.style == null && context.preset.mode == dev.flak.ai.domain.visual.PresetMode.CUSTOM)
-            dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(context.preset.presets) else null
+            dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(context.preset.presets, selfie = photoRequest.capture == PhotoCapture.SELFIE) else null
         val providerPrompt = characterPhotoInput(
             name = character.name,
             identity = identity,
@@ -1330,6 +1332,24 @@ internal fun wholeWords(text: String, limit: Int): String =
 /** A composition that is a shot of her reflection. */
 private val MIRROR_SHOT = Regex("(?iu)(mirror|дзеркал|зеркал)")
 
+/** The phone a value names: in a front-camera selfie it is the camera, said by the Capture line only (IMG-57). */
+private val PHONE = Regex("(?iu)\\b(phone|smartphone|cellphone)s?\\b")
+
+/**
+ * [text] without its clauses that name the phone. Backup 2026-10-22 05:08, Ksyusha: the brief put her selfie's phone in her pose
+ * («phone raised at arm's length a little above eye level») and her hands («phone in one hand»), and the generator drew her taking
+ * a selfie, seen from the side, or a second phone in her free hand.
+ */
+internal fun withoutThePhone(text: String): String =
+    Regex("[^,;]+[,;]?").findAll(text).map { it.value }.filterNot { PHONE.containsMatchIn(it) }
+        .joinToString("").trim().trimEnd(',', ';').trim()
+
+/** The front camera's view of a selfie that is not a mirror shot, and what it never is (IMG-57). */
+private const val SELFIE_VIEW = "the front camera in front of her face: her face and upper body toward the lens in a close or medium shot, looking into it or at the screen; never a view of her from the side, from behind or from a distance holding a phone"
+
+/** A composition that puts the camera above or below her: the height is the request's own (IMG-58). */
+private val CAMERA_ABOVE_OR_BELOW = Regex("(?iu)(above|overhead|from below|below her|low[- ]angle|high[- ]angle|top[- ]down|bird'?s[- ]eye|worm'?s[- ]eye|looking (?:down|up) at|floor[- ]level|ground[- ]level|from the floor|зверху|згори|знизу|з висок|з висоти|сверху|снизу)")
+
 internal fun characterPhotoInput(
     name: String,
     identity: VisualIdentity,
@@ -1356,6 +1376,11 @@ internal fun characterPhotoInput(
     presetStyle: String? = null,
 ): String = buildString {
     val environment = request.type == "ENVIRONMENT"
+    val mirror = request.type == "MIRROR" || MIRROR_SHOT.containsMatchIn(cast?.composition.orEmpty())
+    // IMG-57: a selfie that is not a mirror shot is her front camera's own view. The phone that takes it is said once, by the
+    // Capture line; in her pose, her hands or the change it was a phone the generator drew, and someone else's view of her.
+    val frontCamera = request.capture == PhotoCapture.SELFIE && !mirror
+    fun shown(value: String) = if (frontCamera) withoutThePhone(value) else value
     if (environment) {
         if (name.isNotBlank()) append("Photo taken by ").append(name.trim()).append(".\n")
     } else {
@@ -1385,8 +1410,11 @@ internal fun characterPhotoInput(
         append(".\n")
         if (conciseAppearance.isNotBlank()) append("Appearance: ").append(conciseAppearance).append(".\n")
     }
+    val sceneShown = if (frontCamera) scene.copy(action = shown(scene.action), posture = shown(scene.posture), heldObjects = shown(scene.heldObjects)) else scene
     if (currentRequest.isNotBlank()) append("Current request: ").append(currentRequest.trim()).append('\n')
-    else if (request.scene.isNotBlank()) append("Current visual request: ").append(request.scene.trim()).append('\n')
+    // Said once: the brief's activity is both the visual request and the scene's action (7.0.9 backup: 21:28 had it twice).
+    else if (shown(request.scene).isNotBlank() && !shown(request.scene).trim().equals(sceneShown.action.trim(), ignoreCase = true))
+        append("Current visual request: ").append(shown(request.scene).trim()).append('\n')
     // Per-image roles: the model must know which reference is the face and which is only a look.
     if (legend.isNotBlank()) append(legend.trim()).append('\n')
     else if (referenceLabels.isNotEmpty()) {
@@ -1401,20 +1429,21 @@ internal fun characterPhotoInput(
             }
         }.joinToString(", ")).append(".\n")
     }
-    if (change.isNotBlank()) append("Requested for this photo: ").append(change.trim()).append('\n')
+    if (shown(change).isNotBlank()) append("Requested for this photo: ").append(shown(change).trim()).append('\n')
     // The shot the request asks for: where the camera is and what the picture is centred on (PhotoCast.composition).
     cast?.composition?.takeIf { it.isNotBlank() && !environment }?.let {
         append("Composition: ").append(it.trim().take(400)).append(". This is what the photo shows and from where; it outranks the defaults below.\n")
     }
-    val summary = visualSceneSummary(scene)
+    val summary = visualSceneSummary(sceneShown)
     if (summary.isNotBlank()) append(if (freshScene) "Current scene: " else "Scene continuity: ")
         .append(summary).append(". Latest request overrides these defaults.\n")
     if (!freshScene) when (shotRelation) {
         ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment: the same pose, outfit, place, light and framing as the previous photo in this chat; change only what the current request asks.\n")
         ShotRelation.ANOTHER_ANGLE -> append("The same moment as the previous photo, seen from another camera angle: keep the pose, outfit, place, light and objects; only the viewpoint and framing change.\n")
-        ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: preserve the person's identity, relevant place and persistent objects; ")
+        // Her identity is the Subject line's; the composition outranks the defaults on its own line.
+        ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: keep the place and the objects in it; ")
             .append(if (cast?.composition.isNullOrBlank()) "the pose, expression, gaze, hands, framing and camera angle may vary naturally.\n"
-                else "follow the requested composition above.\n")
+                else "follow the composition above.\n")
         else -> append(
             // Transient scene state (outfit, pose, place) never outranks the latest request: when
             // the current instruction names one, the previous photo's version must not be sent.
@@ -1430,10 +1459,13 @@ internal fun characterPhotoInput(
     when (request.capture) {
         // A mirror selfie is her reflection, not the front camera at arm's length: Pixel 10 rc.24 23:41 sent «full-length mirror
         // selfie» in the composition next to «front camera at arm's-length» (the user's permission, docs/PHOTO_FREEZE.md).
-        PhotoCapture.SELFIE -> if (request.type == "MIRROR" || MIRROR_SHOT.containsMatchIn(cast?.composition.orEmpty()))
-            // One hand is the phone's, the other her only free one (the user, 2026-10-19: «селфі а не 3 руки»).
-            append("Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in one hand showing in the reflection, her other hand the only free one; no separate photographer.\n")
-            else append("Capture: SELFIE — taken by the subject with the front camera at arm's-length, one hand holding the phone, her other hand the only free one; no separate photographer.\n")
+        // One hand is the phone's, the other her only free one (the user, 2026-10-19: «селфі а не 3 руки»). IMG-57 (the user,
+        // 2026-10-22: «результат виглядав як фотографія, зроблена самою фронтальною камерою телефона … телефон і рука зазвичай не
+        // видні в кадрі … Залиш окрему логіку для селфі в дзеркалі»): «one hand holding the phone» was a phone the generator drew,
+        // and her seen from the side taking a selfie (21:28–21:32). The picture is the camera's own view; a mirror shows the phone.
+        PhotoCapture.SELFIE -> if (mirror)
+            append("Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.\n")
+            else append("Capture: SELFIE — her front camera's own view from arm's length at her eye level; the phone and its hand are out of the picture, her other hand the only free one.\n")
         PhotoCapture.CHARACTER_HOLDING_PHONE -> append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
         // One owner of how the photo is taken: when the brief read who takes it, «Point of view» below says it. Both together told
         // the generator «no phone» and «she takes it with the phone set up», and Yulia's photo came with a phone on a stand in it.
@@ -1451,15 +1483,24 @@ internal fun characterPhotoInput(
             "USER" -> append("Point of view: the user takes this photo of ").append(subject).append("; the user is behind the camera, not in the frame.\n")
             "OTHER" -> append("Point of view: ").append(cast.takenByWho.ifBlank { "someone else present" }).append(" takes this photo; they are behind the camera, not in the frame.\n")
             "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds the camera.\n")
-            "SELF" -> append("Point of view: ").append(subject).append(
-                if (request.capture == PhotoCapture.SELFIE) " takes this photo herself.\n"
-                else " takes this photo herself with the phone propped up or on a timer outside the frame (in a mirror shot it shows only in the mirror); not held at arm's length, and no phone or stand in the picture.\n")
+            // A selfie's own Capture line says whose camera it is.
+            "SELF" -> if (request.capture != PhotoCapture.SELFIE) append("Point of view: ").append(subject)
+                .append(" takes this photo herself with the phone propped up or on a timer outside the frame (in a mirror shot it shows only in the mirror); not held at arm's length, and no phone or stand in the picture.\n")
         }
     }
+    // IMG-58 (the user, 2026-10-22: «фото ксюші вигляд мають наче я фоткаю її з висока»; at 21:42 «я прямо стою не зверху»): of seven
+    // photos the user took in the yard four came from above — «at chest height» (whose chest?) and «chin slightly lifted toward the
+    // camera». Someone else's camera is at her height unless the request or its composition puts it above or below her.
+    if (!environment && request.capture != PhotoCapture.SELFIE && !CAMERA_ABOVE_OR_BELOW.containsMatchIn(cast?.composition.orEmpty() + " " + currentRequest))
+        append("Camera height: at her eye level or lower, never looking down at her.\n")
     // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.
     val framingRepeatsCapture = request.capture == PhotoCapture.SELFIE &&
         framing.lowercase().replace("phone photo", "").replace(",", "").trim() in setOf("", "selfie")
-    if (framing.isNotBlank() && !framingRepeatsCapture) append("Camera: ").append(framing.trim()).append(".\n")
+    // IMG-57: what her front camera sees, said in full where the generator takes it; a generator with a short prompt limit keeps
+    // the Capture line and may leave this out (ImagePromptBudget: «Camera» is useful, not required).
+    val camera = listOfNotNull(framing.trim().takeIf { it.isNotBlank() && !framingRepeatsCapture },
+        SELFIE_VIEW.takeIf { frontCamera }).joinToString("; ")
+    if (camera.isNotBlank()) append("Camera: ").append(camera).append(".\n")
     // Her face is in the photo only when the request or its composition shows it: an expression line asked for a face, and a
     // request for her back came with her face turned to the camera (the user, 2026-10-15: «це не обов'язково, якщо я цього не прошу»).
     if (!environment && cast?.faceInFrame == false) append("Her face is not in this photo unless the composition shows it.\n")

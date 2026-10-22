@@ -142,16 +142,27 @@ object ImagePresetCompiler {
      * photo's style line in place of hers. Each said in its own words, so the presets differ: before, her «RAW-like phone snapshot»
      * line stood in every prompt, REAL_PHOTO added one sentence that said the same and CANDID yielded to the brief's Composition
      * (Pixel 10, 7.0.6, 21:25–21:55: eleven photos, three presets, the same photo). null when no preset sets a style.
+     *
+     * [selfie]: her own photo (a front-camera or a mirror selfie, IMG-57). «Not a phone snapshot» and «gaze … not arranged for the
+     * camera» describe someone else's camera, so REAL_PHOTO and CANDID say themselves as her phone records her. CANDID alone left no
+     * word of a real photo in the prompt (the user, 2026-10-22: «персонажі мають бути максимально подібними до реальних людей»).
      */
-    fun styleLine(presets: Set<ImagePreset>): String? = ImagePreset.entries.filter { it in presets }.mapNotNull { preset ->
+    fun styleLine(presets: Set<ImagePreset>, selfie: Boolean = false): String? = ImagePreset.entries.filter { it in presets }.mapNotNull { preset ->
         when (preset) {
-            ImagePreset.REAL_PHOTO -> "a real camera photograph, not a phone snapshot: a proper camera and lens, true-to-life colour, physically plausible light, natural depth of field and crisp detail; no illustration or CGI look"
+            ImagePreset.REAL_PHOTO -> if (selfie) "a true-to-life photograph as her phone's front camera records it: true-to-life colour, physically plausible light, crisp detail and real skin texture; no illustration or CGI look"
+                else "a real camera photograph, not a phone snapshot: a proper camera and lens, true-to-life colour, physically plausible light, natural depth of field and crisp detail; no illustration or CGI look"
             ImagePreset.RAW_PHONE -> "an ordinary unprocessed phone photo: natural exposure and white balance, phone perspective and sensor noise; no beauty retouch, synthetic bokeh or artificial HDR"
-            ImagePreset.CANDID -> "a candid, unposed moment caught as it happens: posture and gaze follow what she is doing, not arranged for the camera; no staged gestures, identity, clothing and setting as specified"
+            ImagePreset.CANDID -> if (selfie) "a real, unposed, spontaneous selfie snapped in the middle of what she is doing: a natural expression and posture, not a model pose or a staged gesture, looking into the lens or at the screen; real skin and hair texture; identity, clothing and setting as specified"
+                else "a real photograph of a candid, unposed moment caught as it happens: posture and gaze follow what she is doing, not arranged for the camera; real skin and hair texture, no staged gestures; identity, clothing and setting as specified"
             ImagePreset.MINIMAL_PROCESSING -> "minimal processing: no beauty retouch, artificial HDR or aggressive sharpening; skin, hair and fabric texture as the camera records them"
             ImagePreset.PRESERVE_FRAME -> null
         }
     }.takeIf { it.isNotEmpty() }?.joinToString("; ")
+
+    /** A selfie, by the prompt's Capture line (a character photo) or the user's own words (IMG-57). */
+    private fun selfie(prompt: String, userRequest: String): Boolean =
+        prompt.contains("\nCapture: SELFIE") || prompt.contains("\nCapture: MIRROR SELFIE") ||
+            dev.flak.ai.domain.character.PhotoCapture.namesSelfie(userRequest)
 
     /**
      * An explicit instruction in the user's words wins over a cosmetic preset default. [styleInPrompt]: the presets already are the
@@ -213,7 +224,11 @@ object ImagePresetCompiler {
                 "Make the image physically plausible as a real camera photo of this scene."
         if (meaning.compositionBehavior == CompositionBehavior.NATURAL_ACTION && !wantsPose && !wantsStudio && !edit && !styleInPrompt)
             // «hand contact» asked the generator for hands the scene did not have (presets audit, 2026-10-19, three hands).
-            cues["composition"] = "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
+            // A selfie's gaze is the lens or the screen, not the action (IMG-57).
+            cues["composition"] = if (selfie(prompt, userRequest))
+                "Capture an unposed selfie within the requested scene: a natural expression and posture, looking into the lens or at the screen; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
+                    "Within the requested scene, show an unposed selfie: a natural expression and posture, looking into the lens or at the screen; preserve specified identity, clothing and setting. Do not invent defects."
+            else "Capture an unposed moment within the requested scene. Let posture and gaze follow the action, with plausible contact; keep identity, clothing and setting as specified. Avoid staged gestures or artificial defects." to
                 "Within the requested scene, show an unposed moment. Let posture and gaze follow the action, with plausible contact; preserve specified identity, clothing and setting. Do not invent defects."
         if (meaning.processingLevel == ProcessingLevel.MINIMAL && !wantsBeauty && !wantsCinematic && !styleInPrompt)
             cues["processing"] = "Avoid visible beauty retouch, artificial HDR and aggressive sharpening; do not add defects." to

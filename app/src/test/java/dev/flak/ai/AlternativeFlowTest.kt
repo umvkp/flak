@@ -224,8 +224,8 @@ class AlternativeFlowTest {
             return helperBodies.drop(before).last()
         }
         for (capture in listOf(
-            "Capture: SELFIE — taken by the subject with the front camera at arm's-length, one hand holding the phone, her other hand the only free one; no separate photographer.",
-            "Capture: MIRROR SELFIE — the subject photographs her own reflection in a mirror, the phone in one hand showing in the reflection, her other hand the only free one; no separate photographer.",
+            "Capture: SELFIE — her front camera's own view from arm's length at her eye level; the phone and its hand are out of the picture, her other hand the only free one.",
+            "Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.",
         )) {
             val asked = askFor(capture)
             assertTrue(asked, asked.contains("no hand or arm covers anything"))

@@ -567,7 +567,7 @@ class MediaRecoveryTest {
         assertFalse("never the front camera next to a mirror shot: $mirror", mirror.contains("front camera at arm's-length"))
         briefAnswer = """{"photo_type":"SELFIE","location":"kitchen","composition":"close selfie from arm's length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь селфі").status)
-        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — taken by the subject with the front camera at arm's-length"))
+        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — her front camera's own view from arm's length"))
     }
 
     /**
@@ -582,13 +582,14 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"SELFIE","location":"bathroom","composition":"close selfie from arm's length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь селфі").status)
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue(prompt, prompt.contains("one hand holding the phone, her other hand the only free one"))
+        // IMG-57: the phone and its hand are out of the selfie's picture; the other hand is still the only free one.
+        assertTrue(prompt, prompt.contains("the phone and its hand are out of the picture") && prompt.contains("her other hand the only free one"))
         assertTrue("two arms in all", prompt.contains("two arms, two hands with five fingers each"))
         val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
         assertTrue("the brief is told that a selfie's phone takes a hand", brief.contains("in a SELFIE or a mirror shot one of her two hands holds the phone"))
         briefAnswer = """{"photo_type":"SELFIE","location":"a room in front of a mirror","composition":"mirror selfie, full length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь селфі в дзеркалі").status)
-        assertTrue(imageBodies().last().getString("prompt").contains("the phone in one hand showing in the reflection, her other hand the only free one"))
+        assertTrue(imageBodies().last().getString("prompt").contains("the phone in one hand held toward the mirror and showing in it, her other hand the only free one"))
     }
 
     /** IMG-48: the reference gives only her face; her body is the profile's, sent in English as the brief wrote it. */
@@ -771,14 +772,108 @@ class MediaRecoveryTest {
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
         assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("RAW-like"))
-        assertTrue(style(real), style(real).contains("a real camera photograph, not a phone snapshot") && !style(real).contains("RAW-like"))
-        assertTrue(style(candid), style(candid).contains("a candid, unposed moment") && !style(candid).contains("RAW-like"))
+        // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
+        // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
+        assertTrue(style(real), style(real).contains("a true-to-life photograph as her phone's front camera records it") && !style(real).contains("RAW-like"))
+        assertFalse(style(real), style(real).contains("not a phone snapshot"))
+        assertTrue(style(candid), style(candid).contains("a real, unposed, spontaneous selfie") && !style(candid).contains("RAW-like"))
+        assertFalse(style(candid), style(candid).contains("not arranged for the camera"))
         assertTrue("CANDID stands next to the brief's Composition", candid.contains("\nComposition: "))
         assertEquals("three presets, three styles", 3, setOf(style(auto), style(real), style(candid)).size)
         assertFalse("the preset is said once", real.contains("Keep camera capture and physical lighting plausible") || candid.contains("Capture an unposed moment"))
         // A style the request names in its own words still wins over the selected preset.
         val named = photo("Зроби кінематографічне фото біля каси", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
         assertFalse(style(named), style(named).contains("a candid, unposed moment"))
+    }
+
+    /**
+     * IMG-57 (frozen pipeline; the user, 2026-10-22: «коли користувач просить селфі, генератор часто створює фото, на якому
+     * персонажа видно збоку або здалеку, ніби інша людина фотографує його в момент, коли він робить селфі»). Backup 2026-10-22
+     * 05:08, Ksyusha, Seedream 4.5, 21:25–21:32: the brief put the phone in her pose («phone raised at arm's length a little above
+     * eye level») and in her hands («phone in one hand»), the Capture line said «one hand holding the phone»; three of four selfies
+     * came as a photo of her taking a selfie seen from the side, the fourth with a second phone in her free hand. The brief's own
+     * answer of 21:28, the user's words as typed.
+     */
+    @Test fun aSelfieIsWhatHerFrontCameraSees() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"SELFIE","location":"inside a small neighborhood market, standing at the checkout counter with shelves of goods behind her","activity":"taking a quick selfie while she waits at the checkout with her shopping","posture":"standing at the counter, turned slightly toward the counter, phone raised at arm's length a little above eye level","held_objects":"phone in one hand; a small bag with honey and croissants in the other","clothing":"a casual jacket over a top, a shoulder bag strap across her chest","composition":"arm's-length selfie at the checkout, waist-up framing with the counter and shelves of the market behind her","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman","change":"another selfie moment at the checkout, phone in hand"}"""
+        assertEquals("Completed", send(c, "Ксюнь скинеш фото? ").status)
+        val selfie = imageBodies().last().getString("prompt")
+        assertTrue(selfie, selfie.contains("Capture: SELFIE — her front camera's own view from arm's length at her eye level"))
+        assertTrue(selfie, selfie.contains("the phone and its hand are out of the picture"))
+        assertTrue("one hand is the phone's (IMG-46): $selfie", selfie.contains("her other hand the only free one"))
+        assertTrue(selfie, selfie.contains("Camera: the front camera in front of her face: her face and upper body toward the lens in a close or medium shot, looking into it or at the screen; never a view of her from the side, from behind or from a distance holding a phone."))
+        // The phone that takes it is the Capture line's alone: never her pose, her props or the change.
+        assertFalse("no phone in her pose or hands: $selfie", Regex("(?i)\\bphone (in|raised|held)|holding the phone").containsMatchIn(selfie.substringBefore("Capture: ")))
+        assertTrue("what else she holds stays: $selfie", selfie.contains("a small bag with honey and croissants in the other"))
+        assertTrue("the rest of her pose stays: $selfie", selfie.contains("pose: standing at the counter, turned slightly toward the counter;"))
+        assertFalse("a selfie is at her eye level, not a height for someone else's camera: $selfie", selfie.contains("Camera height:"))
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("the brief is told what a selfie is", brief.contains("A SELFIE that is not a mirror shot is the front camera's own view"))
+        // A mirror selfie keeps its phone: it is in the reflection, and her pose holds it.
+        briefAnswer = """{"photo_type":"MIRROR","location":"bathroom, in front of the mirror","posture":"standing in front of the mirror, holding her phone up at chest height","clothing":"a towel","composition":"mirror selfie, waist-up","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь селфі в дзеркалі").status)
+        val mirror = imageBodies().last().getString("prompt")
+        assertTrue(mirror, mirror.contains("Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection"))
+        assertTrue(mirror, mirror.contains("holding her phone up at chest height"))
+        assertTrue(mirror, mirror.contains("the reflection matches her pose, the light and the room behind her"))
+        assertFalse(mirror, mirror.contains("front camera"))
+    }
+
+    /**
+     * IMG-58 (frozen pipeline; the user, 2026-10-22: «фото ксюші вигляд мають наче я фоткаю її з висока»; in the chat at 21:42
+     * «я прямо стою не зверху»). Backup 2026-10-22 05:08: of seven photos the user took in the yard, four came from above — the
+     * briefs said «at chest height» (whose chest?) and «chin slightly lifted toward the camera»; «at eye level» and «head level»
+     * came level. The camera is at her height unless the request puts it above or below her.
+     */
+    @Test fun aPhotoOfHerIsTakenAtHerHeightUnlessAskedOtherwise() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"in a courtyard outside near the entrance of a residential building","posture":"standing still, weight on one leg, shoulders relaxed","clothing":"casual jacket left open over a simple top","composition":"three-quarter shot from close in front of her at chest height, taken from a step away","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Ти ля на неї). Я близько стою зараз прямо перед тобою і фоткаю").status)
+        val level = imageBodies().last().getString("prompt")
+        assertTrue(level, level.contains("Camera height: at her eye level or lower, never looking down at her."))
+        assertTrue("who takes it is said as before: $level", level.contains("Point of view: the user takes this photo of Ксюша; the user is behind the camera, not in the frame."))
+        // A height the request asks for is the composition's: no second height against it.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bedroom","posture":"lying on her back on the bed","clothing":"a t-shirt","composition":"shot from above as she lies on the bed, the camera over her","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Сфоткаю тебе зверху, як ти лежиш").status)
+        val above = imageBodies().last().getString("prompt")
+        assertFalse(above, above.contains("Camera height:"))
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("the brief says the height from her: $brief", brief.contains("its height relative to her — at her eye level unless the latest message or the scene asks for another"))
+        assertTrue("her head never turns up to a camera that is not above her", brief.contains("no «chin lifted toward the camera» or «looking up at the camera»"))
+    }
+
+    /**
+     * IMG-59 (frozen pipeline; the user, 2026-10-22: «було в ксюші 2 круасани а на іншому фото вже цілий пакет», «фото мають чітко
+     * відповідати історії контексту і сцені», «якщо говорили що в неї два круасани і вирішили зробити 5 фото … то щоб ті 2 круасани
+     * і були 2 круасани»). Backup 2026-10-22 05:08: «Та бо я два взяла … І сирний теж», and the briefs wrote «a small bag with honey
+     * and croissants» — the generator chose one, three, two and six; in four of the yard photos the honey and the croissants she
+     * carried home were gone. What the story gave her stays with her, with its number.
+     */
+    @Test fun whatTheStoryGaveHerStaysWithItsNumber() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"inside a small neighborhood market, at the checkout counter","held_objects":"a jar of honey and a croissant in a paper bag","clothing":"a casual jacket over a top","composition":"waist-up, at her eye level, from a step away","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Зробиш для мене ще одне фото? ").status)
+        runBlocking {
+            dao.save(Message(conversationId = c.id, role = "user", text = "Красуня як завжди. А чому ти один круасан взяла? "))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Та бо я два взяла, просто один уже в пакеті лежить, не видно 😄 І сирний теж. Не переживай, голодним не лишишся."))
+        }
+        val before = bodies.size
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","location":"inside a small neighborhood market, at the checkout counter","held_objects":"a jar of honey in one hand, a paper bag with two croissants and a cheese pastry in the other","clothing":"a casual jacket over a top","composition":"waist-up, at her eye level, from a step away","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Ще одну фоточку").status)
+        assertTrue(imageBodies().last().getString("prompt").contains("two croissants and a cheese pastry"))
+        val brief = bodies.drop(before).single { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        // «Ще» reads the exchange since the previous photo too: the number was said right before it.
+        assertTrue("the brief reads her words after «ще»: $brief", brief.contains("Та бо я два взяла"))
+        assertTrue("and keeps the stored scene where they changed nothing: $brief", brief.contains("Stored scene: "))
+        assertTrue("the brief keeps what she carries: $brief", brief.contains("what the story gave her and she still has (what she bought, carries or holds) stays with her in every photo of that scene"))
+        assertTrue("the brief keeps the number: $brief", brief.contains("a number the conversation said stays that number in every photo («два круасани» → two croissants), never a vague plural or another number"))
     }
 
     /**
@@ -889,4 +984,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "8d19ec67570420120993d2ff67456d5e927fbcdb4d4d6bac095924fd63daab65"
+private const val FROZEN_PHOTO_FINGERPRINT = "9bf51ace2baa0af117c1cedfe5f0e43b79916b968b6d66216d63b813ce613bba"

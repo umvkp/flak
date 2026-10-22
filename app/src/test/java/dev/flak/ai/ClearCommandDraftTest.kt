@@ -97,4 +97,26 @@ class ClearCommandDraftTest {
         assertEquals("Нове питання", vm.draft.value)
         assertEquals("", dao.conversation(chat.id)!!.draft)
     }
+
+    /**
+     * CHAT-01 (the user, 2026-10-22: «чи не губиться текст у полі введення під час … перемикання чатів»). The draft is written
+     * 300 ms after the last key; a switch to another chat within them dropped that write, and the chat kept an older draft or none.
+     * What was typed in a chat is that chat's draft the moment the user leaves it.
+     */
+    @Test
+    fun whatWasTypedStaysWithItsChatWhenTheUserSwitchesAtOnce() = runBlocking {
+        val first = Conversation(title = "Перший").also { dao.save(it) }
+        val second = Conversation(title = "Другий").also { dao.save(it) }
+        session.open(first.id)
+        val vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver, modelResolver, research, visual, jobDao, deviceActions, continuity, ApplicationProvider.getApplicationContext(), speech, ConversationCreator(session, dao))
+        withTimeout(10_000) { while (vm.draft.value != "" || dao.conversation(first.id) == null) kotlinx.coroutines.delay(10) }
+        vm.updateDraft("Купити молоко і хліб")
+        session.open(second.id)
+        withTimeout(10_000) { while (dao.conversation(first.id)!!.draft != "Купити молоко і хліб") kotlinx.coroutines.delay(20) }
+        // The second chat's own (empty) draft is shown.
+        withTimeout(10_000) { while (vm.draft.value != "") kotlinx.coroutines.delay(20) }
+        assertEquals("nothing of the first chat went to the second", "", dao.conversation(second.id)!!.draft)
+        session.open(first.id)
+        withTimeout(10_000) { while (vm.draft.value != "Купити молоко і хліб") kotlinx.coroutines.delay(20) }
+    }
 }
