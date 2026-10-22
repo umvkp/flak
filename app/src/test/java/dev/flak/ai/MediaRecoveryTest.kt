@@ -823,6 +823,38 @@ class MediaRecoveryTest {
     }
 
     /**
+     * IMG-60 (frozen pipeline; the user, 2026-10-22: «Залиш окрему логіку для селфі в дзеркалі»). Pixel 10, 7.0.10, 16:00,
+     * «Ксюша · копія»: after her front-camera selfie, «А тепер селфі в дзеркалі 🪞» — the brief wrote «now a mirror selfie instead
+     * of a front-camera selfie» and «taking a mirror selfie», but the prompt said «Capture: SELFIE — … the phone and its hand are
+     * out of the picture»: the mirror came without a phone. The brief was told «A SELFIE that is not a mirror shot …», which reads a
+     * mirror shot as a kind of SELFIE; and a type the brief left out was the previous photo's (SELFIE) before the words.
+     */
+    @Test fun aMirrorSelfieAskedForAfterAFrontCameraOneIsItsReflection() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"SELFIE","location":"a shop aisle","posture":"one arm raised, elbow slightly bent, the other arm relaxed down at her side","composition":"close selfie at arm's length","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь своє селфі зараз 😘").status)
+        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — her front camera's own view"))
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue("the brief is told which type a mirror selfie is", brief.contains("A selfie in a mirror is photo_type MIRROR, never SELFIE"))
+        briefAnswer = """{"shot_relation":"ANOTHER_FRAME","location":"wherever she is right now, reflected in the mirror","activity":"taking a mirror selfie, looking at her reflection","posture":"standing facing the mirror, the phone held toward the mirror, the other arm relaxed down at her side","held_objects":"the phone with its screen toward the mirror","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman","change":"now a mirror selfie instead of a front-camera selfie"}"""
+        assertEquals("Completed", send(c, "А тепер селфі в дзеркалі 🪞").status)
+        val mirror = imageBodies().last().getString("prompt")
+        assertTrue(mirror, mirror.contains("Capture: MIRROR SELFIE — her phone's view of a mirror"))
+        assertTrue("her pose keeps the phone the mirror shows: $mirror", mirror.contains("the phone held toward the mirror"))
+        assertFalse(mirror, mirror.contains("front camera"))
+        // A mirror only mentioned is no mirror shot: her next selfies stay her front camera's (the user: «не сприймало будь-яку
+        // згадку дзеркала як команду створити дзеркальне фото»).
+        briefAnswer = """{"photo_type":"SELFIE","shot_relation":"ANOTHER_FRAME","location":"a shop aisle","posture":"one arm raised, the other relaxed","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
+        for (text in listOf("Я стою біля дзеркала в ліфті. Скинь ще одне селфі", "Ти казала, що розбила дзеркало. Скинь ще одне селфі")) {
+            assertEquals("Completed", send(c, text).status)
+            val after = imageBodies().last().getString("prompt")
+            assertTrue("«$text» stays her front camera: $after", after.contains("Capture: SELFIE — her front camera's own view"))
+        }
+    }
+
+    /**
      * IMG-58 (frozen pipeline; the user, 2026-10-22: «фото ксюші вигляд мають наче я фоткаю її з висока»; in the chat at 21:42
      * «я прямо стою не зверху»). Backup 2026-10-22 05:08: of seven photos the user took in the yard, four came from above — the
      * briefs said «at chest height» (whose chest?) and «chin slightly lifted toward the camera»; «at eye level» and «head level»
@@ -984,4 +1016,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "9bf51ace2baa0af117c1cedfe5f0e43b79916b968b6d66216d63b813ce613bba"
+private const val FROZEN_PHOTO_FINGERPRINT = "8372f63fb9f43f03a5216c883449cc11b9ae2599fde7973ec012833ba5ed2f75"

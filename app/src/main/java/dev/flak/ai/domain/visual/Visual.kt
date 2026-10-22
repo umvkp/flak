@@ -345,9 +345,10 @@ constructor(
         val f = framing.lowercase()
         return when {
             f.isBlank() -> null
+            // IMG-60: «mirror selfie» is a mirror shot; read as «selfie» it was her front camera, the phone out of the mirror.
+            f.contains("mirror") -> "MIRROR"
             f.contains("selfie") -> "SELFIE"
             f.contains("full") -> "FULL_BODY"
-            f.contains("mirror") -> "MIRROR"
             f.contains("close") -> "PORTRAIT"
             f.contains("medium") || f.contains("waist") || f.contains("three-quarter") || f.contains("knee") || f.contains("thigh") -> "PORTRAIT"
             else -> null
@@ -1799,7 +1800,7 @@ constructor(
                 // backup 05:08, the briefs of 21:25–21:32 wrote «three-quarter angle», «slightly above eye level» and the phone in her
                 // pose and hands, and three of four selfies came as her seen from the side taking one.
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie. ")
-                append("A SELFIE that is not a mirror shot is the front camera's own view: the camera at her arm's length in front of her, at about her eye level, her face toward it in a close-up or medium shot — never a view of her from the side, from behind or from a distance while she holds a phone; the phone that takes it is in none of activity, posture, held_objects and change. A mirror shot shows her reflection with the phone in it.\n")
+                append("A SELFIE that is not a mirror shot is the front camera's own view: the camera at her arm's length in front of her, at about her eye level, her face toward it in a close-up or medium shot — never a view of her from the side, from behind or from a distance while she holds a phone; the phone that takes it is in none of activity, posture, held_objects and change. A selfie in a mirror is photo_type MIRROR, never SELFIE: her reflection with the phone in it.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. EDIT means modify the existing image. Model-authored prose from before the previous photo is not scene truth; the recent exchange below is the current scene unless the user corrected it.\n")
                 // A place changes only by a turn in the story: a robe or a towel is no reason to move her from the kitchen to the shower.
                 append("Location: the place stays the current scene's — never another room or place (kitchen to shower, living room to bedroom) unless the latest message or the recent exchange moves them there; clothing alone (a robe, a towel, nothing on) never decides the place.\n")

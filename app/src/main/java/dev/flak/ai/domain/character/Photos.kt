@@ -257,7 +257,8 @@ enum class PhotoCapture {
         fun namesSelfie(userText: String): Boolean = selfie.containsMatchIn(userText)
 
         fun effectiveType(capture: PhotoCapture, providerType: String): String = when (capture) {
-            SELFIE -> "SELFIE"
+            // IMG-60: a mirror selfie is a selfie of type MIRROR (characterPhotoInput); «SELFIE» for it was her front camera.
+            SELFIE -> if (providerType == "MIRROR") "MIRROR" else "SELFIE"
             CHARACTER_HOLDING_PHONE -> "PORTRAIT"
             PHOTO_OF_CHARACTER -> if (providerType == "SELFIE") "PORTRAIT" else providerType
             ENVIRONMENT -> "ENVIRONMENT"

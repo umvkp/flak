@@ -163,6 +163,9 @@ private data class Term(val pattern: Regex, val value: String, val group: String
 object ExplicitAttributes {
     private const val F = "(?iu)"
     private val B = "(?:(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])|(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_]))"
+    /** A photo word, and a mirror the photo is taken in («в дзеркалі», «у дзеркало», «через дзеркало», "in the mirror"; not «не в …»). */
+    private const val SHOT = "селфі|селфи|selfie|сфот\\p{L}*|фот\\p{L}*|знім\\p{L}*|світлин\\p{L}*|photo\\p{L}*|pic\\p{L}*|shot"
+    private const val IN_MIRROR = "(?<![\\p{L}])(?<!не\\s)(в|у|через|in|into|through)\\s+(the\\s+)?(дзеркал|зеркал|mirror)"
 
     private val colors =
         listOf(
@@ -227,6 +230,11 @@ object ExplicitAttributes {
 
     private val framing =
         listOf(
+            // IMG-60: «селфі в дзеркалі» is a mirror shot; as «selfie» it set her front camera over the brief's mirror. Only a mirror
+            // the photo is taken in: «розбила дзеркало», «біля дзеркала», «не в дзеркалі» are no mirror shot (the user: «не сприймало
+            // будь-яку згадку дзеркала як команду створити дзеркальне фото»).
+            Term(Regex("$F((дзеркальн|зеркальн)\\p{L}*\\s+(селфі|селфи|фот|знімок|світлин)|mirror\\s+(selfie|shot|pic|photo)" +
+                "|($SHOT)[^.!?\\n]{0,20}?$IN_MIRROR|$IN_MIRROR\\p{L}*[^.!?\\n]{0,12}?($SHOT))"), "mirror selfie", "framing"),
             Term(Regex("$F${B}(селфі|селфи|selfie)"), "selfie", "framing"),
             Term(Regex("$F(на (весь|повний) зріст|у повний зріст|в повний зріст|в полный рост|full.?body)"), "full body shot", "framing", listOf("tight close-up portrait")),
             Term(Regex("$F(по пояс|до пояса|waist.?up|medium shot)"), "medium shot, waist-up", "framing", listOf("tight close-up portrait")),
