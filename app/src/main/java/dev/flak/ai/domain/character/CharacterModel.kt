@@ -261,7 +261,11 @@ data class StateSnapshot(
         val k = exp(-ln(2.0) * hours / halfLifeHours)
         fun toward(v: Double, target: Double) = target + (v - target) * k
         return copy(
-            mood = if (hours > 12) baselineMood else mood,
+            // CTX-15 (the user, 2026-10-22: «Персонаж повинен пам'ятати сварку, але не зобов'язаний залишатися роздратованим
+            // нескінченно»): the mood's word lasts as long as its strength — one half-life, as the dimensions below. It stood for 12
+            // hours whatever had eased, and a new chat ten hours after a quarrel was still told «mood: hurt». The quarrel itself stays
+            // remembered: in the chat's history, its summary and the other chats' summaries.
+            mood = if (hours > halfLifeHours) baselineMood else mood,
             energy = toward(energy, baselineEnergy),
             stress = toward(stress, 0.3),
             irritation = toward(irritation, 0.1),

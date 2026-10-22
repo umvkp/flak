@@ -107,6 +107,10 @@ class CharacterEngineTest {
         assertEquals(0.5, later.irritation, 0.01) // half-life 6h toward 0.1
         assertEquals("annoyed", later.mood)
         assertEquals("calm", irritated.decay(13 * hour, 0.7, "calm").mood)
+        // CTX-15: the mood's word goes with its strength's half-life; what happened is remembered elsewhere.
+        val nextMorning = irritated.decay(7 * hour, 0.7, "calm")
+        assertEquals("calm", nextMorning.mood)
+        assertFalse(nextMorning.describe(0.7, "calm").contains("annoyed"))
         assertSame("30 seconds changes nothing", irritated, irritated.decay(30_000, 0.7, "calm"))
     }
 

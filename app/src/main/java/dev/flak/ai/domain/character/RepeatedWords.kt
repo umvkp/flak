@@ -9,7 +9,7 @@ package dev.flak.ai.domain.character
  *
  * FlaK changes no reply. It tells her, in the per-turn part, which of her own words came back in at least [MIN_REPLIES] of her
  * latest [WINDOW] replies — an emoji, an interjection she opens with, a word in any of its forms — leaving out what her saved
- * texts have (her own manner: «йой», «блін», «карочє»), what the user's recent lines talk about (the topic is the
+ * texts quote or give as emoji (her own manner: «йой», «блін», «карочє»; REP-04), what the user's recent lines talk about (the topic is the
  * conversation's, not her habit) and names.
  */
 object RepeatedWords {
@@ -20,6 +20,30 @@ object RepeatedWords {
     private val word = Regex("[\\p{L}'’ʼ]+")
     private val emoji = Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B50}]")
     private val sentenceEnd = Regex("(?<=[.!?…\\n])\\s*")
+
+    /**
+     * REP-04 (the user, 2026-10-22: «ЗНОВУ ЗГАДКИ ПРО КАВУ ПОСТІЙНІ»): her written manner is what her saved texts quote — «ало»,
+     * «йой», «блін», «карочє», «Мм». A word that only describes her («власний смак (у музиці, кіно, каві)») is no manner: kept
+     * out as hers, coffee came back in four of «Ксюша · копія»'s replies in half an hour and was never named.
+     */
+    private val quoted = Regex("[«\"“„]([^»\"”“]{1,60})[»\"”“]")
+    private fun manner(own: String): String = quoted.findAll(own).joinToString(" ") { it.groupValues[1] }
+
+    /**
+     * What the user saved for her as text: a field stored as JSON (the profile, the instruction sections) gives its values, so
+     * the quotes read by [manner] are the user's own and never JSON's — a short field such as «"personality":"любить каву"»
+     * was a quote of hers, and its words were kept out as her manner.
+     */
+    fun own(vararg saved: String): String = saved.joinToString("\n") { text ->
+        runCatching { org.json.JSONObject(text) }.getOrNull()?.let(::values)?.joinToString("\n") ?: text
+    }
+
+    private fun values(v: Any?): List<String> = when (v) {
+        is org.json.JSONObject -> v.keys().asSequence().flatMap { values(v.opt(it)) }.toList()
+        is org.json.JSONArray -> (0 until v.length()).flatMap { values(v.opt(it)) }
+        is String -> listOf(v)
+        else -> emptyList()
+    }
 
     /** Words of four letters and more that every reply may have: pronouns, particles, auxiliaries (uk, ru, en). */
     private val common = setOf(
@@ -53,13 +77,14 @@ object RepeatedWords {
     private fun interjection(w: String) = w.lowercase().replace(Regex("(\\p{L})\\1+"), "$1$1")
 
     /**
-     * [replies]: her visible replies, oldest first. [own]: what the user saved for her (instructions, profile, examples).
+     * [replies]: her visible replies, oldest first. [own]: what the user saved for her, read as text by `own(...)`.
      * [userLines]: the user's latest lines, the one being answered included. At most six, the most repeated first.
      */
     fun find(replies: List<String>, own: String, userLines: List<String>): List<String> {
         val recent = replies.map(String::trim).filter(String::isNotBlank).takeLast(WINDOW)
         if (recent.size < MIN_REPLIES) return emptyList()
-        val ownStems = word.findAll(own).map { stem(it.value) }.toSet()
+        val ownManner = manner(own)
+        val ownStems = word.findAll(ownManner).map { stem(it.value) }.toSet()
         val userStems = userLines.flatMap { line -> word.findAll(line).map { stem(it.value) }.toList() }.toSet()
         // A name is capitalised inside a sentence: «Марина», «Макс» are who they talk about, never a habit.
         val names = recent.flatMap { reply ->
@@ -78,7 +103,7 @@ object RepeatedWords {
         return count.entries.filter { (k, n) ->
             n >= MIN_REPLIES && when (k[0]) {
                 'e' -> k.substring(2) !in own
-                'o' -> k.substring(2).let { o -> stem(o) !in ownStems && stem(o) !in userStems && word.findAll(own).none { interjection(it.value) == o } }
+                'o' -> k.substring(2).let { o -> stem(o) !in ownStems && stem(o) !in userStems && word.findAll(ownManner).none { interjection(it.value) == o } }
                 else -> k.substring(2).let { s -> s !in ownStems && s !in userStems && s !in names }
             }
         }.sortedByDescending { it.value }.take(MAX).map { shown.getValue(it.key) }

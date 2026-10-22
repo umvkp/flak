@@ -382,28 +382,37 @@ constructor(
     /**
      * MODEL-01 (the user, 2026-10-22: «MiniMax M3 встановлений як модель за замовчуванням. Після вибору іншої моделі галочка у
      * списку моделей продовжує відображатися біля MiniMax M3», «Виключи ситуації, коли інтерфейс показує одну модель, а запит
-     * надсилається іншій»). What the chat shows is what its requests use: both read [resolvedModel] through ModelResolver. Before,
-     * the screen had a chain of its own: a chosen model missing from the catalog fell through to the owner's or the app's (the
-     * request failed instead), and the chat's own research model was shown but never used.
+     * надсилається іншій»). What the chat shows is what its requests use: both decide through ModelResolver's rules (`textOf`,
+     * `imageResolutionOf`, …) on a scope made by ConversationResolver.scopeOf. Before, the screen had a chain of its own: a chosen
+     * model missing from the catalog fell through to the owner's or the app's (the request failed instead), and the chat's own
+     * research model was shown but never used. The screen reads only what it already holds (the catalog, the settings, the
+     * owners' rows): resolving through database reads on every preference write froze the test JVM in half of the 7.0.10 runs.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val selections =
-        combine(models.catalog, prefs.values, owner, chatChoices, conversation) { catalog, settings, _, _, c -> Triple(catalog, settings, c) }
-            .mapLatest { (catalog, settings, c) ->
-                val byRef = catalog.associateBy { it.ref }
-                fun entry(r: dev.flak.ai.domain.context.ModelResolver.Resolved?) = r?.let { byRef[it.provider.id + "|" + it.model.id] }
-                val scope = scopeFor(c)
-                val textTarget = modelResolver.text(scope)
-                val routing = modelResolver.imageMode(scope)
-                val image = modelResolver.imageResolution(scope, primary = textTarget?.let { it.provider to it.model }).target
-                ModelsSnapshot(entry(textTarget), entry(image), entry(modelResolver.video(scope)), entry(modelResolver.research(scope)), settings, routing)
-            }
+    private val scopeNow: Flow<dev.flak.ai.domain.context.ConversationScope> =
+        combine(conversation, session.pending, dao.projects(), dao.agents(), characters.characters()) { c, pending, projects, agents, chars ->
+            dev.flak.ai.domain.context.ConversationResolver.scopeOf(c ?: pendingConversation(pending),
+                { id -> projects.find { it.id == id } }, { id -> agents.find { it.id == id } }, { id -> chars.find { it.id == id } }, { null })
+        }
 
-    /** The open chat's scope; a chat not created yet is resolved as the main chat it will be, with what was chosen in it. */
-    private suspend fun scopeFor(c: Conversation?): dev.flak.ai.domain.context.ConversationScope {
-        val pending = session.pending.value
-        return resolver.resolve(c ?: Conversation(chatConfig = pending.config.toJson(), modelOverride = pending.model, incognito = pending.incognito))
-    }
+    private val selections =
+        combine(models.catalog, prefs.values, dao.providers(), scopeNow) { catalog, settings, providers, scope ->
+            val byRef = catalog.associateBy { it.ref }
+            val providerOf = providers.associateBy { it.id }
+            fun find(ref: String) = byRef[ref]?.let { e -> providerOf[e.entity.providerId]?.let { it to e.entity } }
+            fun entry(r: dev.flak.ai.domain.context.ModelResolver.Resolved?) = r?.let { byRef[it.provider.id + "|" + it.model.id] }
+            val info = { m: ModelEntity -> byRef[m.providerId + "|" + m.id]?.info ?: models.info(m) }
+            val text = dev.flak.ai.domain.context.ModelResolver.textOf(scope, settings, ::find, info)
+            val image = dev.flak.ai.domain.context.ModelResolver.imageResolutionOf(scope, settings, false, text?.let { it.provider to it.model }, ::find, info).target
+            ModelsSnapshot(entry(text), entry(image), entry(dev.flak.ai.domain.context.ModelResolver.videoOf(scope, settings, ::find, info)),
+                entry(dev.flak.ai.domain.context.ModelResolver.researchOf(scope, settings, ::find, info)), settings,
+                dev.flak.ai.domain.context.ModelResolver.imageModeOf(scope, settings))
+        }
+
+    /** A chat not created yet is the main chat it will be, with what was chosen in it. */
+    private fun pendingConversation(pending: Session.PendingChat) = Conversation(chatConfig = pending.config.toJson(), modelOverride = pending.model, incognito = pending.incognito)
+
+    /** The open chat's scope, read from the database (the requests'). */
+    private suspend fun scopeFor(c: Conversation?): dev.flak.ai.domain.context.ConversationScope = resolver.resolve(c ?: pendingConversation(session.pending.value))
 
     val state: StateFlow<ChatUiState> =
         combine(
