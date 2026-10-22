@@ -55,7 +55,7 @@ class ScenePlaceholdersTest {
         val (resolved, action) = ScenePlaceholders.resolve(
             VisualScene(location = "kitchen", clothing = "unknown_outfit", posture = "unspecified_pose", heldObjects = "unknown_object", lighting = "n/a"),
             "generic_activity", "покажи себе")
-        assertEquals("making coffee at the counter", action)
+        assertEquals("standing at the kitchen counter", action)
         assertEquals("", resolved.clothing)
         assertEquals("", resolved.posture)
         assertEquals("", resolved.heldObjects)
@@ -82,5 +82,16 @@ class ScenePlaceholdersTest {
         assertEquals("", ctx.action)
         assertEquals("city park", ctx.environment)
         assertEquals("text in the image stays literal", "SALE_2026", ctx.text)
+    }
+
+    /**
+     * SCN-05 (the user, 2026-10-22: «ЗНОВУ ПО ТРИ РУКИ НА ФОТО І ЗНОВУ ЗГАДКИ ПРО КАВУ ПОСТІЙНІ»). An action FlaK fills in for a place says
+     * where and how she is, never a thing in her hands: «making coffee», «a cup of tea», «a book» took a hand nobody had given and
+     * came back in her words through the photo's note.
+     */
+    @Test fun aFilledInActionPutsNoThingInHerHands() {
+        for (place in listOf("kitchen", "кухня", "bedroom", "ліжко", "cafe", "кав'ярня", "living room", "диван", "gym", "office", "beach", "park", "car", "somewhere"))
+            assertFalse("$place: ${ScenePlaceholders.everydayAction(place)}",
+                Regex("(?i)coffee|tea\\b|cup|mug|book|bottle|laptop|phone|glass|drink").containsMatchIn(ScenePlaceholders.everydayAction(place)))
     }
 }

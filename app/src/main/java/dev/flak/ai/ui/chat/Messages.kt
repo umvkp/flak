@@ -282,6 +282,9 @@ class MessageMeta(raw: String) {
     val visual: JSONObject? = o.optJSONObject("visual")
     val truncated
         get() = finishReason in setOf("length", "max_tokens", "MAX_TOKENS")
+    /** The provider marked this reply as its model's refusal or its own safety cut (FLAK-01). */
+    val providerStopped
+        get() = finishReason in dev.flak.ai.domain.OUT_OF_ROLE_FINISHES
 }
 
 /** A wait longer than this reads «Ще працюю…» instead of «Міркую…»: the turn is alive, only long (ChatGPT's «Still working on it…»). */
@@ -804,6 +807,18 @@ fun AssistantMessage(
                 )
                 if (meta.roomSpeaker.isBlank()) TextButton(onContinue) { Text(stringResource(R.string.chat_continue)) }
             }
+        }
+        // FLAK-01 (the user, 2026-10-22: «Якщо відмову повертає зовнішня модель, покажи це як обмеження провайдера. Не приписуй його
+        // самому Flak»): a reply the provider marked as a refusal or cut by its own filter said so only in «Деталі»; a cut answer read
+        // as FlaK's failure. In the main, project and agent chats it is said under the reply; a character's stays in its model sheet.
+        if (LocalBrandedWaiting.current && meta.providerStopped && !running && failure == null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.chat_provider_stopped, listOf(meta.finishReason, meta.servedBy).filter { it.isNotBlank() }.joinToString(" · ")),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("provider-stopped"),
+            )
         }
         // Actions belong to this message; the only model name is above the response.
         // reserved while the answer is being generated so nothing below shifts when the icons appear.

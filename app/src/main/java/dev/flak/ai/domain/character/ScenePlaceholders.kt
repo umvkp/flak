@@ -47,21 +47,27 @@ object ScenePlaceholders {
         return !kind.containsMatchIn(conversation)
     }
 
-    /** An everyday action that fits [place]; neutral and fully clothed unless the place itself says otherwise. */
+    /**
+     * An everyday action that fits [place]; neutral and fully clothed unless the place itself says otherwise. Only where and how
+     * she is, never a thing in her hands (SCN-05, the user, 2026-10-22: «ЗНОВУ ПО ТРИ РУКИ НА ФОТО І ЗНОВУ ЗГАДКИ ПРО КАВУ
+     * ПОСТІЙНІ»): «making coffee at the counter», «with a cup of tea», «with a cup in hand», «with a book», «with a water bottle»
+     * gave her a prop nobody had named. It took a hand the brief had given to something else, and FlaK's note on the delivered
+     * photo told her what it showed, so the coffee went on in her words.
+     */
     fun everydayAction(place: String): String {
         val p = place.lowercase()
         return when {
             Regex("shower|душ|bath|ванн").containsMatchIn(p) -> "just out of the shower in a cosy bathrobe, towel-drying the hair in front of the mirror"
             Regex("sauna|саун").containsMatchIn(p) -> "resting on the wooden bench wrapped in a large towel, relaxed after the heat"
-            Regex("bed|ліжк|спальн|кроват").containsMatchIn(p) -> "sitting cross-legged on the bed with a cup of tea, relaxed in comfortable home clothes"
-            Regex("kitchen|кухн").containsMatchIn(p) -> "making coffee at the counter"
-            Regex("caf|кав|coffee|рестор|restaurant|bar\\b|бар").containsMatchIn(p) -> "sitting at a table by the window with a cup in hand"
+            Regex("bed|ліжк|спальн|кроват").containsMatchIn(p) -> "sitting cross-legged on the bed, relaxed in comfortable home clothes"
+            Regex("kitchen|кухн").containsMatchIn(p) -> "standing at the kitchen counter"
+            Regex("caf|кав|coffee|рестор|restaurant|bar\\b|бар").containsMatchIn(p) -> "sitting at a table by the window"
             Regex("beach|пляж|sea|мор").containsMatchIn(p) -> "walking barefoot along the shoreline"
-            Regex("gym|спортзал|зал|fitness").containsMatchIn(p) -> "resting between sets with a water bottle"
-            Regex("office|офіс|work|робот").containsMatchIn(p) -> "working on a laptop at the desk"
+            Regex("gym|спортзал|зал|fitness").containsMatchIn(p) -> "resting between sets"
+            Regex("office|офіс|work|робот").containsMatchIn(p) -> "sitting at the desk"
             Regex("park|парк|street|вулиц|city|місто|город").containsMatchIn(p) -> "walking along the path, looking back towards the camera"
             Regex("car|авто|машин").containsMatchIn(p) -> "sitting in the passenger seat, looking at the camera"
-            Regex("living|вітальн|гостин|sofa|couch|диван|home|дома|вдома").containsMatchIn(p) -> "curled up on the sofa with a book"
+            Regex("living|вітальн|гостин|sofa|couch|диван|home|дома|вдома").containsMatchIn(p) -> "curled up on the sofa"
             else -> "a relaxed natural moment, looking at the camera with a light smile"
         }
     }

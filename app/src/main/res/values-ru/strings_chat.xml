@@ -155,6 +155,7 @@
     <string name="chat_writing_named">%1$s пишет…</string>
     <string name="chat_working_with_tools">Работаю с инструментами…</string>
     <string name="chat_truncated_by_tokens">Ответ обрезан лимитом токенов</string>
+    <string name="chat_provider_stopped">Провайдер модели сам остановил или отклонил этот ответ (%1$s). Это его ограничение, не FlaK: можно попробовать другую модель.</string>
     <string name="chat_generation_stopped">Генерация остановлена</string>
     <string name="chat_still_working">Ещё работаю…</string>
     <string name="chat_reasoning_stopped">Размышление остановлено</string>

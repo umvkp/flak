@@ -154,6 +154,7 @@
     <string name="chat_writing_named">%1$s is writing…</string>
     <string name="chat_working_with_tools">Working with tools…</string>
     <string name="chat_truncated_by_tokens">Answer cut off by the token limit</string>
+    <string name="chat_provider_stopped">The model\'s provider stopped or refused this answer itself (%1$s). It is the provider\'s limit, not FlaK\'s: another model may answer.</string>
     <string name="chat_generation_stopped">Generation stopped</string>
     <string name="chat_still_working">Still working on it…</string>
     <string name="chat_reasoning_stopped">Stopped thinking</string>
