@@ -121,6 +121,7 @@
     <string name="model_picker_empty_hint">Измените запрос или фильтр.</string>
     <string name="model_picker_none">Не выбрано</string>
     <string name="model_picker_selected">Выбрано</string>
+    <string name="model_picker_default">по умолчанию</string>
     <string name="model_capability_image_generation">Генерация изображений</string>
     <string name="model_capability_vision">Понимает изображения (vision)</string>
     <string name="model_capability_video_generation">Генерация видео</string>

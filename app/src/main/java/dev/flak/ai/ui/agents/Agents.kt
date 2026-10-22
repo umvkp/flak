@@ -544,7 +544,8 @@ fun AgentEditorRoute(id: String, onBack: () -> Unit, openRuns: () -> Unit = {}, 
     }
     picking?.let { which ->
         val models: ModelsViewModel = hiltViewModel()
-        ModelPickerSheet(models, ModelSlot.TEXT, onPicked = { e -> if (which == "model") model = e.ref else fallback = e.ref }, onManageProviders = {}) { picking = null }
+        ModelPickerSheet(models, ModelSlot.TEXT, onPicked = { e -> if (which == "model") model = e.ref else fallback = e.ref },
+            selectedRef = if (which == "model") model else fallback, onManageProviders = {}) { picking = null }
     }
     if (deleting) DeleteOwnerDialog(stringResource(R.string.agent_ed_delete_title, a.name), stringResource(R.string.agent_ed_delete_body), dismiss = { deleting = false }) { chats -> vm.delete(a, chats, onBack) }
     if (addingMemory) EditTextDialog(stringResource(R.string.agent_ed_memory_record), "", singleLine = false, dismiss = { addingMemory = false }) { if (it.isNotBlank()) vm.addMemory(it); addingMemory = false }

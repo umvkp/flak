@@ -216,6 +216,12 @@ fun ModelPickerSheet(
     vm: ModelsViewModel,
     initial: ModelSlot,
     onPicked: ((CatalogEntry) -> Unit)? = null,
+    /**
+     * MODEL-01: the model the place that opened the picker actually uses («providerId|modelId», "" for none), checked in place of
+     * the app's default. A chat, a character, an agent or a project picks its own model; the default only gets its label. Null:
+     * Settings → Моделі, where the check is the default itself.
+     */
+    selectedRef: String? = null,
     onManageProviders: () -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -265,7 +271,8 @@ fun ModelPickerSheet(
     val local = remember(providers) { providers.filter { ProviderLocality.isLocal(it) }.map { it.id }.toSet() }
     val loaded = catalog != null && selections != null
     val byRef = remember(catalog) { catalog?.associateBy { it.ref }.orEmpty() }
-    val selectedRef = selections?.get(slot).orEmpty()
+    // The app's default of this slot (Settings → Моделі): what «Скинути» clears.
+    val globalRef = selections?.get(slot).orEmpty()
     // Leftover scroll/fling at the end of the list must not reach the sheet: that made the whole
     // sheet bounce ("jump") when the user reached the last rows.
     val keepInList = remember {
@@ -282,7 +289,7 @@ fun ModelPickerSheet(
             Row(Modifier.padding(start = 20.dp, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.model_picker_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 // Lives in the header (not as a list row) so it never shifts the list.
-                if (selectedRef.isNotBlank() && onPicked == null) TextButton({ vm.clear(slot) }) { Text(stringResource(R.string.model_picker_reset)) }
+                if (globalRef.isNotBlank() && onPicked == null) TextButton({ vm.clear(slot) }) { Text(stringResource(R.string.model_picker_reset)) }
                 val motion = LocalMotion.current
                 val angle =
                     if (refreshing && !motion.reduced) rememberInfiniteTransition(label = "r").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
@@ -329,7 +336,9 @@ fun ModelPickerSheet(
                 val snapshot = remember(snapshotKey) {
                      if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local, favoritesTitle, recentTitle, { vm.status(it, health, runtime) }, providerTab)
                 }
-                val pageSelectedRef = selections?.get(pageSlot).orEmpty()
+                val pageSelectedRef = if (selectedRef != null && onPicked != null) selectedRef else selections?.get(pageSlot).orEmpty()
+                // The app's default, labelled where something else may be checked: two marks, two meanings.
+                val pageDefaultRef = if (onPicked != null) selections?.get(pageSlot).orEmpty() else ""
                 val list = rememberLazyListState()
                 LaunchedEffect(query, filter) { list.scrollToItem(0) }
             when {
@@ -379,6 +388,7 @@ fun ModelPickerSheet(
                                     status = vm.status(e, health, runtime),
                                     local = e.entity.providerId in local,
                                     selected = e.ref == pageSelectedRef,
+                                    isDefault = pageDefaultRef.isNotBlank() && e.ref == pageDefaultRef,
                                     onClick = {
                                         // Hide first, then apply (the selection moves "recent" and the check mark).
                                         if (!closing) {
@@ -467,7 +477,7 @@ private fun NoneRow(selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean, selected: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, onInfo: () -> Unit) {
+internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean, selected: Boolean, onClick: () -> Unit, onFavorite: () -> Unit, onInfo: () -> Unit, isDefault: Boolean = false) {
     val info = e.info
     val identity = remember(e) { ModelIdentity.of(e) }
     val caps = capabilityIcons(info)
@@ -495,7 +505,8 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
             ModelTitleText(identity, style = MaterialTheme.typography.bodyLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    e.providerName + if (local) " · " + stringResource(R.string.model_local) else "",
+                    e.providerName + (if (local) " · " + stringResource(R.string.model_local) else "") +
+                        (if (isDefault) " · " + stringResource(R.string.model_picker_default) else ""),
                     Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

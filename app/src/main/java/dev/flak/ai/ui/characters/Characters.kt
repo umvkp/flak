@@ -1034,7 +1034,8 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
     }
     picking?.let { slot ->
         val models: ModelsViewModel = hiltViewModel()
-        ModelPickerSheet(models, slot, onPicked = { e -> update(if (slot == ModelSlot.TEXT) c.copy(textModel = e.ref) else c.copy(imageModel = e.ref)) }, onManageProviders = { picking = null; openProviders() }) { picking = null }
+        ModelPickerSheet(models, slot, onPicked = { e -> update(if (slot == ModelSlot.TEXT) c.copy(textModel = e.ref) else c.copy(imageModel = e.ref)) },
+            selectedRef = if (slot == ModelSlot.TEXT) c.textModel else c.imageModel, onManageProviders = { picking = null; openProviders() }) { picking = null }
     }
 }
 

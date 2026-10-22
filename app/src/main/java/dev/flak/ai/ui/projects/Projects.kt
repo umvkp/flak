@@ -473,6 +473,7 @@ private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (S
                     else -> it.copy(researchModel = e.ref)
                 }
             }
-        }, onManageProviders = { navigate("settings/providers") }) { pickerFor = null }
+        }, selectedRef = when (slot) { ModelSlot.TEXT -> p.textModel; ModelSlot.IMAGE -> p.imageModel; else -> p.researchModel }.orEmpty(),
+            onManageProviders = { navigate("settings/providers") }) { pickerFor = null }
     }
 }

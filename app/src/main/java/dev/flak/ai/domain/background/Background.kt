@@ -100,8 +100,12 @@ object JobLog {
 
     private fun problem(priority: Int, name: String, detail: String, error: Throwable?) {
         val text = listOfNotNull(name, detail.takeIf { it.isNotBlank() }, error?.javaClass?.simpleName, "@" + clock()).joinToString(" ")
+        // CHAT-02: logcat gets where it was thrown, never the exception itself — Log printed its message (a provider's error text,
+        // a prompt it quoted, a path) although the exported log already kept it out.
+        val where = error?.stackTrace?.take(3)?.joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+        val line = listOfNotNull(text, where?.let { "at $it" }).joinToString(" ")
         runCatching {
-            if (priority == android.util.Log.ERROR) android.util.Log.e("FlaK", text, error) else android.util.Log.w("FlaK", text, error)
+            if (priority == android.util.Log.ERROR) android.util.Log.e("FlaK", line) else android.util.Log.w("FlaK", line)
         }
         if (diagnosticsAllowed && enabled) {
             events += (if (priority == android.util.Log.ERROR) "ERROR " else "WARN ") + text

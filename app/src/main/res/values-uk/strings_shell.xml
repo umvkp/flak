@@ -119,6 +119,7 @@
     <string name="model_picker_empty_hint">Змініть запит або фільтр.</string>
     <string name="model_picker_none">Не вибрано</string>
     <string name="model_picker_selected">Вибрано</string>
+    <string name="model_picker_default">за замовчуванням</string>
     <string name="model_capability_image_generation">Генерація зображень</string>
     <string name="model_capability_vision">Розуміє зображення (vision)</string>
     <string name="model_capability_video_generation">Генерація відео</string>

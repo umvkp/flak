@@ -783,26 +783,28 @@ private fun Shell(shell: ShellViewModel) {
             go("settings/providers")
         }) { picker = null }
     }
+    // MODEL-01: each chat picker checks the model this chat uses (ChatUiState, resolved as its requests are), not the app's default.
+    val chatModels by chatVm.state.collectAsStateWithLifecycle()
     if (chatPicker)
-        ModelPickerSheet(modelsVm, ModelSlot.TEXT, onPicked = { chatVm.chooseModel(it) }, onManageProviders = {
+        ModelPickerSheet(modelsVm, ModelSlot.TEXT, onPicked = { chatVm.chooseModel(it) }, selectedRef = chatModels.model?.ref.orEmpty(), onManageProviders = {
             chatPicker = false
             go("settings/providers")
         }) { chatPicker = false }
     val pendingAction by shell.confirmation.collectAsStateWithLifecycle()
     pendingAction?.let { p -> key(p.id) { ActionConfirmationSheet(p, onShown = { shell.shown(p.id) }, onDecision = { shell.respond(p.id, it) }) } }
     if (chatImagePicker)
-        ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it, enterImageMode = chatImagePickerEntersMode) }, onManageProviders = {
+        ModelPickerSheet(modelsVm, ModelSlot.IMAGE, onPicked = { chatVm.chooseImageModel(it, enterImageMode = chatImagePickerEntersMode) }, selectedRef = chatModels.imageModel?.ref.orEmpty(), onManageProviders = {
             chatImagePicker = false
             chatVm.cancelGeneratorChange()
             go("settings/providers")
         }) { chatImagePicker = false; chatVm.cancelGeneratorChange() }
     if (chatVideoPicker)
-        ModelPickerSheet(modelsVm, ModelSlot.VIDEO, onPicked = { chatVm.chooseVideoModel(it) }, onManageProviders = {
+        ModelPickerSheet(modelsVm, ModelSlot.VIDEO, onPicked = { chatVm.chooseVideoModel(it) }, selectedRef = chatModels.videoModel?.ref.orEmpty(), onManageProviders = {
             chatVideoPicker = false
             go("settings/providers")
         }) { chatVideoPicker = false }
     if (chatResearchPicker)
-        ModelPickerSheet(modelsVm, ModelSlot.RESEARCH, onPicked = { chatVm.chooseResearchModel(it) }, onManageProviders = {
+        ModelPickerSheet(modelsVm, ModelSlot.RESEARCH, onPicked = { chatVm.chooseResearchModel(it) }, selectedRef = chatModels.researchModel?.ref.orEmpty(), onManageProviders = {
             chatResearchPicker = false
             go("settings/providers")
         }) { chatResearchPicker = false }

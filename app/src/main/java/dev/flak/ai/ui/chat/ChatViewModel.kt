@@ -323,7 +323,6 @@ constructor(
             else combine(dao.projects(), dao.agents(), characters.characters()) { projects, agents, chars -> OwnerInfo.of(c, projects, agents, chars) }
         }
 
-    private val overrides: Flow<Map<ModelSlot, String>> = owner.map { it.overrides }
 
     /** The open character's profile voice (Character.voiceConfig): the chat's default «Аудіо». */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -380,30 +379,31 @@ constructor(
     private val chatChoices: Flow<Pair<ChatConfig, String>> =
         combine(conversation, session.pending) { c, pending -> if (c != null) c.config to c.modelOverride else pending.config to pending.model }
 
+    /**
+     * MODEL-01 (the user, 2026-10-22: «MiniMax M3 встановлений як модель за замовчуванням. Після вибору іншої моделі галочка у
+     * списку моделей продовжує відображатися біля MiniMax M3», «Виключи ситуації, коли інтерфейс показує одну модель, а запит
+     * надсилається іншій»). What the chat shows is what its requests use: both read [resolvedModel] through ModelResolver. Before,
+     * the screen had a chain of its own: a chosen model missing from the catalog fell through to the owner's or the app's (the
+     * request failed instead), and the chat's own research model was shown but never used.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val selections =
-        combine(models.catalog, prefs.values, overrides, chatChoices) { catalog, settings, override, (config, pendingModel) ->
-            fun pick(slot: ModelSlot): CatalogEntry? =
-                // A chat whose model the user picks shows only that choice (ModelResolver.text does the same).
-                if (slot == ModelSlot.TEXT && config.chooseModel == true) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } }
-                else (if (slot == ModelSlot.TEXT) pendingModel.takeIf { it.isNotBlank() }?.let { ref -> catalog.find { it.ref == ref } } else null)
-                    ?: (if (slot == ModelSlot.IMAGE) config.imageModel?.let { ref -> catalog.find { it.ref == ref } } else null)
-                    ?: (if (slot == ModelSlot.VIDEO) config.videoModel?.let { ref -> catalog.find { it.ref == ref } } else null)
-                    ?: (if (slot == ModelSlot.RESEARCH) config.researchModel?.let { ref -> catalog.find { it.ref == ref } } else null)
-                    ?: (override[slot]?.let { ref -> catalog.find { it.ref == ref } })
-                    ?: settings[slot.key]?.let { ref -> catalog.find { it.ref == ref } }
-            val text = pick(ModelSlot.TEXT)
-            val routing = ImageRoutingMode.effective(config, override[ModelSlot.IMAGE], settings)
-            val image = when (routing) {
-                ImageRoutingMode.PRIMARY_MODEL -> text?.takeIf {
-                    dev.flak.ai.domain.context.ModelResolver.imageCapability(it.info, routing) ==
-                        dev.flak.ai.domain.context.ModelResolver.ImageAvailability.AVAILABLE
-                } ?: pick(ModelSlot.IMAGE)
-                ImageRoutingMode.SEPARATE_GENERATOR -> pick(ModelSlot.IMAGE)
-                ImageRoutingMode.NONE -> null
+        combine(models.catalog, prefs.values, owner, chatChoices, conversation) { catalog, settings, _, _, c -> Triple(catalog, settings, c) }
+            .mapLatest { (catalog, settings, c) ->
+                val byRef = catalog.associateBy { it.ref }
+                fun entry(r: dev.flak.ai.domain.context.ModelResolver.Resolved?) = r?.let { byRef[it.provider.id + "|" + it.model.id] }
+                val scope = scopeFor(c)
+                val textTarget = modelResolver.text(scope)
+                val routing = modelResolver.imageMode(scope)
+                val image = modelResolver.imageResolution(scope, primary = textTarget?.let { it.provider to it.model }).target
+                ModelsSnapshot(entry(textTarget), entry(image), entry(modelResolver.video(scope)), entry(modelResolver.research(scope)), settings, routing)
             }
-            val video = pick(ModelSlot.VIDEO)
-            ModelsSnapshot(text, image, video, pick(ModelSlot.RESEARCH), settings, routing)
-        }
+
+    /** The open chat's scope; a chat not created yet is resolved as the main chat it will be, with what was chosen in it. */
+    private suspend fun scopeFor(c: Conversation?): dev.flak.ai.domain.context.ConversationScope {
+        val pending = session.pending.value
+        return resolver.resolve(c ?: Conversation(chatConfig = pending.config.toJson(), modelOverride = pending.model, incognito = pending.incognito))
+    }
 
     val state: StateFlow<ChatUiState> =
         combine(
@@ -912,26 +912,23 @@ constructor(
         return modelResolver.text(scope)?.let { it.provider to it.model }
     }
 
-    /** Effective model via [dev.flak.ai.domain.context.ModelResolver]: conversation → owner → app default. */
+    /** Effective model via [dev.flak.ai.domain.context.ModelResolver]: conversation → owner → app default (MODEL-01: what the chat shows). */
     private suspend fun model(slot: ModelSlot): Pair<ProviderEntity, ModelEntity>? {
-        val c = session.current.value?.let { dao.conversation(it) }
-        val scope = c?.let { resolver.resolve(it) }
+        // A chat not created yet: the model picked in it ([chooseModel] keeps it pending until the first message creates the chat).
+        // Read only the global default, Send reopened the picker after every pick when no default was set (Pixel 10 6.0.0-rc.1,
+        // 07:20: «вибираю модель і пишу текст але при відправці відкриває знову список моделей»).
+        val scope = scopeFor(session.current.value?.let { dao.conversation(it) })
+        // A scoped choice that is missing or unsupported fails at the call site: falling through sent a different model while
+        // the UI showed the scoped one.
         val resolved =
             when (slot) {
-                ModelSlot.TEXT -> scope?.let { modelResolver.text(it) }
+                ModelSlot.TEXT -> modelResolver.text(scope)
                 ModelSlot.IMAGE -> modelResolver.image(scope)
                 ModelSlot.VIDEO -> modelResolver.video(scope)
                 ModelSlot.RESEARCH -> modelResolver.research(scope)
                 ModelSlot.EMBEDDING -> null
             }
-        // A scoped choice that is missing or unsupported must fail at the call site. Falling
-        // through here sent a different global model while the UI still showed the scoped one.
-        // A chat not created yet: the model picked in it ([chooseModel] keeps it pending until the first message creates the chat).
-        // Read only the global default, Send reopened the picker after every pick when no default was set (Pixel 10 6.0.0-rc.1,
-        // 07:20: «вибираю модель і пишу текст але при відправці відкриває знову список моделей»).
-        if (c == null && slot == ModelSlot.TEXT) session.pending.value.model.takeIf { it.isNotBlank() }?.let { models.resolve(it) }?.let { return it }
         return resolved?.let { it.provider to it.model }
-            ?: if (scope == null && slot !in setOf(ModelSlot.IMAGE, ModelSlot.VIDEO)) models.selected(slot) else null
     }
 
     /**

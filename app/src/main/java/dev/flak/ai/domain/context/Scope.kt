@@ -209,6 +209,9 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
     suspend fun research(scope: ConversationScope?): Resolved? {
         val chain =
             listOfNotNull(
+                // The chat's own research model (ChatViewModel.chooseResearchModel): shown in the chat since RC3, never used until
+                // MODEL-01 — Deep Research went to the project's or the app's model under the one the chat named.
+                scope?.conversation?.config?.researchModel?.takeIf { it.isNotBlank() }?.let { it to "conversation" },
                 scope?.project?.researchModel?.takeIf { it.isNotBlank() }?.let { it to "project" },
                 prefs.values.first()[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() }?.let { it to "global" },
             )

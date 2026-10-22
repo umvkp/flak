@@ -115,6 +115,7 @@
     <string name="model_picker_empty_hint">Change query or filter.</string>
     <string name="model_picker_none">Not selected</string>
     <string name="model_picker_selected">Selected</string>
+    <string name="model_picker_default">default</string>
     <string name="model_capability_image_generation">Image generation</string>
     <string name="model_capability_vision">Understands images (vision)</string>
     <string name="model_capability_video_generation">Video generation</string>
