@@ -82,4 +82,17 @@ class RepeatedWordsTest {
         val quotedToo = RepeatedWords.find(replies, RepeatedWords.own(instructions + " Каже «чуєш».", "{}", profile, "", ""), user)
         assertTrue("her quoted manner stays hers: $quotedToo", found.any { it == "чуєш" } && quotedToo.none { it == "чуєш" } && quotedToo.any { it.startsWith("кав") })
     }
+
+    /** REP-05 (the user, 2026-10-24: asked to swear, they do it «лиш одне наступне повідомлення і все»): swearing is never her habit to leave out. */
+    @Test fun theWordsSheSwearsWithAreNeverNamed() {
+        val yulia = listOf(
+            "Добре, зайчику. Тримай мене міцніше, бо я вже не буду ніжна. Ось так, блядь — різкіше",
+            "А, блядь, так! Ось так мене, Максе, я відчуваю тебе всього, ліжко скрипить",
+            "Ах ти ж, зайчику, ще командувати будеш? Скачу на тобі так, що ліжко скрипить, блядь",
+            "Ох, сука, як же добре… ліжко скрипить, а мені плювати, блядь",
+        )
+        val found = RepeatedWords.find(yulia, "", listOf("Матюкайся!!!", "Говори що робиш і матюкайся"))
+        assertTrue("her swearing is the register he asked for: $found", found.none { it.startsWith("бляд") || it.startsWith("сук") })
+        assertTrue("a word that keeps coming back is still named: $found", found.any { it.startsWith("ліжк") || it.startsWith("скрип") })
+    }
 }

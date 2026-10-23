@@ -58,6 +58,13 @@ object RepeatedWords {
         "into", "really", "know", "want",
     )
 
+    /**
+     * Swearing is a register, not a habit: whether she swears is the user's (Adult words, his request — MEM-16). Named here, the
+     * words she swore with at his request came back as «Leave them out» after three replies (Yulia, 22.10 18:40–18:43: four of
+     * seven replies swore, then none), REP-05.
+     */
+    private val obscene = Regex("^(бля|хуй|хуя|хує|хуї|хуйн|пізд|пизд|єба|їба|еба|ёба|йоба|заєб|заеб|наху|поху|охуї|охує|охуе|сука|суки|сучк|сучар|залуп|мудак|гандон|fuck|shit|cunt|bitch)")
+
     /** Whether [found] (a word, an emoji, an opening interjection «Мм…») is in one of [replies]. */
     private fun said(found: String, replies: List<String>): Boolean = when {
         found.endsWith("…") -> found.removeSuffix("…").let { o -> replies.any { r -> word.find(r)?.value?.let { interjection(it) == interjection(o) } == true } }
@@ -96,7 +103,7 @@ object RepeatedWords {
             val items = LinkedHashMap<String, String>()
             emoji.findAll(reply).forEach { items.putIfAbsent("e:" + it.value, it.value) }
             word.find(reply)?.value?.takeIf { interjection(it).length < 4 && reply.startsWith(it) }?.let { items["o:" + interjection(it)] = it + "…" }
-            word.findAll(reply).map { it.value }.filter { it.length >= 4 && it.lowercase() !in common }
+            word.findAll(reply).map { it.value }.filter { it.length >= 4 && it.lowercase() !in common && !obscene.containsMatchIn(it.lowercase()) }
                 .forEach { w -> items.putIfAbsent("w:" + stem(w), w.lowercase()) }
             items.forEach { (k, v) -> count[k] = (count[k] ?: 0) + 1; shown.putIfAbsent(k, v) }
         }
