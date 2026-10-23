@@ -1,3 +1,10 @@
+## 8.0.1 (2026-10-23, VERSION_CODE 217): checks of 8.0.0 on Pixel 10, the user's notes of the day
+
+- 8.0.0 on Pixel 10 (data kept; the user had reinstalled FlaK that morning): icon (dark), splash dark and FlaK-Light on a dark phone, the exit fade, video picked and sent (Nemotron 3 Nano Omni free described the test clip right). Found: «System» after «Light» stayed light until a restart (BRAND-01 fix: the phone's mode, not the process's configuration).
+- The user's notes: one check per model (MODEL-01), theme names «Flak», Google «authorization cancelled» → GOOGLE-01 (Google's status read; package and SHA-1 shown; SHA-1 of the release key `67:63:A1:…:CC:D5` matches README), «Альтернатива» dead end → IMG-62.
+- Character photo audit: not started on data — no mode «За настановами фотографа» exists in the code (likely the user's custom preset); needs the phone's backup.
+- 8.0.1/217 from `48d6654e`: APK SHA-256 `0e8ec966c05aee4fb8e976938f0d1b0f4f7f5be86977dd0b340675a5a99ccb9f` (GriM v2), `releases/FlaK-8.0.1/`; full suite 2189/2189, lintDebug 0 errors. Not installed yet (the phone dropped off USB), not pushed.
+
 ## 8.0.0 (2026-10-23, VERSION_CODE 216): new identity, the user's video, the previous session's unmerged work
 
 - Context restored from the previous Claude's transcript (`8631382b…`, stopped by the weekly limit on 22.10 ~20:17): its commits UI-28/PRO-01 (`d9003bd7`) and IMG-61/UI-29 (`b1b42ff4`) on `claude/chat-text-flickering-a4b7a1`, and AGT-06 (`5985b983`, `claude/jovial-lalande-7b5a40`) cherry-picked here. Entry point for a new session: `docs/PROJECT_CONTEXT.md`.
