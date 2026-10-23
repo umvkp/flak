@@ -1,3 +1,13 @@
+## 8.0.5 (2026-10-24, VERSION_CODE 221): the user's complaints of 24.10 and the chosen fixes
+
+- MEM-16: a standing memory of his (MEM-13) travels with every turn, also while his line is still in the history (`withoutEchoedMemories` dropped it as an echo; every request to swear in 13–22.10 held 1–3 replies). REP-05: swearing is never named as her repeated words.
+- CHAT-03: the character list's chat button continues her latest chat (it made an empty chat without a model on every tap; 22.10 15:47–16:40: five empty «Ксюша» chats); «Новий чат» is in her menu.
+- IMG-64 (frozen, the user's choice «Бриф: слова «показу»»): display words in the brief's values → the brief asked once more in the camera's words; a crop «from the mid-back down to the hips» is removed. Fingerprint unchanged; tag `photo-frozen-8.0.5`.
+- CLEAN-01: the memory cleanup names whose memory goes and how much; a character's clear gives its count.
+- Capped brief reasoning (`max_tokens 1000`, $0.0185): not honoured by DeepSeek on OpenRouter; the brief stays at `none`. Incoherent language: the model's (MiniMax M3), no FlaK cause; Russian letters in 0.2 % of DeepSeek replies.
+- Waiting for the phone: Ksyusha's instructions without «каві» (chosen by the user), install, device check.
+- 8.0.5/221 from `67f11b91`: APK SHA-256 `7cc0da5c8ecadeda9c2bef68b504f642c5a76aba3602954cafd5baa89d417044` (GriM v2), `releases/FlaK-8.0.5/`; full suite 2200 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed, not pushed.
+
 ## 8.0.4 (2026-10-24, VERSION_CODE 220): compact player menus; brief A/B; character audit
 
 - UI-31 extended: the video and voice message menus are FlakDropdownMenu/FlakMenuItem (34 dp, `GeneratedVideoUiTest#aCompactMenuKeepsEveryVideoAction` failed at 48 dp before).
