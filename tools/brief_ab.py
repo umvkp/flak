@@ -17,7 +17,13 @@ def main():
     root = sys.argv[1]
     budget = float(sys.argv[2]) if len(sys.argv) > 2 else 0.05
     extra = sys.argv[3:]
-    key = os.environ.get("OPENROUTER_API_KEY") or getpass.getpass("OpenRouter API key (hidden): ").strip()
+    raw = os.environ.get("OPENROUTER_API_KEY") or getpass.getpass("OpenRouter API key (hidden): ")
+    # Only the key itself (2026-10-24: text typed after it in the same field went into the header and the error showed the key).
+    key = (raw.split() or [""])[0]
+    if not key or not key.isascii():
+        sys.exit("No usable key: paste only the key, then Enter.")
+    def clean(text):
+        return str(text).replace(key, "sk-…")
     corpus = json.load(open(os.path.join(root, "corpus.json")))
     req_dir = os.path.join(root, "requests")
     # Refused and delivered alternate, so a run cut by the budget stays balanced.
@@ -61,9 +67,9 @@ def main():
                     with urllib.request.urlopen(rq, timeout=120) as resp: answer = json.loads(resp.read())
                     error = None
                 except urllib.error.HTTPError as e:
-                    answer = {}; error = f"HTTP {e.code}: {e.read()[:300]!r}"
+                    answer = {}; error = clean(f"HTTP {e.code}: {e.read()[:300]!r}")
                 except Exception as e:
-                    answer = {}; error = repr(e)
+                    answer = {}; error = clean(type(e).__name__)
                 ms = int((time.time() - t0) * 1000)
                 usage = answer.get("usage") or {}
                 cost = float(usage.get("cost") or 0)
