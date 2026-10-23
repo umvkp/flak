@@ -539,14 +539,14 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.rs_more)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(stringResource(R.string.rs_copy_content)) }, { menu = false; vm.copy(r) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.rs_export_markdown)) }, { menu = false; vm.share(r, false) }, leadingIcon = { Icon(Icons.Outlined.Description, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.rs_export_json)) }, { menu = false; vm.share(r, true) }, leadingIcon = { Icon(Icons.Outlined.DataObject, null) })
-                            if (r.projectId != null) DropdownMenuItem({ Text(stringResource(R.string.rs_add_to_project)) }, { menu = false; vm.addToProject(r.id) }, leadingIcon = { Icon(Icons.Outlined.LibraryAdd, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.rs_add_source)) }, { menu = false; addingSource = true }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) })
-                            if (status == ResearchStatus.COMPLETED) DropdownMenuItem({ Text(stringResource(R.string.rs_follow_up)) }, { menu = false; followUp = true }, leadingIcon = { Icon(Icons.Outlined.ZoomIn, null) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_copy_content), { menu = false; vm.copy(r) }, Icons.Outlined.ContentCopy)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_export_markdown), { menu = false; vm.share(r, false) }, Icons.Outlined.Description)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_export_json), { menu = false; vm.share(r, true) }, Icons.Outlined.DataObject)
+                            if (r.projectId != null) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_add_to_project), { menu = false; vm.addToProject(r.id) }, Icons.Outlined.LibraryAdd)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_add_source), { menu = false; addingSource = true }, Icons.Outlined.AddLink)
+                            if (status == ResearchStatus.COMPLETED) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_follow_up), { menu = false; followUp = true }, Icons.Outlined.ZoomIn)
                             HorizontalDivider()
-                            DropdownMenuItem({ Text(stringResource(R.string.research_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.research_delete), { menu = false; deleting = true }, Icons.Outlined.Delete, destructive = true)
                         }
                     }
                 })
@@ -670,9 +670,9 @@ private fun SourceRow(s: ResearchSource, vm: ResearchViewModel, onCite: () -> Un
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.rs_source_actions)) }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                    if (s.origin != "PROJECT_FILE") DropdownMenuItem({ Text(stringResource(R.string.rs_open_page)) }, { menu = false; runCatching { uri.openUri(s.url) } })
-                    DropdownMenuItem({ Text(stringResource(R.string.rs_exclude_source)) }, { menu = false; vm.excludeSource(s.id) })
-                    if (s.domain.isNotBlank() && s.origin != "PROJECT_FILE") DropdownMenuItem({ Text(stringResource(R.string.rs_exclude_domain, s.domain)) }, { menu = false; vm.excludeDomain(s.researchId, s.domain) })
+                    if (s.origin != "PROJECT_FILE") dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_open_page), { menu = false; runCatching { uri.openUri(s.url) } })
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_exclude_source), { menu = false; vm.excludeSource(s.id) })
+                    if (s.domain.isNotBlank() && s.origin != "PROJECT_FILE") dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.rs_exclude_domain, s.domain), { menu = false; vm.excludeDomain(s.researchId, s.domain) })
                 }
             }
         },

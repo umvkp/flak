@@ -205,11 +205,11 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.char_character_actions)) }
                             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text(stringResource(R.string.char_start_chat)) }, { menu = false; start(c.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
-                                DropdownMenuItem({ Text(stringResource(R.string.char_copy_settings)) }, { menu = false; vm.duplicate(c.id, false) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                                DropdownMenuItem({ Text(stringResource(R.string.char_full_copy)) }, { menu = false; vm.duplicate(c.id, true) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) })
+                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_start_chat), { menu = false; start(c.id) }, Icons.Outlined.ChatBubbleOutline)
+                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_copy_settings), { menu = false; vm.duplicate(c.id, false) }, Icons.Outlined.ContentCopy)
+                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_full_copy), { menu = false; vm.duplicate(c.id, true) }, Icons.Outlined.FileCopy)
                                 dev.flak.ai.ui.components.FlakMenuDivider()
-                                DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = c }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_delete), { menu = false; deleting = c }, Icons.Outlined.Delete, destructive = true)
                             }
                         }
                     }
@@ -774,11 +774,11 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_more)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(newChatLabel) }, { menu = false; newChat(c0.id) }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.char_export_no_memory)) }, { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.char_export_with_memory)) }, { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, leadingIcon = { Icon(Icons.Outlined.IosShare, null) })
+                            dev.flak.ai.ui.components.FlakMenuItem(newChatLabel, { menu = false; newChat(c0.id) }, Icons.Outlined.ChatBubbleOutline)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_export_no_memory), { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, Icons.Outlined.IosShare)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_export_with_memory), { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, Icons.Outlined.IosShare)
                             dev.flak.ai.ui.components.FlakMenuDivider()
-                            DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_delete), { menu = false; deleting = true }, Icons.Outlined.Delete, destructive = true)
                         }
                     }
                 })
@@ -1404,20 +1404,20 @@ private fun ReferenceRow(r: CharacterReference, vm: CharacterDetailViewModel, in
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_file_actions, r.name)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                 if (!r.isDocument) {
-                    DropdownMenuItem({ Text(stringResource(R.string.e9_character_tags_notes)) }, { menu = false; edit() }, leadingIcon = { Icon(Icons.Outlined.Sell, null) })
-                    if (index > 0) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_up)) }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
-                    if (index in 0 until last) DropdownMenuItem({ Text(stringResource(R.string.e9_character_move_down)) }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.e9_character_tags_notes), { menu = false; edit() }, Icons.Outlined.Sell)
+                    if (index > 0) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.e9_character_move_up), { menu = false; vm.moveReference(r, -1) }, Icons.Outlined.ArrowUpward)
+                    if (index in 0 until last) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.e9_character_move_down), { menu = false; vm.moveReference(r, 1) }, Icons.Outlined.ArrowDownward)
                     HorizontalDivider()
                 } else {
                     Text(stringResource(R.string.e9_character_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                     ContextFileRole.entries.forEach { role ->
-                        DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(role.labelRes()), { menu = false; vm.setReferenceRole(r, role) }, selected = ContextFileRole.of(r.docRole) == role)
                     }
                     HorizontalDivider()
                 }
-                DropdownMenuItem({ Text(stringResource(R.string.e9_character_replace)) }, { menu = false; replace() }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.e9_character_replace), { menu = false; replace() }, Icons.Outlined.SwapHoriz)
                 dev.flak.ai.ui.components.FlakMenuDivider()
-                DropdownMenuItem({ Text(stringResource(R.string.char_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_delete), { menu = false; vm.deleteReference(r) }, Icons.Outlined.Delete, destructive = true)
             }
         }
     }

@@ -633,17 +633,17 @@ private fun AgentReferenceRow(r: AgentReference, all: List<AgentReference>, vm: 
                     val actions = stringResource(R.string.agent_ed_file_actions, fileName)
                     IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, actions) }
                     dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                        if (index > 0) DropdownMenuItem({ Text(stringResource(R.string.agent_ed_up)) }, { menu = false; vm.moveReference(r, -1) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) })
-                        if (index in 0 until all.lastIndex) DropdownMenuItem({ Text(stringResource(R.string.agent_ed_down)) }, { menu = false; vm.moveReference(r, 1) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) })
+                        if (index > 0) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ed_up), { menu = false; vm.moveReference(r, -1) }, Icons.Outlined.ArrowUpward)
+                        if (index in 0 until all.lastIndex) dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ed_down), { menu = false; vm.moveReference(r, 1) }, Icons.Outlined.ArrowDownward)
                         HorizontalDivider()
                         Text(stringResource(R.string.agent_ed_file_role), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                         ContextFileRole.entries.forEach { role ->
-                            DropdownMenuItem({ Text(stringResource(role.labelRes())) }, { menu = false; vm.setReferenceRole(r, role) }, leadingIcon = { if (ContextFileRole.of(r.docRole) == role) Icon(Icons.Outlined.Check, null) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(role.labelRes()), { menu = false; vm.setReferenceRole(r, role) }, selected = ContextFileRole.of(r.docRole) == role)
                         }
                         HorizontalDivider()
-                        DropdownMenuItem({ Text(stringResource(R.string.agent_ed_replace)) }, { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ed_replace), { menu = false; runCatching { filePicker.launch(arrayOf("text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/octet-stream")) } }, Icons.Outlined.SwapHoriz)
                         dev.flak.ai.ui.components.FlakMenuDivider()
-                        DropdownMenuItem({ Text(stringResource(R.string.agent_ed_delete_file), color = MaterialTheme.colorScheme.error) }, { menu = false; vm.deleteReference(r) }, leadingIcon = { Icon(FlakIcons.trash, null, tint = MaterialTheme.colorScheme.error) })
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ed_delete_file), { menu = false; vm.deleteReference(r) }, FlakIcons.trash, destructive = true)
                     }
                 }
             }

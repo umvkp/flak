@@ -230,6 +230,43 @@ class AppUiTest {
         assertEquals("a chat row is 40dp like a navigation row", 40f, chat.height / screenDensity(), 1f)
     }
 
+    /**
+     * The user, 2026-10-23 (Pixel 10, Ksyusha's chat held in the drawer): «не компактне меню. Зроби так же компактно як … в самому
+     * чаті». A chat's menu in the drawer has the rows of the chat's own ⋮ menu (FlakMenuItem), never Material's 48 dp rows.
+     */
+    @Test
+    fun aChatsMenuInTheDrawerIsAsCompactAsTheChatsOwnMenu() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val c = Conversation(id = "compact-menu", title = "Ксюша")
+            dao.save(c)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Привіт"))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Привіт!"))
+            session.open(c.id)
+        }
+        launch()
+        fun rowHeights(vararg labels: String) = labels.map { label ->
+            waitFor { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodesWithText(label).onLast().fetchSemanticsNode().size.height / screenDensity()
+        }
+        openDrawer()
+        compose.onAllNodesWithTag("drawer-chat").onFirst().performTouchInput { longClick() }
+        waitFor { compose.onAllNodesWithTag("drawer-chat-menu").fetchSemanticsNodes().isNotEmpty() }
+        val drawer = rowHeights("Перейменувати", "Дублювати", "Видалити")
+        shot("chat_menu_drawer")
+        // Pinning closes the menu and opens nothing (test data); then the chat's own ⋮ menu.
+        compose.onAllNodesWithText("Закріпити").onLast().performClick()
+        waitFor { compose.onAllNodesWithTag("drawer-chat-menu").fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodesWithTag("drawer-chat").onFirst().performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Дії з чатом").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Дії з чатом").performClick()
+        val own = rowHeights("Перейменувати", "Видалити")
+        shot("chat_menu_own")
+        for ((label, height) in listOf("Перейменувати", "Дублювати", "Видалити").zip(drawer))
+            assertEquals("$label: the drawer's row is the chat menu's row (${own.first()} dp), not Material's 48 dp", own.first(), height, 1f)
+        assertTrue("compact: ${drawer.max()} dp", drawer.max() < 44f)
+    }
+
     @Test
     fun darkDrawerKeepsCompactNeutralNavigationAndRecentChats() {
         runBlocking {

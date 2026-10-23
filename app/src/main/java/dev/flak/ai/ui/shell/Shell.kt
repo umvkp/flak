@@ -1024,12 +1024,13 @@ private fun ChatRow(
                 )
             }
         }
-        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.shell_rename)) }, { menu = false; onRename(c) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) })
-            DropdownMenuItem({ Text(stringResource(if (c.pinned) R.string.shell_unpin else R.string.shell_pin)) }, { menu = false; shell.togglePin(c) }, leadingIcon = { Icon(Icons.Outlined.PushPin, null) })
-            DropdownMenuItem({ Text(stringResource(R.string.shell_duplicate)) }, { menu = false; shell.duplicate(c) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
+        // The chat's own ⋮ menu's rows (the user, 2026-10-23: «Зроби так же компактно як … в самому чаті»): Material's row is 48 dp.
+        dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }, Modifier.testTag("drawer-chat-menu")) {
+            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.shell_rename), { menu = false; onRename(c) }, Icons.Outlined.DriveFileRenameOutline)
+            dev.flak.ai.ui.components.FlakMenuItem(stringResource(if (c.pinned) R.string.shell_unpin else R.string.shell_pin), { menu = false; shell.togglePin(c) }, Icons.Outlined.PushPin)
+            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.shell_duplicate), { menu = false; shell.duplicate(c) }, Icons.Outlined.ContentCopy)
             dev.flak.ai.ui.components.FlakMenuDivider()
-            DropdownMenuItem({ Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete(c) }, leadingIcon = { Icon(themedIcon("delete", Icons.Outlined.Delete), null, tint = MaterialTheme.colorScheme.error) })
+            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.common_delete), { menu = false; onDelete(c) }, themedIcon("delete", Icons.Outlined.Delete), destructive = true)
         }
     }
 }

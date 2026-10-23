@@ -648,10 +648,10 @@ private fun ThemeListRow(id: String, name: String, subtitle: String, swatch: Col
         if (imported) Box {
             IconButton({ menu = true }, Modifier.size(48.dp)) { Icon(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.model_actions)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_apply)) }, { menu = false; apply() })
-                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_details)) }, { menu = false; details() })
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.settings_theme_apply), { menu = false; apply() })
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.settings_theme_details), { menu = false; details() })
                 dev.flak.ai.ui.components.FlakMenuDivider()
-                DropdownMenuItem({ Text(stringResource(R.string.settings_theme_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; delete() })
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.settings_theme_delete), { menu = false; delete() }, destructive = true)
             }
         } else Spacer(Modifier.width(48.dp))
     }

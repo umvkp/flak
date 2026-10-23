@@ -59,6 +59,18 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
+## Open work (2026-10-23, after the audit of the sessions, code and Git)
+
+State: branch `claude/flak-context-restoration-18460b` = 8.0.2/218 (`f81581b4` + docs), 20 commits ahead of `main`/`origin/main` (7.0.11), not pushed; 8.0.2 installed on Pixel 10 at 19:51. Sessions read: the previous Claude (`8631382b…`, 22.10), this session (`23ba4bdd…`), Codex 23.10 (read-only photo audit, its findings match the code). Unavailable: Codex sessions of 11–13.10 (compressed, not needed: their work is in `main`).
+
+In order (each done only with its check):
+1. **UI-31 compact menus** (block 11, the user 23.10): the drawer's chat menu and every other action menu built from Material's 48 dp `DropdownMenuItem` use `FlakMenuItem` (34 dp), as the chat's ⋮ menu. Done when: `AppUiTest#aChatsMenuInTheDrawerIsAsCompactAsTheChatsOwnMenu` green, no `DropdownMenuItem` row left in a `FlakDropdownMenu`, screenshot, device.
+2. **MiniMax M3 incoherent reply** (block 5, the user: «там не звязана мова була»): read the 19:14 Usage row (upstream, reasoning, parameters) from backup `2026-10-23-1957`; a FlaK cause (parameters, route) is fixed, a model/upstream cause is documented with the evidence. Done when: the cause is named with the row.
+3. **Photo brief proposals** (block 7, frozen): (a) brief reasoning `low`, (b) ask the brief again once on a contradiction. Check against the briefs and refusals of the backups and the existing re-ask (IMG-51) before proposing; any change only with the user's permission for that change.
+4. **Full suite, lint, 8.0.3 build, device check** of 1–3.
+5. Needs the user: Google Cloud Android client (`docs/AUDIT_2026-10-23.md` § 3); merge/push of 8.0.0–8.0.2 («так»); which memory clear emptied Ksyusha's memory (77→0); the launcher label «FlaK 8.0.x» vs «Flak»; Ksyusha's face reference; the 22.10 character-audit prompt (coldness, lecturing, motifs) — diagnosed only, the Character System is closed except confirmed regressions.
+6. Open, not started: UI-30 (waits for a repeat), agent block E, private Telegram, voice calls/messages, main-chat device audit, CI (billing).
+
 ## Open work (2026-10-19, by the work order)
 
 1. **Needs the user:** GitHub Actions blocked by billing since 2026-10-13 (no CI evidence); a push only on the user's word; paid live checks only with permission; a GitHub Release only with approval; choosing a Venice edit model (Qwen Edit Uncensored) as Yulia's image model.

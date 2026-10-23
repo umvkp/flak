@@ -561,12 +561,8 @@ internal fun ModelRow(e: CatalogEntry, status: ModelAvailability, local: Boolean
         Box {
             IconButton({ menu = true }) { Icon(themedIcon("more", Icons.Outlined.MoreVert), stringResource(R.string.model_actions)) }
             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text(stringResource(R.string.model_details)) }, { menu = false; onInfo() }, leadingIcon = { Icon(Icons.Outlined.Info, null) })
-                DropdownMenuItem(
-                    { Text(if (e.entity.favorite) stringResource(R.string.model_remove_favorite) else stringResource(R.string.model_add_favorite)) },
-                    { menu = false; onFavorite() },
-                    leadingIcon = { Icon(if (e.entity.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder, null) },
-                )
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.model_details), { menu = false; onInfo() }, Icons.Outlined.Info)
+                dev.flak.ai.ui.components.FlakMenuItem(if (e.entity.favorite) stringResource(R.string.model_remove_favorite) else stringResource(R.string.model_add_favorite), { menu = false; onFavorite() }, if (e.entity.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder)
             }
         }
     }

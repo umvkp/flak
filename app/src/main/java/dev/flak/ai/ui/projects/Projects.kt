@@ -295,12 +295,12 @@ fun ProjectDetailRoute(
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.projects_actions)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(stringResource(R.string.project_edit)) }, { menu = false; editing = true }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
-                            DropdownMenuItem({ Text(if (p.archived) stringResource(R.string.projects_unarchive) else stringResource(R.string.project_archive_action)) }, { menu = false; vm.update { it.copy(archived = !it.archived) } }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.project_duplicate)) }, { menu = false; vm.duplicate { navigate("project/$it") } }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
-                            DropdownMenuItem({ Text(stringResource(R.string.projects_export_zip)) }, { menu = false; exporter.launch("FlaK-${p.name}.zip") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.project_edit), { menu = false; editing = true }, Icons.Outlined.Edit)
+                            dev.flak.ai.ui.components.FlakMenuItem(if (p.archived) stringResource(R.string.projects_unarchive) else stringResource(R.string.project_archive_action), { menu = false; vm.update { it.copy(archived = !it.archived) } }, Icons.Outlined.Archive)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.project_duplicate), { menu = false; vm.duplicate { navigate("project/$it") } }, Icons.Outlined.ContentCopy)
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.projects_export_zip), { menu = false; exporter.launch("FlaK-${p.name}.zip") }, Icons.Outlined.Archive)
                             dev.flak.ai.ui.components.FlakMenuDivider()
-                            DropdownMenuItem({ Text(stringResource(R.string.project_delete), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.project_delete), { menu = false; deleting = true }, Icons.Outlined.Delete, destructive = true)
                         }
                     }
                 },

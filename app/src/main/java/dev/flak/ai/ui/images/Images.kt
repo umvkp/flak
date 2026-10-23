@@ -431,8 +431,8 @@ private fun QuickChoice(label: String, spec: ParamSpec.Choice, value: String, on
     Box {
         FilterChip(value.isNotBlank(), { open = true }, label = { Text(value.ifBlank { label }) }, trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) })
         dev.flak.ai.ui.components.FlakDropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.image_default)) }, { onParam(spec.name, null); open = false })
-            spec.values.forEach { v -> DropdownMenuItem({ Text(v) }, { onParam(spec.name, v); open = false }, trailingIcon = { if (v == value) Icon(Icons.Outlined.Check, null) }) }
+            dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.image_default), { onParam(spec.name, null); open = false })
+            spec.values.forEach { v -> dev.flak.ai.ui.components.FlakMenuItem(v, { onParam(spec.name, v); open = false }, selected = v == value) }
         }
     }
 }
