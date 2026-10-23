@@ -55,6 +55,7 @@
     <string name="google_auth_cancelled">Google закрыл вход без разрешения. Если вы не нажимали «Отмена»: проверьте, что в Google Cloud есть Android OAuth-клиент для %1$s с SHA-1 %2$s, а ваш аккаунт добавлен в Test users экрана согласия OAuth, пока приложение в режиме тестирования.</string>
     <string name="google_auth_network">Нет связи с Google. Проверьте сеть и попробуйте ещё раз.</string>
     <string name="google_auth_no_account">На телефоне нет аккаунта Google. Добавьте его в настройках Android и попробуйте ещё раз.</string>
+    <string name="google_auth_unregistered">Google отклонил авторизацию (код 8, UNREGISTERED_ON_API_CONSOLE): это приложение не зарегистрировано в Google Cloud. В Google Cloud Console → APIs &amp; Services → Credentials нужен OAuth-клиент типа Android с пакетом %1$s и SHA-1 %2$s — в том проекте, где на экране согласия OAuth ваш аккаунт добавлен в Test users.</string>
     <string name="google_auth_failed">Google отклонил авторизацию (код %1$d).</string>
     <string name="connectors_setup_ids">Для Google Cloud: пакет %1$s · SHA-1 %2$s</string>
 </resources>

@@ -45,9 +45,22 @@ class GoogleAuthFailureTest {
         assertTrue(failure.message!!, failure.message!!.contains(context.packageName))
     }
 
+    /** Pixel 10, 8.0.1: the account chosen, then «Google відхилив авторизацію (код 8)»; logcat: «[8] Unknown error [status=UNREGISTERED_ON_API_CONSOLE]». */
+    @Test fun anUnregisteredAppNamesWhatGoogleCloudMustRegister() {
+        for (detail in listOf(null, "Unknown error", "UNREGISTERED_ON_API_CONSOLE")) {
+            val failure = auth.failure(CommonStatusCodes.INTERNAL_ERROR, detail)
+            assertEquals(CommonStatusCodes.INTERNAL_ERROR, failure.status)
+            assertTrue(failure.message!!, failure.message!!.contains("UNREGISTERED_ON_API_CONSOLE"))
+            assertTrue("the package: ${failure.message}", failure.message!!.contains(context.packageName))
+            assertTrue("the certificate's SHA-1: ${failure.message}", failure.message!!.contains(auth.signingSha1()))
+        }
+    }
+
     @Test fun networkAndUnknownStatusesAreToldAsTheyAre() {
         assertTrue(auth.failure(CommonStatusCodes.NETWORK_ERROR).message!!.contains("мереж"))
         assertTrue(auth.failure(CommonStatusCodes.SIGN_IN_REQUIRED).message!!.contains("облікового запису Google"))
-        assertTrue(auth.failure(8).message!!.contains("8"))
+        val other = auth.failure(CommonStatusCodes.INTERNAL_ERROR, "Server busy").message!!
+        assertTrue(other, other.contains("8") && !other.contains("UNREGISTERED"))
+        assertTrue(auth.failure(13).message!!.contains("13"))
     }
 }

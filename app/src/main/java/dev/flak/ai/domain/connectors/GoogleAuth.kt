@@ -38,6 +38,8 @@ class GoogleAuthException(val status: Int, message: String) : IllegalStateExcept
 
 /** RESULT_CANCELED with no status of Google's: the user closed Google's screen. */
 private const val CANCELLED = 12501
+/** FlaK's own mark for Google's INTERNAL_ERROR that means «no Android OAuth client in Google Cloud» (GOOGLE-01). */
+private const val UNREGISTERED = -8
 
 @Singleton
 class GoogleAuth @Inject constructor(
@@ -63,7 +65,7 @@ class GoogleAuth @Inject constructor(
                     .addOnSuccessListener { if (continuation.isActive) continuation.resume(it) }
                     .addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
             }
-        } catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode) }
+        } catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode, failure.status.statusMessage) }
         val granted = if (result.hasResolution()) {
             check(allowConsent) { "Google consent required. Reconnect in Settings → Connectors." }
             val pending = result.pendingIntent ?: error("Google did not provide consent resolution")
@@ -73,7 +75,7 @@ class GoogleAuth @Inject constructor(
             // its own status is in the result. «Google authorization cancelled» hid an Android OAuth client missing in Google
             // Cloud (DEVELOPER_ERROR, 10) behind «the user cancelled» (the user, 2026-10-23).
             try { client.getAuthorizationResultFromIntent(activityResult.data) }
-            catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode) }
+            catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode, failure.status.statusMessage) }
             catch (_: Exception) { throw failure(if (activityResult.resultCode == android.app.Activity.RESULT_OK) -1 else CANCELLED) }
         } else result
         check(!granted.accessToken.isNullOrBlank()) { "Google returned no access token" }
@@ -84,16 +86,24 @@ class GoogleAuth @Inject constructor(
         return granted
     }
 
-    /** What Google's status means for the user, with what to set up (GOOGLE-01). */
-    internal fun failure(status: Int): GoogleAuthException {
+    /**
+     * What Google's status means for the user, with what to set up (GOOGLE-01). [detail]: Google's own status text, if any.
+     * An INTERNAL_ERROR (8) after the account is chosen is Google's answer for an app with no Android OAuth client in Google
+     * Cloud (Pixel 10, 8.0.1, 2026-10-23: logcat «[8] Unknown error [status=UNREGISTERED_ON_API_CONSOLE]»); a code 8 whose
+     * text names another cause is told as Google's code.
+     */
+    internal fun failure(status: Int, detail: String? = null): GoogleAuthException {
         val text = { id: Int, args: Array<Any> -> dev.flak.ai.data.AppLanguageSettings.text(context, id, *args) }
-        return GoogleAuthException(status, when (status) {
+        val unregistered = status == com.google.android.gms.common.api.CommonStatusCodes.INTERNAL_ERROR &&
+            (detail.isNullOrBlank() || detail.contains("UNREGISTERED", ignoreCase = true) || detail.contains("Unknown error", ignoreCase = true))
+        return GoogleAuthException(status, when (if (unregistered) UNREGISTERED else status) {
             com.google.android.gms.common.api.CommonStatusCodes.DEVELOPER_ERROR ->
                 text(dev.flak.ai.R.string.google_auth_not_configured, arrayOf(context.packageName, signingSha1()))
             CANCELLED, com.google.android.gms.common.api.CommonStatusCodes.CANCELED ->
                 text(dev.flak.ai.R.string.google_auth_cancelled, arrayOf(context.packageName, signingSha1()))
             com.google.android.gms.common.api.CommonStatusCodes.NETWORK_ERROR -> text(dev.flak.ai.R.string.google_auth_network, arrayOf())
             com.google.android.gms.common.api.CommonStatusCodes.SIGN_IN_REQUIRED -> text(dev.flak.ai.R.string.google_auth_no_account, arrayOf())
+            UNREGISTERED -> text(dev.flak.ai.R.string.google_auth_unregistered, arrayOf(context.packageName, signingSha1()))
             else -> text(dev.flak.ai.R.string.google_auth_failed, arrayOf(status))
         })
     }

@@ -1301,9 +1301,15 @@ fun characterAppearance(character: Character): String {
     return conciseAppearance(identity, 900)
 }
 
+/**
+ * Each saved field with its name (IMG-63, frozen pipeline with the user's permission): Ksyusha's «зелені.; природна.; струнка;
+ * пишні груди.» left the brief to guess which was her eyes, and the generator got the bare words when the brief wrote no look.
+ */
 private fun conciseAppearance(identity: VisualIdentity, limit: Int): String =
-    listOf(identity.face, identity.eyes, identity.skin, identity.body, identity.features,
-        identity.hair, identityOnlyLines(identity.defaultAppearance), identityOnlyLines(identity.visualCanon))
+    listOf("face" to identity.face, "eyes" to identity.eyes, "skin" to identity.skin, "body" to identity.body,
+        "features" to identity.features, "hair" to identity.hair)
+        .map { (name, value) -> value.trim().trimEnd('.', ' ').let { if (it.isBlank()) it else "$name: $it" } }
+        .plus(listOf(identityOnlyLines(identity.defaultAppearance), identityOnlyLines(identity.visualCanon)))
         .map(String::trim).filter(String::isNotBlank).distinct()
         .flatMap { it.split(';') }.map(String::trim).filter(String::isNotBlank)
         .fold(mutableListOf<String>()) { kept, part ->

@@ -602,12 +602,34 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bedroom","composition":"waist-up from the front","face_in_frame":true,"others_in_frame":"","taken_by":"USER","appearance":"slim, figure 90/60/90, large breasts"}"""
         assertEquals("Completed", send(c, "Скинь фото").status)
         val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
-        assertTrue("the brief gets her saved look to write in English", brief.replace("\\/", "/").contains("Saved appearance: струнка, фігура 90/60/90; великі груди"))
+        // IMG-63: each saved field goes with its name.
+        assertTrue("the brief gets her saved look to write in English", brief.replace("\\/", "/").contains("Saved appearance: body: струнка, фігура 90/60/90; features: великі груди"))
         val prompt = imageBodies().last().getString("prompt")
         assertTrue(prompt, prompt.contains("Appearance: slim, figure 90/60/90, large breasts."))
         assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
         assertTrue(prompt, prompt.contains("the reference images give only her face, her body, figure and proportions are as Appearance below says"))
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
+    }
+
+    /**
+     * IMG-63 (frozen pipeline, the user's «дозволяю», 2026-10-23): her saved look goes to the brief and the generator with each
+     * field's name. Ksyusha's eyes «зелені», skin «природна», body «струнка», features «пишні груди» went as «зелені.; природна.;
+     * струнка; пишні груди.»: the brief of 16:02 wrote «green», and a photo whose brief wrote no look got the bare words (18:02).
+     */
+    @Test
+    fun herSavedLookIsSentWithTheNameOfEachField() {
+        runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("eyes", "зелені. ").put("skin", "природна. ")
+            .put("body", "струнка ").put("features", "пишні груди. ").toString())) }
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"kitchen","composition":"waist-up from the front","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь фото").status)
+        val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
+        assertTrue(brief, brief.contains("Saved appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди"))
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue("a brief that wrote no look leaves the named fields: $prompt", prompt.contains("Appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди."))
+        assertFalse(prompt, prompt.contains("зелені.;"))
     }
 
     /**
