@@ -157,6 +157,21 @@ class ModelChoiceTest {
         withTimeout(5_000) { while (chat.state.value.researchModel?.ref != deepseek) delay(20) }
     }
 
+    /** MODEL-01: a research model the chat chose and the catalog lost never sends Deep Research to the text model. */
+    @Test fun aGoneResearchModelIsNeverReplacedByTheTextModel() = runBlocking {
+        val c = Conversation(title = "R", chatConfig = ChatConfig(researchModel = "or|vendor/removed-model").toJson()).also { dao.save(it) }
+        assertNull(modelResolver.research(resolver.resolve(c)))
+        session.open(c.id)
+        val chat = vm()
+        withTimeout(5_000) { while (chat.state.value.conversation?.id != c.id) delay(20) }
+        chat.setMode(dev.flak.ai.ui.chat.ComposerMode.RESEARCH)
+        chat.updateDraft("Що нового в Android 17?")
+        chat.send().join()
+        delay(300)
+        // Before the fix the turn went on under the text model: the question was written as a research turn.
+        assertTrue("nothing was sent or written under another model: ${dao.history(c.id).map { it.meta }}", dao.history(c.id).isEmpty())
+    }
+
     @Test fun aChatNotCreatedYetKeepsItsChoiceIntoItsFirstMessage() = runBlocking {
         val chat = vm()
         chat.shows(minimax, null)

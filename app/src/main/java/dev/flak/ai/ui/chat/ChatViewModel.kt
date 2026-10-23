@@ -1670,7 +1670,9 @@ constructor(
      */
     private suspend fun sendResearch(question: String) {
         require(question.isNotBlank()) { str(R.string.chat_vm_research_question_required) }
-        val (provider, model) = model(ModelSlot.RESEARCH) ?: model(ModelSlot.TEXT) ?: error(str(R.string.chat_vm_no_research_model))
+        // MODEL-01: ModelResolver.research already falls to the text model when no research model is named; a named one that is
+        // gone or unusable stops here, never runs under the text model while the chat shows none.
+        val (provider, model) = model(ModelSlot.RESEARCH) ?: error(str(R.string.chat_vm_no_research_model))
         val s = prefs.values.first()
         val c = ensureConversation()
         val depth = runCatching { dev.flak.ai.domain.research.ResearchDepth.valueOf(s["researchDepth"] ?: "STANDARD") }.getOrDefault(dev.flak.ai.domain.research.ResearchDepth.STANDARD)
