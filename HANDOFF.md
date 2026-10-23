@@ -1,3 +1,10 @@
+## 8.0.2 (2026-10-23, VERSION_CODE 218): Google's «not registered», her look with field names, the day's audit
+
+- 8.0.1 on Pixel 10 (data kept), backup `backups/2026-10-23-1848`. Google: the account chosen → code 8; Google's log `UNREGISTERED_ON_API_CONSOLE` — no Android OAuth client for `dev.flak.ai` + SHA-1 `67:63:A1:…:CC:D5` in Google Cloud (the user's setup; steps in `docs/AUDIT_2026-10-23.md` § 3). FlaK now says so (GOOGLE-01).
+- «За настановами фотографа» is `compileScene` (frozen). IMG-63 with the user's «дозволяю»: field names in the saved look; tag `photo-frozen-8.0.2`. Further frozen changes proposed (brief reasoning `low`, ask the brief again on a contradiction) — not applied.
+- UI-30 not reproduced on 8.0.1: temporary Ksyusha chat, DeepSeek and MiniMax M3, four paragraphs with emoji, 30 fps recording and dump. One `Connection reset` on the first MiniMax request after ~4.5 min idle; Retry passed; none in the backups of 21–23.10 — not changed.
+- 8.0.2/218 from `f81581b4`: APK SHA-256 `f1c66c6fe36fabb5901809911e31dc278859cd47e2f2892126d06742acd775be` (GriM v2 `ca144524…f8a4`), `releases/FlaK-8.0.2/` with `mapping.txt`; full suite 2191 (ProductFeaturesTest failed only because the version was raised mid-run; green after), lintDebug 0 errors. Not installed (the phone dropped off USB), not pushed.
+
 ## 8.0.1 (2026-10-23, VERSION_CODE 217): checks of 8.0.0 on Pixel 10, the user's notes of the day
 
 - 8.0.0 on Pixel 10 (data kept; the user had reinstalled FlaK that morning): icon (dark), splash dark and FlaK-Light on a dark phone, the exit fade, video picked and sent (Nemotron 3 Nano Omni free described the test clip right). Found: «System» after «Light» stayed light until a restart (BRAND-01 fix: the phone's mode, not the process's configuration).
