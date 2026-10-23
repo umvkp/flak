@@ -293,13 +293,13 @@
     <string name="char_empty_description">A character has their own canon, instructions, memory, state and appearance. Their context stays separate from other chats.</string>
     <string name="char_story_badge">Story</string>
     <string name="char_realistic_badge">Realistic</string>
-    <string name="char_start_chat_with">Start chat with %1$s</string>
+    <string name="char_continue_chat_with">Continue the chat with %1$s</string>
+    <string name="char_new_chat">New chat</string>
     <string name="char_character_actions">Character actions</string>
     <string name="char_delete_named">Delete character “%1$s”?</string>
     <string name="char_delete_content">The character’s memory, state, references and photo history will be deleted.</string>
     <string name="char_new_character">New character</string>
     <string name="char_name_needed">Enter the character’s name</string>
-    <string name="char_start_chat">Start chat</string>
     <string name="char_copy_settings">Copy settings</string>
     <string name="char_full_copy">Full copy (with memory)</string>
     <string name="char_delete">Delete</string>

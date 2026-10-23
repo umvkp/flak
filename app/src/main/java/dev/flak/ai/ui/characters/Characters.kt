@@ -158,7 +158,7 @@ constructor(
 }
 
 @Composable
-fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) -> Unit, vm: CharactersViewModel = hiltViewModel()) {
+fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) -> Unit, continueChat: (String) -> Unit = start, vm: CharactersViewModel = hiltViewModel()) {
     val list by vm.list.collectAsStateWithLifecycle()
     val projects by vm.projects.collectAsStateWithLifecycle()
     val importing by vm.importing.collectAsStateWithLifecycle()
@@ -201,11 +201,12 @@ fun CharactersRoute(onBack: () -> Unit, open: (String) -> Unit, start: (String) 
                         }
                         // A direct, visible action per character — starting a chat must not require
                         // opening the overflow menu or going through the character's own editor first.
-                        IconButton({ start(c.id) }) { Icon(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.char_start_chat_with, c.name)) }
+                        // Her latest chat goes on (CHAT-03); «Новий чат» is in the menu.
+                        IconButton({ continueChat(c.id) }, Modifier.testTag("character-continue-chat")) { Icon(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.char_continue_chat_with, c.name)) }
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.char_character_actions)) }
                             dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_start_chat), { menu = false; start(c.id) }, Icons.Outlined.ChatBubbleOutline)
+                                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_new_chat), { menu = false; start(c.id) }, Icons.Outlined.Add, modifier = Modifier.testTag("character-new-chat"))
                                 dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_copy_settings), { menu = false; vm.duplicate(c.id, false) }, Icons.Outlined.ContentCopy)
                                 dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_full_copy), { menu = false; vm.duplicate(c.id, true) }, Icons.Outlined.FileCopy)
                                 dev.flak.ai.ui.components.FlakMenuDivider()

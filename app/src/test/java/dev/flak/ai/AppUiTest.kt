@@ -854,8 +854,8 @@ class AppUiTest {
         launch()
         openDrawer()
         compose.onNodeWithText("Персонажі").performClick()
-        waitFor { compose.onAllNodesWithContentDescription("Почати чат із Віра").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Почати чат із Віра").performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Продовжити чат із Віра").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Продовжити чат із Віра").performClick()
         waitFor { runBlocking { session.current.value?.let { dao.conversation(it)?.kind } } == ConversationType.CHARACTER }
         // A new character chat has no model until the user picks one (what the model picker writes).
         runBlocking { dao.modelOverride(session.current.value!!, "or|anthropic/claude-opus-5.5") }
@@ -869,6 +869,38 @@ class AppUiTest {
         waitFor { session.current.value == agentChat.id }
         talk(4)
         backLeavesTheChat("agent chat")
+    }
+
+    /**
+     * CHAT-03 (the user, 2026-10-24: «через декілька годин пишу щось то персонаж пише типу це просто початок бесіди»): the chat button of
+     * the character list made a new, empty chat on every tap (22.10 15:47–16:40: five empty «Ксюша» chats). It goes on with her latest
+     * chat; «Новий чат» in her menu still starts one.
+     */
+    @Test
+    fun theCharacterListGoesOnWithHerLatestChat() {
+        lateinit var latest: Conversation
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            val ch = dev.flak.ai.data.Character(id = "cont", name = "Ксюша")
+            characters.save(ch)
+            val older = Conversation.character(ch).copy(updated = System.currentTimeMillis() - 86_400_000).also { dao.save(it) }
+            dao.save(Message(conversationId = older.id, role = "user", text = "Старий чат"))
+            latest = Conversation.character(ch).copy(updated = System.currentTimeMillis() - 3 * 3_600_000).also { dao.save(it) }
+            dao.save(Message(conversationId = latest.id, role = "user", text = "Учора ми говорили про море"))
+        }
+        launch()
+        openDrawer()
+        compose.onNodeWithText("Персонажі").performClick()
+        waitFor { compose.onAllNodesWithTag("character-continue-chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("character-continue-chat").performClick()
+        waitFor { session.current.value == latest.id }
+        assertEquals("no new chat", 2, runBlocking { dao.ownerConversations(ConversationType.CHARACTER.name, "cont").size })
+        openDrawer()
+        compose.onNodeWithText("Персонажі").performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Дії з персонажем").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Дії з персонажем").performClick()
+        compose.onNodeWithTag("character-new-chat").performClick()
+        waitFor { runBlocking { dao.ownerConversations(ConversationType.CHARACTER.name, "cont").size } == 3 }
     }
 
     @Test

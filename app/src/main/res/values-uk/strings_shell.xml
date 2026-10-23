@@ -301,13 +301,13 @@
     <string name="char_empty_description">Персонаж — окрема особистість зі своїм каноном, інструкціями, пам’яттю, станом і зовнішністю. Його контекст ніколи не змішується з іншими чатами.</string>
     <string name="char_story_badge">Сюжет</string>
     <string name="char_realistic_badge">Реалістичний</string>
-    <string name="char_start_chat_with">Почати чат із %1$s</string>
+    <string name="char_continue_chat_with">Продовжити чат із %1$s</string>
+    <string name="char_new_chat">Новий чат</string>
     <string name="char_character_actions">Дії з персонажем</string>
     <string name="char_delete_named">Видалити персонажа «%1$s»?</string>
     <string name="char_delete_content">Пам’ять, стан, референси й історія фото персонажа буде видалено.</string>
     <string name="char_new_character">Новий персонаж</string>
     <string name="char_name_needed">Вкажіть ім’я персонажа</string>
-    <string name="char_start_chat">Почати чат</string>
     <string name="char_copy_settings">Копія налаштувань</string>
     <string name="char_full_copy">Повна копія (з пам’яттю)</string>
     <string name="char_delete">Видалити</string>

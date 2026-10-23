@@ -185,6 +185,25 @@ constructor(
 
     fun newChat(target: Target = Target.Main) = session.leaving { newChatNow(target) }
 
+    /**
+     * The character's latest chat, or a new one when she has none (CHAT-03; the user, 2026-10-24: «я можу спілкуватися і все ок а через
+     * декілька годин пишу щось то персонаж пише типу це просто початок бесіди»). The chat button of the character list made a new,
+     * empty chat on every tap — with no model chosen — so she met him with no history: 22.10 15:47–16:40 left five empty «Ксюша» chats.
+     * A new chat stays one tap away in the list's menu and in the chat itself.
+     */
+    fun continueCharacter(id: String) = session.leaving {
+        session.open(null)
+        val pending = session.beginOwnerChat()
+        viewModelScope.launch {
+            val latest = runCatching { dao.ownerConversations(ConversationType.CHARACTER.name, id).filter { !it.incognito }.maxByOrNull { it.updated } }.getOrNull()
+            if (latest != null) session.completeOwnerChat(pending, latest)
+            else {
+                session.completeOwnerChat(pending, null)
+                newChatNow(Target.Character(id))
+            }
+        }
+    }
+
     /** «Спільний чат персонажів» is on (Settings → Додаткові можливості): the drawer offers a new room. */
     val roomsEnabled: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.CHARACTER_ROOMS.enabled(it) }
         .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -650,6 +669,10 @@ private fun Shell(shell: ShellViewModel) {
                             open = { nav.navigate("character/$it") },
                             start = { id ->
                                 shell.newChat(ShellViewModel.Target.Character(id))
+                                go(Routes.CHAT)
+                            },
+                            continueChat = { id ->
+                                shell.continueCharacter(id)
                                 go(Routes.CHAT)
                             },
                         )

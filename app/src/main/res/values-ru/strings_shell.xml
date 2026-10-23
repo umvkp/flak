@@ -301,13 +301,13 @@
     <string name="char_empty_description">У персонажа свои канон, инструкции, память, состояние и внешность. Его контекст не смешивается с другими чатами.</string>
     <string name="char_story_badge">Сюжетный</string>
     <string name="char_realistic_badge">Реалистичный</string>
-    <string name="char_start_chat_with">Начать чат с %1$s</string>
+    <string name="char_continue_chat_with">Продолжить чат с %1$s</string>
+    <string name="char_new_chat">Новый чат</string>
     <string name="char_character_actions">Действия с персонажем</string>
     <string name="char_delete_named">Удалить персонажа «%1$s»?</string>
     <string name="char_delete_content">Память, состояние, референсы и история фото персонажа будут удалены.</string>
     <string name="char_new_character">Новый персонаж</string>
     <string name="char_name_needed">Укажите имя персонажа</string>
-    <string name="char_start_chat">Начать чат</string>
     <string name="char_copy_settings">Копия настроек</string>
     <string name="char_full_copy">Полная копия (с памятью)</string>
     <string name="char_delete">Удалить</string>
