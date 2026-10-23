@@ -266,6 +266,32 @@ fun rememberReducedMotion(): Boolean {
     }
 }
 
+/**
+ * The app's own night mode in Android (12+): the splash screen and the launcher-drawn start of FlaK use it, so a FlaK
+ * set to Light on a dark phone no longer starts black (the splash is white with the black mark, values/colors.xml).
+ * Light, Dark and the dark palettes force it; «System» follows the phone. Set only when it changes (the value is kept
+ * across starts); MainActivity handles uiMode itself, so the change never recreates the screen.
+ */
+internal object AppNightMode {
+    private var applied: Int? = null
+
+    fun apply(context: android.content.Context, dark: Boolean?) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val mode = when (dark) {
+            true -> android.app.UiModeManager.MODE_NIGHT_YES
+            false -> android.app.UiModeManager.MODE_NIGHT_NO
+            null -> android.app.UiModeManager.MODE_NIGHT_AUTO
+        }
+        if (applied == mode) return
+        val kept = context.getSharedPreferences("flak_night_mode", android.content.Context.MODE_PRIVATE)
+        if (kept.getInt("mode", -1) != mode)
+            runCatching { context.getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(mode) }
+                .onSuccess { kept.edit().putInt("mode", mode).apply() }
+                .onFailure { return }
+        applied = mode
+    }
+}
+
 @Composable
 fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String = "Default", imported: ThemeSpec? = null, content: @Composable () -> Unit) {
     val systemDark =
@@ -280,6 +306,10 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         else -> null
     }
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
+    // What Android draws before FlaK (the splash screen) follows the app's own mode: the theme FlaK forces, or the phone's.
+    val forcedDark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> when (mode) { "Light" -> false; "Dark" -> true; else -> null } }
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(forcedDark) { AppNightMode.apply(appContext, forcedDark) }
     // MainActivity's edge-to-edge bar style follows the system night mode. FlaK's own theme can
     // differ (light FlaK on a dark phone), which left white status-bar icons on a white screen, so
     // the bar icon colour follows the theme actually drawn.

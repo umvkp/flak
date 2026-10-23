@@ -239,7 +239,8 @@ class AppUiTest {
         }
         launch()
         openDrawer()
-        seen(BuildConfig.DISPLAY_NAME)
+        // The name is the FLAK wordmark since the identity of 2026-10-23 (BRAND-01); TalkBack reads it as the app's name.
+        waitFor { runCatching { compose.onNodeWithTag("drawer-title").assertContentDescriptionEquals(BuildConfig.DISPLAY_NAME) }.isSuccess }
         seen("Проєкти")
         seen("Планування тесту")
         shot("drawer_dark_reference")

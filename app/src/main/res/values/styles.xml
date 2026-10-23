@@ -7,7 +7,7 @@
         <item name="android:colorAccent">#006A60</item>
     </style>
     <style name="Theme.FlaK.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/window_background</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
         <item name="postSplashScreenTheme">@style/Theme.FlaK</item>
     </style>

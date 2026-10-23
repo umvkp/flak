@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import dev.flak.ai.domain.ReleaseNote
-import dev.flak.ai.ui.components.FlakMark
+import dev.flak.ai.ui.components.FlakAppIcon
 import dev.flak.ai.ui.components.copyToClipboard
 
 private val statusLabels = mapOf("DEV" to R.string.about_status_dev, "BETA" to R.string.about_status_beta, "RC" to R.string.about_status_rc, "STABLE" to R.string.about_status_stable)
@@ -49,7 +49,7 @@ fun AboutSection(vm: SettingsViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
         SettingsGroup {
             Row(Modifier.padding(horizontal = SettingsKit.RowOuter + SettingsKit.RowInnerH, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                FlakMark(size = 44.dp)
+                FlakAppIcon(size = 44.dp)
                 Spacer(Modifier.width(SettingsKit.LeadingGap))
                 Column(Modifier.weight(1f)) {
                     Text(build.appName, style = MaterialTheme.typography.titleLarge)

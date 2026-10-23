@@ -868,14 +868,11 @@ private fun DrawerContent(
                 .padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The FlaK mark next to the name (FlaK 3.0 E10).
-            dev.flak.ai.ui.components.FlakMark(Modifier.testTag("drawer-logo"), size = 28.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                modifier = Modifier.weight(1f).testTag("drawer-title"),
-            )
+            // The FlaK mark and the FLAK wordmark (the identity of 2026-10-23), in the theme's text colour.
+            dev.flak.ai.ui.components.FlakMark(Modifier.testTag("drawer-logo"), size = 28.dp, decorative = true)
+            Spacer(Modifier.width(12.dp))
+            dev.flak.ai.ui.components.FlakWordmark(Modifier.testTag("drawer-title"), height = 11.dp)
+            Spacer(Modifier.weight(1f))
             Surface(onClick = { onNavigate("search") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     Icon(themedIcon("search", dev.flak.ai.ui.components.FlakIcons.search), stringResource(R.string.shell_search), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)

@@ -353,7 +353,7 @@ object Notifications {
         fun t(id: Int, vararg a: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *a)
         return NotificationCompat.Builder(context, TASKS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_notification)
             // The app name is enough; the user does not need a status string on a service notification.
             .setContentTitle(t(R.string.app_name))
             // No body, no progress: a service notification is a system requirement, not a status surface.
@@ -399,7 +399,7 @@ object Notifications {
         val line = text.replace(Regex("\\s+"), " ").trim().let { if (it.length > 80) it.take(79) + "…" else it }
         val builder =
             NotificationCompat.Builder(context, RESULTS)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(name)
                 .setContentText(text.take(160))
                 .setAutoCancel(true)
@@ -477,7 +477,7 @@ object Notifications {
         val preview = research.summary.ifBlank { research.question }
         val notification = NotificationCompat.Builder(context, RESULTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.notif_research_ready))
             .setContentText(preview.take(160))
             .setStyle(NotificationCompat.BigTextStyle().bigText(preview.take(500)))
@@ -519,7 +519,7 @@ object Notifications {
         val summary =
             NotificationCompat.Builder(context, RESULTS)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(lines.joinToString(" · "))
                 .setGroup(GROUP_AI_MESSAGES)

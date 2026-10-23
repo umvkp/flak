@@ -57,7 +57,6 @@ import dev.flak.ai.R
 import dev.flak.ai.data.Message
 import dev.flak.ai.data.uid
 import dev.flak.ai.ui.components.*
-import dev.flak.ai.ui.theme.Brand
 import dev.flak.ai.ui.theme.LocalDarkTheme
 import dev.flak.ai.ui.theme.LocalReferenceChatPalette
 import dev.flak.ai.ui.theme.LocalMotion
@@ -549,7 +548,6 @@ internal const val LANDING_OPTICAL_CENTER = 0.42f
 
 @Composable
 internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion: (String, ComposerMode) -> Unit) {
-    val dark = LocalDarkTheme.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screen = maxHeight
         // The greeting keeps its place whatever comes below it (a provider card, the model choice or
@@ -559,7 +557,8 @@ internal fun Landing(state: ChatUiState, callbacks: ChatCallbacks, onSuggestion:
                 Column(Modifier.testTag("landing-greeting")) {
                     Text(
                         if (state.greetingName.isNotBlank()) stringResource(R.string.chat_greeting_named, state.greetingName) else stringResource(R.string.chat_greeting),
-                        style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush(dark)),
+                        // Black or white with the identity of 2026-10-23, no longer the old teal gradient.
+                        style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         when {

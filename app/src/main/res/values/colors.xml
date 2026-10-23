@@ -1,5 +1,12 @@
 <resources>
-    <color name="launcher_background">#020D0E</color>
-    <color name="ic_launcher_background">#0B1110</color>
+    <!-- FlaK's brand pair (tools/brand.py): ink #0A0A0A and white. The launcher icon and the splash are white with the
+         black mark in the light mode and black with the white mark in the dark one (values-night). Whether a launcher
+         redraws its icon when the mode changes is the launcher's: Android gives no way to force it. -->
+    <color name="brand_ink">#FF0A0A0A</color>
+    <color name="brand_paper">#FFFFFFFF</color>
+    <color name="ic_launcher_background">@color/brand_paper</color>
+    <color name="ic_launcher_mark">@color/brand_ink</color>
+    <color name="splash_background">@color/brand_paper</color>
+    <color name="splash_mark">@color/brand_ink</color>
     <color name="window_background">#F7FBF9</color>
 </resources>

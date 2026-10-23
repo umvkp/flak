@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
@@ -51,19 +52,47 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** App-owned brand mark from the production adaptive launcher assets. */
+/** Width to height of FlaK's mark and of its wordmark (tools/brand.py). */
+const val FLAK_MARK_RATIO = 457f / 931f
+const val FLAK_WORDMARK_RATIO = 278.4f / 48f
+
+/**
+ * FlaK's rune mark (tools/brand.py, the user's approved identity of 2026-10-23), [size] tall, in [color]: by default the
+ * text colour of the theme it stands in, so black on a light theme, white on a dark one, and never lost on the surface.
+ * [decorative] next to the wordmark or the app's name, which already say it (TalkBack would read «FlaK» twice).
+ */
 @Composable
-fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
-    val flakDescription = stringResource(R.string.components_flak)
-    Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).semantics { contentDescription = flakDescription }) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(dev.flak.ai.R.drawable.ic_launcher_background),
-            contentDescription = null, modifier = Modifier.matchParentSize(),
-        )
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(dev.flak.ai.R.drawable.ic_launcher_foreground),
-            contentDescription = null, modifier = Modifier.matchParentSize(),
-        )
+fun FlakMark(modifier: Modifier = Modifier, size: Dp = 28.dp, color: Color = MaterialTheme.colorScheme.onSurface, decorative: Boolean = false) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(R.drawable.ic_flak_mark), if (decorative) null else stringResource(R.string.components_flak),
+        modifier.height(size).aspectRatio(FLAK_MARK_RATIO), colorFilter = ColorFilter.tint(color),
+    )
+}
+
+/** The FLAK wordmark, [height] being its cap height, in the theme's text colour like [FlakMark]. */
+@Composable
+fun FlakWordmark(modifier: Modifier = Modifier, height: Dp = 12.dp, color: Color = MaterialTheme.colorScheme.onSurface) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(R.drawable.ic_flak_wordmark), stringResource(R.string.app_name),
+        modifier.height(height).aspectRatio(FLAK_WORDMARK_RATIO), colorFilter = ColorFilter.tint(color),
+    )
+}
+
+/**
+ * The app icon as a tile, as the launcher shows it: black with the white mark on a dark theme, white with the black mark
+ * on a light one, its edge drawn so a tile of the surface's own tone still stands apart.
+ */
+@Composable
+fun FlakAppIcon(modifier: Modifier = Modifier, size: Dp = 44.dp) {
+    val dark = dev.flak.ai.ui.theme.LocalDarkTheme.current
+    val shape = RoundedCornerShape(size * 0.22f)
+    Box(
+        modifier.size(size).clip(shape).background(if (dark) Color(0xFF0A0A0A) else Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The mark fills the tile as the adaptive icon's 59 of 72 visible dp, a hair right of centre like the icon.
+        FlakMark(Modifier.offset(x = size / 72), size = size * 0.82f, color = if (dark) Color.White else Color(0xFF0A0A0A), decorative = true)
     }
 }
 
@@ -313,7 +342,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String = stringResource(
 @Composable
 fun EmptyState(title: String, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        FlakMark(size = 48.dp)
+        FlakMark(size = 48.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))

@@ -147,6 +147,12 @@ is gone or renamed. Method of work: `AGENTS.md` → «Contract-driven changes».
 | ROOM-18 | A word that fits several members' names («Ксюш» with «Ксюша» and «Ксюша · копія» in one room) names the one of them who spoke last — the one being answered; a member's whole name names her; none of them spoke yet — it names none. It named the first of the list: Yulia answered Ksyusha, the copy took the word every time, and Ksyusha said 5 of 32 lines. *(the room of 2026-10-21 09:37–09:52, backup 18:42; the user: «в спільному чаті ксюша не завжди відповіда»)* | `RoomTurnsTest#aNameTwoMembersShareNamesTheOneWhoSpokeLast` |
 | ROOM-07 | What a member reads keeps every line with its speaker: the room's summary is the room's (each line under the member who said it, never all as the member whose turn asked for it); her repeated words are counted from her own lines only (never another member's or an agent's); another member's out-of-role reply is left out as her own would be; her private chats come into a room marked as only hers and the user's; her private chats tell the rooms she is in, each line under its speaker. | `RoomContextTest#theRoomsSummaryKeepsEachLineWithItsSpeaker`, `RoomContextTest#herRepeatedWordsAreHersNotTheOtherMembers`, `RoomContextTest#anotherMembersRefusalIsNotHerWordsInTheRoom`, `RoomContextTest#herPrivateChatIsSaidAsPrivateInTheRoomAndTheRoomIsKnownInHerPrivateChat` |
 
+## BRAND — FlaK's identity
+
+| ID | Contract | Tests |
+|---|---|---|
+| BRAND-01 | FlaK's logos come from one master geometry (`tools/brand.py`, the user's approved references of 2026-10-23). In the app the mark and the wordmark take the theme's text colour (black on light, white on dark, contrast ≥ 7:1 with their surface); the app-icon tile turns over with the theme. The adaptive launcher icon keeps its mark within the 66 dp safe circle, draws no tile of its own, has a themed monochrome layer, and is white with the black mark in the light mode and black with the white mark in the dark one; the splash the same, in FlaK's own mode. *(the user, 2026-10-23: «Flak — інтеграція нової візуальної ідентичності»)* | `BrandIdentityUiTest#theMarkAndTheWordmarkTakeTheThemesTextColour`, `BrandIdentityUiTest#theAppIconTileTurnsOverWithTheTheme`, `BrandIdentityUiTest#theLauncherIconKeepsItsMarkInTheSafeZoneWithAThemedLayer`, `AppUiTest#drawerHeaderHasTheLogoAndRowsShareOneProportion` |
+
 ## VIDEO — The user's video
 
 | ID | Contract | Tests |

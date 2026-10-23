@@ -62,7 +62,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
+        // Android 12+ draws the splash (the FlaK mark on white or black, styles.xml): it fades into the app instead of
+        // cutting to it. The system's animator scale applies, so «animations off» ends it at once.
+        if (Build.VERSION.SDK_INT >= 31)
+            splash.setOnExitAnimationListener { provider ->
+                provider.view.animate().alpha(0f).setDuration(180L).withEndAction { provider.remove() }.start()
+            }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
