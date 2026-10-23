@@ -119,6 +119,28 @@ class BrandIdentityUiTest {
         }
     }
 
+    /**
+     * BRAND-01 / AppNightMode (Pixel 10, 8.0.0, 2026-10-23): FlaK set to Light, restarted, then set to System on a dark phone stayed
+     * light until the next restart. Android applies the app's own night mode (UiModeManager.setApplicationNightMode, kept for the
+     * splash) to the next start of the process, not to the running one: its configuration said «not night» for the rest of its
+     * life (dumpsys: mCurrentConfig unchanged, s.1). «System» is the phone's mode, whatever the process's configuration carries.
+     */
+    @Test
+    @Config(qualifiers = "uk-w411dp-h891dp-night-xxhdpi")
+    fun systemThemeFollowsThePhoneWhateverTheProcessConfigurationCarries() {
+        var dark: Boolean? = null
+        compose.setContent {
+            val stale = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply {
+                uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or android.content.res.Configuration.UI_MODE_NIGHT_NO
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalConfiguration provides stale) {
+                FlakTheme(mode = "System", palette = "Default") { dark = dev.flak.ai.ui.theme.LocalDarkTheme.current }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("the phone is dark, so is FlaK in «System»", true, dark)
+    }
+
     @Test
     fun theLauncherIconKeepsItsMarkInTheSafeZoneWithAThemedLayer() {
         val adaptive = File(res, "mipmap-anydpi-v26/ic_launcher.xml").readText()

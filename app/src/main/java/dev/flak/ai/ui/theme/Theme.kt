@@ -3,7 +3,6 @@ package dev.flak.ai.ui.theme
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -292,13 +291,28 @@ internal object AppNightMode {
     }
 }
 
+/**
+ * The phone's own light/dark mode. The process's configuration can carry the app's night mode FlaK set for its splash
+ * ([AppNightMode]): Android applies a change of it to the next start of the process, never to the running one (Pixel 10,
+ * 8.0.0: Light, a restart, then System on a dark phone stayed light until the next restart; dumpsys showed the activity's
+ * configuration unchanged since its start). The system's configuration is the phone's; the activity's is read only so a
+ * change of the phone's mode recomposes this.
+ */
+@Composable
+@ReadOnlyComposable
+private fun phoneIsDark(): Boolean {
+    val activity = androidx.compose.ui.platform.LocalConfiguration.current
+    val system = android.content.res.Resources.getSystem().configuration ?: activity
+    return (system.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+}
+
 @Composable
 fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String = "Default", imported: ThemeSpec? = null, content: @Composable () -> Unit) {
     val systemDark =
         when (mode) {
             "Light" -> false
             "Dark" -> true
-            else -> isSystemInDarkTheme()
+            else -> phoneIsDark()
         }
     val active = imported?.takeIf { it.id == palette } ?: when (palette) {
         dev.flak.ai.domain.theme.BuiltinThemes.MINT -> BuiltinMint
