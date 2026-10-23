@@ -51,4 +51,10 @@
     <string name="connectors_picker_copied">Скопійовано: назву й ID</string>
     <string name="connectors_picker_open">Відкрити в Google</string>
     <string name="connectors_picker_close">Закрити</string>
+    <string name="google_auth_not_configured">Google не впізнав FlaK (DEVELOPER_ERROR). У Google Cloud Console → APIs &amp; Services → Credentials потрібен OAuth-клієнт типу Android з пакетом %1$s і SHA-1 %2$s — у тому проєкті, де ввімкнено Drive, Docs і Sheets API.</string>
+    <string name="google_auth_cancelled">Google закрив вхід без дозволу. Якщо ви не натискали «Скасувати»: перевірте, що в Google Cloud є Android OAuth-клієнт для %1$s із SHA-1 %2$s, а ваш акаунт доданий у Test users екрана згоди OAuth, поки застосунок у режимі тестування.</string>
+    <string name="google_auth_network">Немає зв’язку з Google. Перевірте мережу й спробуйте ще раз.</string>
+    <string name="google_auth_no_account">На телефоні немає облікового запису Google. Додайте його в налаштуваннях Android і спробуйте ще раз.</string>
+    <string name="google_auth_failed">Google відхилив авторизацію (код %1$d).</string>
+    <string name="connectors_setup_ids">Для Google Cloud: пакет %1$s · SHA-1 %2$s</string>
 </resources>

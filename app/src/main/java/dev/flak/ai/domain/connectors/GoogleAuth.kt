@@ -33,6 +33,12 @@ data class GoogleConnectorConfig(val enabledServices: List<String> = listOf("dri
     }
 }
 
+/** A Google authorization that did not go through, with Google's own status code and what it means (GOOGLE-01). */
+class GoogleAuthException(val status: Int, message: String) : IllegalStateException(message)
+
+/** RESULT_CANCELED with no status of Google's: the user closed Google's screen. */
+private const val CANCELLED = 12501
+
 @Singleton
 class GoogleAuth @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -51,18 +57,24 @@ class GoogleAuth @Inject constructor(
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(scopes.map(::Scope))
             .build()
-        val result = suspendCancellableCoroutine<AuthorizationResult> { continuation ->
-            client.authorize(request)
-                .addOnSuccessListener { if (continuation.isActive) continuation.resume(it) }
-                .addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
-        }
+        val result = try {
+            suspendCancellableCoroutine<AuthorizationResult> { continuation ->
+                client.authorize(request)
+                    .addOnSuccessListener { if (continuation.isActive) continuation.resume(it) }
+                    .addOnFailureListener { if (continuation.isActive) continuation.resumeWithException(it) }
+            }
+        } catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode) }
         val granted = if (result.hasResolution()) {
             check(allowConsent) { "Google consent required. Reconnect in Settings → Connectors." }
             val pending = result.pendingIntent ?: error("Google did not provide consent resolution")
             val activityResult = bridge.launch(ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(pending).build())
                 ?: error("Open FlaK to authorize Google")
-            check(activityResult.resultCode == android.app.Activity.RESULT_OK) { "Google authorization cancelled" }
-            client.getAuthorizationResultFromIntent(activityResult.data ?: error("Missing Google result"))
+            // GOOGLE-01: Google closes its screen with RESULT_CANCELED for a setup it refuses as well as for the user's «Cancel»;
+            // its own status is in the result. «Google authorization cancelled» hid an Android OAuth client missing in Google
+            // Cloud (DEVELOPER_ERROR, 10) behind «the user cancelled» (the user, 2026-10-23).
+            try { client.getAuthorizationResultFromIntent(activityResult.data) }
+            catch (failure: com.google.android.gms.common.api.ApiException) { throw failure(failure.statusCode) }
+            catch (_: Exception) { throw failure(if (activityResult.resultCode == android.app.Activity.RESULT_OK) -1 else CANCELLED) }
         } else result
         check(!granted.accessToken.isNullOrBlank()) { "Google returned no access token" }
         check(granted.grantedScopes.containsAll(scopes)) { "Required Google scopes were not granted" }
@@ -71,6 +83,27 @@ class GoogleAuth @Inject constructor(
         credentials.saveAccount(Connector.Google().id, StoredConnector(Connector.Google().id, null, granted.grantedScopes, System.currentTimeMillis()))
         return granted
     }
+
+    /** What Google's status means for the user, with what to set up (GOOGLE-01). */
+    internal fun failure(status: Int): GoogleAuthException {
+        val text = { id: Int, args: Array<Any> -> dev.flak.ai.data.AppLanguageSettings.text(context, id, *args) }
+        return GoogleAuthException(status, when (status) {
+            com.google.android.gms.common.api.CommonStatusCodes.DEVELOPER_ERROR ->
+                text(dev.flak.ai.R.string.google_auth_not_configured, arrayOf(context.packageName, signingSha1()))
+            CANCELLED, com.google.android.gms.common.api.CommonStatusCodes.CANCELED ->
+                text(dev.flak.ai.R.string.google_auth_cancelled, arrayOf(context.packageName, signingSha1()))
+            com.google.android.gms.common.api.CommonStatusCodes.NETWORK_ERROR -> text(dev.flak.ai.R.string.google_auth_network, arrayOf())
+            com.google.android.gms.common.api.CommonStatusCodes.SIGN_IN_REQUIRED -> text(dev.flak.ai.R.string.google_auth_no_account, arrayOf())
+            else -> text(dev.flak.ai.R.string.google_auth_failed, arrayOf(status))
+        })
+    }
+
+    /** The SHA-1 of the certificate this build is signed with: what Google Cloud's Android OAuth client must name. */
+    fun signingSha1(): String = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val cert = info.signingInfo!!.apkContentsSigners.first().toByteArray()
+        java.security.MessageDigest.getInstance("SHA-1").digest(cert).joinToString(":") { "%02X".format(it) }
+    }.getOrDefault("?")
 
     fun hasSheetsGrant(): Boolean = hasScope(GoogleConnectorConfig.SHEETS_WRITE)
 

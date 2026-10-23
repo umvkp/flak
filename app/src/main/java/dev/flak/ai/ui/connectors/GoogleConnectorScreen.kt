@@ -47,6 +47,8 @@ class GoogleConnectorViewModel @Inject constructor(
     val registryState = registry.state
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
+    /** What Google Cloud's Android OAuth client must name, read from this build (GOOGLE-01). */
+    val setupIds = auth.signingSha1()
     init { registry.refresh() }
     fun connect() {
         if (busy.value) return
@@ -83,6 +85,9 @@ fun GoogleConnectorRoute(onBack: () -> Unit, openDrive: () -> Unit, openDocs: ()
                 if (connected) SettingsAction(stringResource(R.string.connectors_disconnect), dev.flak.ai.ui.components.FlakIcons.unlink, destructive = true, enabled = !busy) { vm.disconnect() }
             }
             error?.let { SettingsFooter(it, Modifier.testTag("google-auth-error"), color = MaterialTheme.colorScheme.error) }
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                SettingsFooter(stringResource(R.string.connectors_setup_ids, androidx.compose.ui.platform.LocalContext.current.packageName, vm.setupIds), Modifier.testTag("google-setup-ids"))
+            }
             if (connected)
                 SettingsGroup(stringResource(R.string.connectors_services)) {
                     SettingsRow(stringResource(R.string.connectors_service_drive), icon = dev.flak.ai.ui.components.FlakIcons.folder, onClick = openDrive)

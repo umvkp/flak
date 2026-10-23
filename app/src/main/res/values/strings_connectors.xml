@@ -60,4 +60,10 @@
     <string name="connectors_picker_copied">Copied: name and ID</string>
     <string name="connectors_picker_open">Open in Google</string>
     <string name="connectors_picker_close">Close</string>
+    <string name="google_auth_not_configured">Google did not recognise FlaK (DEVELOPER_ERROR). Google Cloud Console → APIs &amp; Services → Credentials needs an OAuth client of type Android with package %1$s and SHA-1 %2$s, in the project where the Drive, Docs and Sheets APIs are enabled.</string>
+    <string name="google_auth_cancelled">Google closed the sign-in without access. If you did not tap Cancel: check that Google Cloud has an Android OAuth client for %1$s with SHA-1 %2$s, and that your account is listed under Test users of the OAuth consent screen while the app is in testing.</string>
+    <string name="google_auth_network">No connection to Google. Check the network and try again.</string>
+    <string name="google_auth_no_account">There is no Google account on this phone. Add one in Android settings and try again.</string>
+    <string name="google_auth_failed">Google refused the authorization (code %1$d).</string>
+    <string name="connectors_setup_ids">For Google Cloud: package %1$s · SHA-1 %2$s</string>
 </resources>
