@@ -170,6 +170,7 @@
     <string name="e9_settings_cleanup_characters_with_chats">і розмови з ними (%1$s).</string>
     <string name="e9_settings_cleanup_characters_kept">Проєкти, агенти й звичайні чати залишаться. Файли поза застосунком не видаляються.</string>
     <string name="e9_settings_cleanup_memory_what">Буде очищено:\n✓ автоматичну й збережену пам’ять агентів і персонажів\n✓ стан персонажів і стосунків\n✓ відкриті теми\n✓ контекст сцен і зображень у чатах\n✓ підсумки розмов\n✓ нотатки проєктів</string>
+    <string name="e9_settings_cleanup_memory_owners">Буде видалено записів пам’яті: %1$s.</string>
     <string name="e9_settings_cleanup_memory_kept">Буде збережено: чати, профілі персонажів, канон, інструкції агентів і персонажів, інструкції проєктів, API-ключі й провайдери.</string>
     <string name="e9_settings_cleanup_web_what">Буде очищено всі знання Web Learning усіх персонажів: %1$s фактів разом із джерелами.</string>
     <string name="e9_settings_cleanup_web_kept">Буде збережено: чати, пам’ять, стан і контекст, персонажі та їхній перемикач Web Learning.</string>
@@ -316,7 +317,7 @@
     <string name="e9_character_merged">об’єднано</string>
     <string name="e9_character_disabled_lower">вимкнено</string>
     <string name="e9_character_clear_memory_title">Очистити пам’ять?</string>
-    <string name="e9_character_clear_memory_body">Усі записи пам’яті цього персонажа буде видалено. Канон і стан не зміняться.</string>
+    <string name="e9_character_clear_memory_body">Усі записи пам’яті цього персонажа (%1$d) буде видалено без можливості відновити. Канон і стан не зміняться.</string>
     <string name="e9_character_new_record">Новий запис</string>
     <string name="e9_character_memory_record">Запис пам’яті</string>
     <string name="e9_character_importance">Важливість: %1$d</string>

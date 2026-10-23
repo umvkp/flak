@@ -20,6 +20,11 @@ data class CleanupCounts(
     val characterChats: Int = 0,
     val memories: Int = 0,
     val webKnowledge: Int = 0,
+    /**
+     * Whose memory «Очистити всю пам’ять і контекст» takes: each character's and agent's name with its records (CLEAN-01). Ksyusha's 77
+     * records went with one tap on 21.10 (and twice more), and the dialog said only «пам’ять агентів і персонажів».
+     */
+    val memoryOwners: List<Pair<String, Int>> = emptyList(),
 )
 
 /** Bulk clean-up actions from Settings → Очистка. Each is separate; none deletes another entity class. */
@@ -56,6 +61,12 @@ constructor(
                     c.moveToFirst()
                     CleanupCounts(c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7), c.getInt(8), c.getInt(9))
                 }
+                .copy(memoryOwners = database.openHelper.readableDatabase.query(
+                    """SELECT COALESCE(c.name, a.name, m.ownerId), COUNT(*) FROM MemoryRecord m
+                    LEFT JOIN Character c ON m.ownerType = 'CHARACTER' AND c.id = m.ownerId
+                    LEFT JOIN Agent a ON m.ownerType = 'AGENT' AND a.id = m.ownerId
+                    WHERE m.ownerType IN ('CHARACTER', 'AGENT') GROUP BY m.ownerType, m.ownerId ORDER BY COUNT(*) DESC"""
+                ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getInt(1)) } })
         }
 
     /** Deletes every conversation of every type (main, project, agent, character) with its messages. Owners stay. */

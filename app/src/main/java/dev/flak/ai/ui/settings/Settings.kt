@@ -1180,7 +1180,10 @@ private fun cleanupDetails(action: CleanupAction, n: dev.flak.ai.domain.CleanupC
             (stringResource(R.string.e9_settings_cleanup_characters_what, c(n?.characters)) + if (withChats) " " + stringResource(R.string.e9_settings_cleanup_characters_with_chats, c(n?.characterChats)) else ".") to
                 stringResource(R.string.e9_settings_cleanup_characters_kept)
         CleanupAction.MEMORY ->
-            stringResource(R.string.e9_settings_cleanup_memory_what) to
+            // Whose memory goes, with how much of it (CLEAN-01): «Ксюша — 77».
+            (stringResource(R.string.e9_settings_cleanup_memory_what) + n?.memoryOwners?.takeIf { it.isNotEmpty() }?.let { owners ->
+                "\n\n" + stringResource(R.string.e9_settings_cleanup_memory_owners, owners.joinToString(", ") { (name, count) -> "$name — $count" })
+            }.orEmpty()) to
                 stringResource(R.string.e9_settings_cleanup_memory_kept)
         CleanupAction.WEB_LEARNING ->
             stringResource(R.string.e9_settings_cleanup_web_what, c(n?.webKnowledge)) to

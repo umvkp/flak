@@ -191,4 +191,19 @@ class CleanupTest {
         assertNotNull(characters.character("c2"))
         assertEquals("summary text", prefs.values.first()["summary.main"])
     }
+
+    /**
+     * CLEAN-01 (the user, 2026-10-24, «Очищення: чітке попередження»): Ksyusha's 77 records went with «Очистити всю пам’ять і
+     * контекст» on 21.10, and twice more, while the dialog said only «пам’ять агентів і персонажів». It names whose memory goes and how much.
+     */
+    @Test
+    fun theMemoryCleanupNamesWhoseMemoryGoesAndHowMuch() = kotlinx.coroutines.runBlocking {
+        characters.save(Character(id = "k", name = "Ксюша"))
+        characters.save(Character(id = "y", name = "Юля"))
+        repeat(3) { memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "k", type = "PREFERENCE", certainty = "CONFIRMED", content = "факт $it", importance = 3)) }
+        memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = "y", type = "RELATIONSHIP", certainty = "CONFIRMED", content = "Юля кохає Макса", importance = 3))
+        val owners = cleanup.counts().memoryOwners
+        assertEquals("the most first, by name", "Ксюша" to 3, owners.first())
+        assertTrue(owners.toString(), "Юля" to 1 in owners)
+    }
 }

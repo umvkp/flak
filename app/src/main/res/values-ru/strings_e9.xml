@@ -170,6 +170,7 @@
     <string name="e9_settings_cleanup_characters_with_chats">и разговоры с ними (%1$s).</string>
     <string name="e9_settings_cleanup_characters_kept">Проекты, агенты и обычные чаты останутся. Файлы вне приложения не удаляются.</string>
     <string name="e9_settings_cleanup_memory_what">Будет очищено:\n✓ автоматическая и сохранённая память агентов и персонажей\n✓ состояние персонажей и отношений\n✓ открытые темы\n✓ контекст сцен и изображений в чатах\n✓ сводки разговоров\n✓ заметки проектов</string>
+    <string name="e9_settings_cleanup_memory_owners">Будет удалено записей памяти: %1$s.</string>
     <string name="e9_settings_cleanup_memory_kept">Будет сохранено: чаты, профили персонажей, канон, инструкции агентов и персонажей, инструкции проектов, API-ключи и провайдеры.</string>
     <string name="e9_settings_cleanup_web_what">Будут очищены все знания Web Learning всех персонажей: %1$s фактов вместе с источниками.</string>
     <string name="e9_settings_cleanup_web_kept">Будет сохранено: чаты, память, состояние и контекст, персонажи и их переключатель Web Learning.</string>
@@ -316,7 +317,7 @@
     <string name="e9_character_merged">объединено</string>
     <string name="e9_character_disabled_lower">выключено</string>
     <string name="e9_character_clear_memory_title">Очистить память?</string>
-    <string name="e9_character_clear_memory_body">Все записи памяти этого персонажа будут удалены. Канон и состояние не изменятся.</string>
+    <string name="e9_character_clear_memory_body">Все записи памяти этого персонажа (%1$d) будут удалены без возможности восстановить. Канон и состояние не изменятся.</string>
     <string name="e9_character_new_record">Новая запись</string>
     <string name="e9_character_memory_record">Запись памяти</string>
     <string name="e9_character_importance">Важность: %1$d</string>

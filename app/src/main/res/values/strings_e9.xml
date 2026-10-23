@@ -170,6 +170,7 @@
     <string name="e9_settings_cleanup_characters_with_chats">and conversations with them (%1$s).</string>
     <string name="e9_settings_cleanup_characters_kept">Projects, agents and regular chats will remain. Files outside the app are not deleted.</string>
     <string name="e9_settings_cleanup_memory_what">Will be cleared:\n✓ automatic and saved memory of agents and characters\n✓ character and relationship state\n✓ open topics\n✓ scene and image context in chats\n✓ conversation summaries\n✓ project notes</string>
+    <string name="e9_settings_cleanup_memory_owners">Memory records that will be deleted: %1$s.</string>
     <string name="e9_settings_cleanup_memory_kept">Will be kept: chats, character profiles, canon, agent and character instructions, project instructions, API keys and providers.</string>
     <string name="e9_settings_cleanup_web_what">All Web Learning knowledge of all characters will be cleared: %1$s facts together with sources.</string>
     <string name="e9_settings_cleanup_web_kept">Will be kept: chats, memory, state and context, characters and their Web Learning switch.</string>
@@ -316,7 +317,7 @@
     <string name="e9_character_merged">merged</string>
     <string name="e9_character_disabled_lower">disabled</string>
     <string name="e9_character_clear_memory_title">Clear memory?</string>
-    <string name="e9_character_clear_memory_body">All memory records of this character will be deleted. Canon and state won’t change.</string>
+    <string name="e9_character_clear_memory_body">All memory records of this character (%1$d) will be deleted, with nothing to restore them. Canon and state won’t change.</string>
     <string name="e9_character_new_record">New record</string>
     <string name="e9_character_memory_record">Memory record</string>
     <string name="e9_character_importance">Importance: %1$d</string>

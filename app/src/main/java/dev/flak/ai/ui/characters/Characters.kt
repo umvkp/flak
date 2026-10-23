@@ -1200,7 +1200,8 @@ private fun MemoryTab(vm: CharacterDetailViewModel, c: Character, update: (Chara
         adding = false
         editing = null
     }
-    if (clearing) ConfirmDialog(stringResource(R.string.e9_character_clear_memory_title), stringResource(R.string.e9_character_clear_memory_body), stringResource(R.string.char_clear), dismiss = { clearing = false }) { vm.clearMemory() }
+    if (clearing) ConfirmDialog(stringResource(R.string.e9_character_clear_memory_title),
+        stringResource(R.string.e9_character_clear_memory_body, memories.count { it.status == "ACTIVE" }), stringResource(R.string.char_clear), dismiss = { clearing = false }) { vm.clearMemory() }
 }
 
 /**
