@@ -110,7 +110,7 @@ private val DarkColors =
  * `#1E3D2C` read too olive/light and was corrected against this exact value, not re-guessed).
  */
 private val BuiltinMint = ThemeSpec(
-    id = "flak.mint", name = "FlaK Mint", author = "FlaK", version = "1", description = "",
+    id = "flak.mint", name = "Flak Mint", author = "FlaK", version = "1", description = "",
     themeMode = "dark", capabilities = setOf("colors"),
     colors = mapOf(
         "primary" to "#4FB393", "onPrimary" to "#06211A", "primaryContainer" to "#17352C", "onPrimaryContainer" to "#B6E7D4",
@@ -139,7 +139,7 @@ private val BuiltinMint = ThemeSpec(
 private val BuiltinGraphite = ThemeSpec(
     // Shown as «FlaK G» (the user, 2026-10-19: «де тема джеміні? … назви її flak g»); the id and the stored palette key stay
     // «Graphite», so a chosen theme is kept.
-    id = "flak.graphite", name = "FlaK G", author = "FlaK", version = "2", description = "",
+    id = "flak.graphite", name = "Flak G", author = "FlaK", version = "2", description = "",
     themeMode = "dark", capabilities = setOf("colors"),
     colors = mapOf(
         "primary" to "#A8C7FA", "onPrimary" to "#062E6F", "primaryContainer" to "#0842A0", "onPrimaryContainer" to "#D3E3FD",

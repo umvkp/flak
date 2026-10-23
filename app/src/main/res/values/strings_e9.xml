@@ -64,11 +64,11 @@
     <string name="e9_settings_dynamic_colors">Dynamic colors</string>
     <string name="e9_settings_dynamic_colors_hint">Colors from your wallpaper (Android 12+). Off — the FlaK brand palette.</string>
     <string name="e9_settings_animations_hint">Animations turn off automatically if “Remove animations” is enabled in the system (Accessibility).</string>
-    <string name="e9_settings_theme_default_name">Default FlaK</string>
+    <string name="e9_settings_theme_default_name">Default Flak</string>
     <string name="e9_settings_theme_builtin">Built-in</string>
     <string name="e9_settings_theme_builtin_dark">Built-in · dark</string>
     <string name="e9_settings_theme_imported_label">Imported</string>
-    <string name="e9_settings_theme_mint_hint">FlaK Mint has a dark palette only; in the light theme or with dynamic colors the default palette is used.</string>
+    <string name="e9_settings_theme_mint_hint">Flak Mint has a dark palette only; in the light theme or with dynamic colors the default palette is used.</string>
     <string name="e9_settings_theme_schema">Schema</string>
     <string name="e9_settings_model_not_in_catalog">%1$s (not in catalog)</string>
     <string name="e9_settings_embeddings_hint">Embeddings are optional: without them, project file search works as full-text search (FTS).</string>
@@ -434,7 +434,7 @@
     <string name="settings_check_failed">no</string>
     <string name="settings_check_skipped">not checked: no model</string>
     <string name="settings_check_add_manually">The model list is not available for this key: add one with «Add a model manually».</string>
-    <string name="settings_theme_graphite_hint">FlaK G has a dark palette only, after Gemini: deep graphite surfaces and a soft blue accent. In the light theme or with dynamic colors the default palette is used.</string>
+    <string name="settings_theme_graphite_hint">Flak G has a dark palette only, after Gemini: deep graphite surfaces and a soft blue accent. In the light theme or with dynamic colors the default palette is used.</string>
     <string name="e9_character_dialogue_examples">Dialogue examples</string>
     <string name="e9_character_dialogue_examples_hint">Two or three short exchanges in the character\'s own voice (You: … / Name: …). They show how the character speaks; they are not events that happened.</string>
     <string name="e9_character_superseded">replaced</string>

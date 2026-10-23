@@ -588,8 +588,8 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
         stringResource(R.string.settings_theme_graphite_hint).takeIf { selected == dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE }, stringResource(R.string.e9_settings_animations_hint)).joinToString("\n\n")
     SettingsGroup(stringResource(R.string.settings_themes_label), Modifier.testTag("theme-list"), footer = footer) {
         ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
-        ThemeListRow("Mint", "FlaK Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
-        ThemeListRow(dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE, "FlaK G", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFFA8C7FA),
+        ThemeListRow("Mint", "Flak Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+        ThemeListRow(dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE, "Flak G", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFFA8C7FA),
             selected == dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE, false, { vm.selectTheme(dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE) }, {}, {})
         installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
             key(theme.id) {
