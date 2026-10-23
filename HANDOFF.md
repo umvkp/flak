@@ -1,3 +1,11 @@
+## 8.0.4 (2026-10-24, VERSION_CODE 220): compact player menus; brief A/B; character audit
+
+- UI-31 extended: the video and voice message menus are FlakDropdownMenu/FlakMenuItem (34 dp, `GeneratedVideoUiTest#aCompactMenuKeepsEveryVideoAction` failed at 48 dp before).
+- Brief reasoning A/B (the user's permission, $0.0457, 11 pairs, `docs/AUDIT_2026-10-23.md` § 9): `low` 31 s median, 2 of 11 past the 45 s timeout, ×7.5 cost, display words 3 → 0 — not adopted. The capped run (`cap1000`, up to $0.02) did not happen: the key field got text after the key; `tools/brief_ab.py` now uses only the key's first word and never prints it.
+- Character audit of 22.10 (§ 10): no confirmed FlaK defect; Yulia's instructions are 89 characters since 21.10; the memory losses were three full cleanups (all chats and all memory); T-shirt/plaid are DeepSeek's motifs.
+- Tools (tests that run only with an env var): `BriefCorpusCapture`, `CharacterRequestCapture`.
+- 8.0.4/220 from `7b628db5`: APK SHA-256 `5d328c5798e2915eecc32e98b238338713fef8ff37f87a52e484158a263be4d9` (GriM v2), `releases/FlaK-8.0.4/`; full suite 2195 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed (phone not connected), not pushed.
+
 ## 8.0.3 (2026-10-23, VERSION_CODE 219): audit of the sessions, compact menus
 
 - Audit of this session, the previous Claude (`8631382b…`) and Codex 23.10 (read-only) against code and Git: `DEVELOPMENT_PLAN.md` → «Open work (2026-10-23…)», `docs/AUDIT_2026-10-23.md` §§ 7–8. Every other session's work is in this branch; the 16.10 refusals § 6 brought from `claude/silly-bartik-7e511d`.
