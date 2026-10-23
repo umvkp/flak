@@ -5,6 +5,7 @@
 - UI-30 open: Yulia's reply of 22.10 18:30 stored whole, one line of its first paragraph not on screen; not reproduced in Robolectric (tests kept). Next: on Pixel 10, `uiautomator dump` of the reply when it happens (which text the paragraph's node holds), a screen recording.
 - Ksyusha's memory: no code path deletes memories with chats; all 77 were removed between 21.10 18:42 and 21:21 by «Очистити пам'ять» or Settings → Очищення (no other path; ask the user). Few events by design since MEM-11 (moments live in the chat's summary, which goes with a deleted chat).
 - Not on the device (phone not connected): icon on the home screen and its masks, themed icons, splash, video send.
+- 8.0.0/216 from `dbcf53a0`: APK SHA-256 `b6dbdb0aafb801425989ae560af987d049e2ff098d413f727f8c4a9a7e819f18` (GriM v2 `ca144524…f8a4`), `releases/FlaK-8.0.0/` with `mapping.txt`; full suite 2182/2182, lintDebug 0 errors. Not installed, not pushed. `ResearchAcceptanceTest#aRunStoppedWhileReadingGoesOnWithoutReadingASourceTwice` failed once under load in an earlier full run, green alone and in the final one.
 
 ## 7.0.11 (2026-10-22, VERSION_CODE 215): a selfie in a mirror; 7.0.10 on the phone
 
