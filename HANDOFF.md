@@ -1,3 +1,11 @@
+## 8.0.3 (2026-10-23, VERSION_CODE 219): audit of the sessions, compact menus
+
+- Audit of this session, the previous Claude (`8631382b…`) and Codex 23.10 (read-only) against code and Git: `DEVELOPMENT_PLAN.md` → «Open work (2026-10-23…)», `docs/AUDIT_2026-10-23.md` §§ 7–8. Every other session's work is in this branch except nothing; the 16.10 refusals § 6 brought from `claude/silly-bartik-7e511d`.
+- UI-31: every FlakDropdownMenu row is FlakMenuItem (the drawer's chat menu was 48 dp, now 34 dp as the chat's ⋮); video/voice player menus unchanged.
+- MiniMax M3's incoherent reply: FlaK sent the model's defaults (no temperature, raw params, reasoning); upstream unknown (the temporary chat's Usage rows go with it).
+- Photo brief: (b) re-ask on contradiction not worth it (2 of 127 briefs); (a) `low` reasoning only after an A/B with PhotoPromptPreview — needs the user's permission. Seedream 5.0 Pro refused 49 %, 4.5 30 % (20–23.10).
+- 8.0.3/219 from `d89ab88c`: APK SHA-256 `8f74d89a0872430fe98a1d6c975f08b443b4dc1bee44720fc641a59dbc653b59` (GriM v2), `releases/FlaK-8.0.3/`; full suite 2192/2192, lintDebug 0 errors. Not installed (phone not connected), not pushed.
+
 ## 8.0.2 (2026-10-23, VERSION_CODE 218): Google's «not registered», her look with field names, the day's audit
 
 - 8.0.1 on Pixel 10 (data kept), backup `backups/2026-10-23-1848`. Google: the account chosen → code 8; Google's log `UNREGISTERED_ON_API_CONSOLE` — no Android OAuth client for `dev.flak.ai` + SHA-1 `67:63:A1:…:CC:D5` in Google Cloud (the user's setup; steps in `docs/AUDIT_2026-10-23.md` § 3). FlaK now says so (GOOGLE-01).
