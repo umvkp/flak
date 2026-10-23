@@ -39,4 +39,24 @@ class AlternativeDialogTest {
         assertEquals("Нічний Київ з даху, акварель", text)
         compose.onRoot().captureRoboImage("build/outputs/rc27-alternative.png")
     }
+
+    /** The user, 2026-10-23: «Недоступна кнопка створити. Який сенс в альтернативі…» — a suggestion that failed offers a way on. */
+    @Test
+    fun aFailedSuggestionOffersAnotherTryAndAnotherGenerator() {
+        var retried = 0
+        var otherGenerator = 0
+        compose.setContent { FlakTheme { dev.flak.ai.ui.chat.AlternativeContent("Prompt the generator refused", "Prompt the generator refused",
+            "Seedream blocked this request through content moderation.", onRetry = { retried++ }, onOtherGenerator = { otherGenerator++ }) {} } }
+        compose.onNodeWithTag("alternative-retry").performClick()
+        compose.onNodeWithTag("alternative-other-generator").performClick()
+        assertEquals(1, retried)
+        assertEquals(1, otherGenerator)
+    }
+
+    @Test
+    fun aReadySuggestionShowsNoFailureActions() {
+        compose.setContent { FlakTheme { dev.flak.ai.ui.chat.AlternativeContent("A covered version", "A covered version", null, onRetry = {}, onOtherGenerator = {}) {} } }
+        compose.onNodeWithTag("alternative-text").assertExists()
+        compose.onNodeWithTag("alternative-retry").assertDoesNotExist()
+    }
 }

@@ -28,7 +28,11 @@ import dev.flak.ai.R
  * the confirmation starts a new request (docs/CONTENT_POLICY.md).
  */
 @Composable
-fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> Unit, onDismiss: () -> Unit,
+    /** No suggestion came: ask the text model again (its answer differs each time). */
+    onRetry: (() -> Unit)? = null,
+    /** No suggestion came: the same request to another generator (IMG-05 keeps it from the one that refused it only). */
+    onOtherGenerator: (() -> Unit)? = null) {
     val initial = when (state) {
         is ChatViewModel.Alternative.Ready -> state.text
         is ChatViewModel.Alternative.Manual -> state.text
@@ -44,7 +48,7 @@ fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> U
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("alternative-dialog"),
         title = { Text(stringResource(R.string.chat_alternative_title)) },
-        text = { AlternativeBody(initial, text, manualReason = manual?.reason) { text = it } },
+        text = { AlternativeContent(initial, text, manual?.reason, onRetry, onOtherGenerator) { text = it } },
         confirmButton = {
             TextButton({ onConfirm(text) }, enabled = initial != null && text.isNotBlank() && changed, modifier = Modifier.testTag("alternative-send")) {
                 Text(stringResource(R.string.chat_alternative_send))
@@ -52,6 +56,21 @@ fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> U
         },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.chat_alternative_cancel)) } },
     )
+}
+
+/**
+ * The dialog's text with, when no suggestion came ([manualReason] non-null), the ways on (the user, 2026-10-23: «Який сенс в
+ * альтернативі якщо все одно треба дописувати там щось вручну»): another try, or the same request to another generator.
+ */
+@Composable
+fun AlternativeContent(ready: String?, text: String, manualReason: String?, onRetry: (() -> Unit)?, onOtherGenerator: (() -> Unit)?, onText: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AlternativeBody(ready, text, manualReason, onText)
+        if (ready != null && manualReason != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            onRetry?.let { androidx.compose.material3.OutlinedButton(it, Modifier.testTag("alternative-retry")) { Text(stringResource(R.string.chat_alternative_retry)) } }
+            onOtherGenerator?.let { androidx.compose.material3.OutlinedButton(it, Modifier.testTag("alternative-other-generator")) { Text(stringResource(R.string.chat_alternative_other_generator)) } }
+        }
+    }
 }
 
 /**

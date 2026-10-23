@@ -496,7 +496,7 @@
     <string name="chat_model_own_caption">Модель добавила это от себя: не становится чертой персонажа</string>
     <string name="chat_mark_development">Это развитие персонажа</string>
     <string name="chat_vm_choose_model_first">Сначала выберите модель для этого чата</string>
-    <string name="chat_alternative_manual">Автоматически предложить альтернативу не удалось. Отредактируйте запрос с учётом причины отказа провайдера; он отправится только после изменений.</string>
+    <string name="chat_alternative_manual">Автоматически предложить альтернативу не удалось. Попробуйте ещё раз, выберите другой генератор (ему можно отправить тот же запрос) или отредактируйте запрос — этому генератору он уйдёт только с изменениями.</string>
     <string name="chat_alternative_reason">Причина отказа: %1$s</string>
     <string name="chat_alternative_unchanged">Отклонённый запрос не отправлен повторно: сначала измените его</string>
     <string name="chat_file_open_with">Открыть с помощью</string>
@@ -506,4 +506,6 @@
     <string name="chat_vm_model_no_video">Выбранная модель не читает видео. Выберите модель, которая принимает видео.</string>
     <string name="chat_vm_model_no_video_named">Модель %1$s не читает видео. Выберите модель, которая принимает видео, или уберите видео.</string>
     <string name="chat_attached_video">Прикреплённое видео</string>
+    <string name="chat_alternative_retry">Попробовать ещё раз</string>
+    <string name="chat_alternative_other_generator">Другой генератор</string>
 </resources>

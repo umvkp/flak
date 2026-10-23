@@ -1685,6 +1685,22 @@ constructor(
 
     fun dismissAlternative() { alternative.value = null }
 
+    /** A suggestion that did not come is asked for again: one more text-model request, on the user's tap. */
+    fun retryAlternative() = launch {
+        val manual = alternative.value as? Alternative.Manual ?: return@launch
+        val message = dao.message(manual.messageId) ?: return@launch
+        if (alternative.compareAndSet(manual, null)) suggestAlternative(message).join()
+    }
+
+    /** The refused request, unchanged, to another generator: the generator picker as the failure card opens it. */
+    fun alternativeToOtherGenerator(pick: () -> Unit) = launch {
+        val manual = alternative.value as? Alternative.Manual ?: return@launch
+        val message = dao.message(manual.messageId) ?: return@launch
+        alternative.value = null
+        beginGeneratorChange(message)
+        pick()
+    }
+
     /** Stops a video the character started itself, leaving the chat's own turn alone (X4b). */
     fun stopOwnVideo(message: Message) = engine.cancel(dev.flak.ai.domain.ChatEngine.ownVideoKey(message.conversationId))
 
