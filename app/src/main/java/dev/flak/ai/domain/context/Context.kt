@@ -700,6 +700,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                 it.type in STANDING_KINDS && it.certainty == "CONFIRMED" && it.sourceMessageId in userSources
         }
             .sortedWith(compareByDescending<dev.flak.ai.data.MemoryRecord> { it.importance }.thenByDescending { it.updated }).take(STANDING_MEMORIES) else emptyList()
+        val standingIds = standing.map { it.id }.toSet()
         val ranked = MemoryRanker.rank((related + pinned + standing).distinctBy { it.id }, request.retrieval, request.now,
             limit = if (type == "CHARACTER") STANDING_MEMORIES + 8 else 8, names = names)
         if (ranked.isEmpty()) return emptyList()
@@ -744,7 +745,10 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                         ?.let { " (the user's words: «" + quoteOf(it) + "»)" } ?: "")
             } + if (m.sourceConversationId != null && m.sourceConversationId != scope.conversation.id && !m.pinned) " (another chat)" else ""
             MemoryLine(m.id, m.sourceMessageId, "- [${memoryDate.format(java.time.Instant.ofEpochMilli(m.updated))}] ${m.content}$tag (about ${subjectLabel(m)}${if (userDefined) "; entered by the user" else ""})",
-                keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED")
+                // MEM-16: what he asked of her for good («Тільки говори з матюками постійно») travels with every turn, also while his line
+                // is still in the history: dropped as an echo there, his request was one old line among dozens and the model went back
+                // to its own register after one to three replies (backups 13–22.10, every request to swear).
+                keep = m.pinned || m.type == "USER_DEFINED" || m.certainty == "USER_DEFINED" || m.id in standingIds)
         }
         return listOf(
             ContextPart(

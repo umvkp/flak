@@ -144,6 +144,33 @@ class CharacterMemoryRelevanceTest {
         assertFalse("a reading of her line is no fact of his", fresh.contains("ZXQ-READING"))
     }
 
+    /**
+     * MEM-16 (the user, 2026-10-24: «я прошу їх матюкатися то вони роблять це лиш одне наступне повідомлення і все»; backups 13–22.10:
+     * every request to swear held for one to three replies). The extraction kept «Макс хоче, щоб Ксюша під час інтиму постійно говорила
+     * з матюками» (21.10), but while his line was still in the history the memory was dropped as an echo of it, so a few turns later
+     * his request was one old line among dozens. What he asked of her for good travels with every turn; a moment of the scene from a
+     * line still in the history is not told twice.
+     */
+    @Test fun hisStandingRequestTravelsWhileHisLineIsStillInTheHistory() {
+        val c = ksyusha()
+        val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
+        val t = System.currentTimeMillis() - 600_000
+        runBlocking {
+            val ask = Message(conversationId = chat.id, role = "user", text = "Тільки говори з матюками постійно добре?", created = t).also { dao.save(it) }
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "Бля, добре, Мась", status = "Completed", created = t + 1000))
+            val moment = Message(conversationId = chat.id, role = "user", text = "Я тебе цілую в шию", created = t + 2000).also { dao.save(it) }
+            dao.save(Message(conversationId = chat.id, role = "assistant", text = "Ммм", status = "Completed", created = t + 3000))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "PREFERENCE", certainty = "CONFIRMED", content = "Макс хоче, щоб Ксюха постійно говорила з матюками ZXQ-SWEAR.",
+                importance = 3, subject = "USER", sourceConversationId = chat.id, sourceMessageId = ask.id, created = t + 500, updated = t + 500))
+            memory.save(MemoryRecord(ownerType = "CHARACTER", ownerId = c.id, type = "EVENT", certainty = "CONFIRMED", content = "Макс цілує Ксюху в шию ZXQ-KISS.",
+                importance = 3, subject = "USER", sourceConversationId = chat.id, sourceMessageId = moment.id, created = t + 2500, updated = t + 2500))
+        }
+        val body = send(chat, "Я трахаю тебе в зад")
+        assertTrue("his line is still in the history", body.contains("Тільки говори з матюками постійно"))
+        assertTrue("and his standing request is told with this turn: $body", body.contains("ZXQ-SWEAR"))
+        assertFalse("a moment from a line in the history is not told twice", body.contains("ZXQ-KISS"))
+    }
+
     @Test fun oneRuleForWhetherTwoWordsAreOneTopic() {
         assertFalse("a short word never matches by its start", MemoryRanker.related("зай", "зайшов"))
         assertTrue("the same word in another case", MemoryRanker.related("кава", "каву"))
