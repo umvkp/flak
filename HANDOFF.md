@@ -1,6 +1,6 @@
 ## 8.0.3 (2026-10-23, VERSION_CODE 219): audit of the sessions, compact menus
 
-- Audit of this session, the previous Claude (`8631382b…`) and Codex 23.10 (read-only) against code and Git: `DEVELOPMENT_PLAN.md` → «Open work (2026-10-23…)», `docs/AUDIT_2026-10-23.md` §§ 7–8. Every other session's work is in this branch except nothing; the 16.10 refusals § 6 brought from `claude/silly-bartik-7e511d`.
+- Audit of this session, the previous Claude (`8631382b…`) and Codex 23.10 (read-only) against code and Git: `DEVELOPMENT_PLAN.md` → «Open work (2026-10-23…)», `docs/AUDIT_2026-10-23.md` §§ 7–8. Every other session's work is in this branch; the 16.10 refusals § 6 brought from `claude/silly-bartik-7e511d`.
 - UI-31: every FlakDropdownMenu row is FlakMenuItem (the drawer's chat menu was 48 dp, now 34 dp as the chat's ⋮); video/voice player menus unchanged.
 - MiniMax M3's incoherent reply: FlaK sent the model's defaults (no temperature, raw params, reasoning); upstream unknown (the temporary chat's Usage rows go with it).
 - Photo brief: (b) re-ask on contradiction not worth it (2 of 127 briefs); (a) `low` reasoning only after an A/B with PhotoPromptPreview — needs the user's permission. Seedream 5.0 Pro refused 49 %, 4.5 30 % (20–23.10).
