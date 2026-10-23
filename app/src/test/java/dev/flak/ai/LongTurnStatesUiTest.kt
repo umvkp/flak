@@ -23,9 +23,14 @@ import org.robolectric.annotation.Config
 class LongTurnStatesUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun show(message: Message, running: Boolean) {
+    /** In the main chat, as its screen provides it (the chat shows what the model does, UI-26); [character]: a character's chat. */
+    private fun show(message: Message, running: Boolean, character: Boolean = false) {
         compose.setContent {
-            FlakTheme { AssistantMessage(ChatItem.Assistant(message, emptyList(), true), running, {}, {}, {}, {}, {}) }
+            FlakTheme {
+                androidx.compose.runtime.CompositionLocalProvider(LocalBrandedWaiting provides !character, LocalReplyBubble provides character) {
+                    AssistantMessage(ChatItem.Assistant(message, emptyList(), true), running, {}, {}, {}, {}, {})
+                }
+            }
         }
     }
 
@@ -51,6 +56,12 @@ class LongTurnStatesUiTest {
     @Test fun theModelLineTellsHowLongItReasoned() {
         show(reply("Completed", "Відповідь: 4.", meta = JSONObject().put("reasoning", true).put("thoughtMs", 12_400)), running = false)
         compose.onNodeWithTag("assistant-model").assertTextContains("міркування 12 с", substring = true)
+    }
+
+    /** UI-28: in a character chat a person writes — her label names the model only and stays within her bubble. */
+    @Test fun aCharactersLabelTellsNoReasoningTime() {
+        show(reply("Completed", "Тут я, зай.", meta = JSONObject().put("reasoning", true).put("thoughtMs", 1_200)), running = false, character = true)
+        compose.onNodeWithText("міркування", substring = true).assertDoesNotExist()
     }
 
     @Test fun aLongReasoningIsInMinutes() {

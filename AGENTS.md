@@ -59,6 +59,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### New identity, the user's video, the previous session's work (8.0.0, 2026-10-23)
+- BRAND-01: every logo comes from `tools/brand.py` (one master geometry measured on the user's references; it also rasterises the legacy PNGs — Inkscape on this Mac is broken). In the UI use `FlakMark`, `FlakWordmark`, `FlakAppIcon` (theme text colour); never replace character avatars or function icons with the mark. The launcher icon and the splash are white/black by `values`/`values-night`; the splash follows FlaK's own mode through `AppNightMode` (`UiModeManager.setApplicationNightMode`, MainActivity handles `uiMode`). Never promise a launcher redraws its icon on a mode change.
+- VIDEO-01: a user's video lives in its turn's `meta.videos`, never in `Message.images` (the photo pipeline, references and the viewer read those).
+- UI-30 is open: a stored-whole character paragraph lost a line on screen (Pixel 10). Do not patch the renderer without reproducing it on the device first.
+
 ### A selfie taken in a mirror is a mirror shot (7.0.11, IMG-60, frozen pipeline on the user's request)
 - The user: «Залиш окрему логіку для селфі в дзеркалі»; then «не сприймало будь-яку згадку дзеркала як команду створити дзеркальне фото». Pixel 10, 7.0.10: «А тепер селфі в дзеркалі 🪞» came as a front-camera selfie without the phone. The brief is told «A selfie in a mirror is photo_type MIRROR, never SELFIE»; the words' framing is a mirror shot only for a photo taken in the mirror (`ExplicitAttributes`, «селфі в дзеркалі», «сфоткайся в дзеркало», «дзеркальне селфі»), read before «selfie» (`framingType`); `PhotoCapture.effectiveType` keeps MIRROR for a selfie. A mirror only mentioned stays her front camera (`MirrorShotWordsTest`). Fingerprint `8372f63f…`, tag `photo-frozen-7.0.11`.
 - 7.0.11/215 from `79393a82`: APK SHA-256 `ef520116be3e50c381fa19306ce6db3523b2220bb1c8d1f7e1cd81c429ca6f6d` (GriM v2), `releases/FlaK-7.0.11/`; full suite green, lint 0 errors; installed on Pixel 10 (data kept) and checked live: a mirror mentioned → front camera, «селфі в дзеркалі» → the phone in the reflection. `main` and the `photo-frozen-*` tags pushed to `origin` on 2026-10-22 with the user's «так».

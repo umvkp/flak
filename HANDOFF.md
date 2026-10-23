@@ -1,3 +1,11 @@
+## 8.0.0 (2026-10-23, VERSION_CODE 216): new identity, the user's video, the previous session's unmerged work
+
+- Context restored from the previous Claude's transcript (`8631382b…`, stopped by the weekly limit on 22.10 ~20:17): its commits UI-28/PRO-01 (`d9003bd7`) and IMG-61/UI-29 (`b1b42ff4`) on `claude/chat-text-flickering-a4b7a1`, and AGT-06 (`5985b983`, `claude/jovial-lalande-7b5a40`) cherry-picked here. Entry point for a new session: `docs/PROJECT_CONTEXT.md`.
+- BRAND-01 (`tools/brand.py`, `docs/brand/`), VIDEO-01, MODEL-01 research fallback. Branch `claude/flak-context-restoration-18460b`, not in `main`, not pushed.
+- UI-30 open: Yulia's reply of 22.10 18:30 stored whole, one line of its first paragraph not on screen; not reproduced in Robolectric (tests kept). Next: on Pixel 10, `uiautomator dump` of the reply when it happens (which text the paragraph's node holds), a screen recording.
+- Ksyusha's memory: no code path deletes memories with chats; all 77 were removed between 21.10 18:42 and 21:21 by «Очистити пам'ять» or Settings → Очищення (no other path; ask the user). Few events by design since MEM-11 (moments live in the chat's summary, which goes with a deleted chat).
+- Not on the device (phone not connected): icon on the home screen and its masks, themed icons, splash, video send.
+
 ## 7.0.11 (2026-10-22, VERSION_CODE 215): a selfie in a mirror; 7.0.10 on the phone
 
 - 7.0.10/214 from `167b5578`: APK `f5edcdb1c311ae290299a00a12f1620fe693b9f203135b7a4592b919a8fc2bbf` (GriM v2), `releases/FlaK-7.0.10/`; full suite 2157/2157 twice, lint 0 errors; installed on Pixel 10 over 7.0.8 (data kept). Ksyusha's instructions K1–K4 (v5) and the copy's Kp1 (v3) applied on the user's request.

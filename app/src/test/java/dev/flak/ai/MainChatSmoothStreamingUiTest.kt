@@ -255,6 +255,65 @@ class MainChatSmoothStreamingUiTest {
      * frame (8 ms) and the whole conversation jumped up by the reply's height — the user saw it as an artefact. The bubble
      * grows from the writing row to the reply over several frames, then stays still (no animation left on it).
      */
+    /**
+     * UI-30 (Pixel 10, 2026-10-22 18:30, Yulia, DeepSeek): the stored reply was whole, the screen showed «…живи тепер із жінкою,
+     * яка» and straight on «Можеш ще поскаржитись» — the paragraph's last line not drawn. A character's reply streamed word by
+     * word (shown sentence by sentence, LAT-01) ends with every word of it on screen, every text laid out whole.
+     */
+    @Test fun aCharactersStreamedReplyEndsWithEveryLineOnScreen() {
+        val text = "А ніяк 🤣 Терпи, любий. Сам обіцяв не пропадати — от і живи тепер із жінкою, яка вночі тримає тебе, як плюшевого ведмедя.\n\nМожеш ще поскаржитись комусь. Тільки не мені, бо я тільки міцніше притиснусь 😌"
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            fun answer(content: String) = MockResponse().setBody(org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("role", "assistant").put("content", content)))).toString())
+            when {
+                !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
+                body.contains("CHARACTER_TURN_DECISION") -> answer(Fixtures.characterDecision(body).toString())
+                body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
+                body.contains("You maintain long-term memory") || body.contains("Update the earlier-conversation summary") -> answer("{}")
+                else -> TestServer.sse(*text.split(Regex("(?<= )")).map { Fixtures.chunk(it) }.toTypedArray(), Fixtures.finish(), "[DONE]")
+                    .throttleBody(48, 60, TimeUnit.MILLISECONDS)
+            }
+        }
+        val conv = runBlocking {
+            val ch = Character(id = "clip-test", name = "Юля")
+            characters.save(ch)
+            Conversation.character(ch).also {
+                dao.save(it)
+                dao.save(Message(conversationId = it.id, role = "user", text = "Можна я в тебе залишуся?", created = 1000L))
+                dao.save(Message(conversationId = it.id, role = "assistant", text = "Лишайся, звісно. Тільки попереджаю: я вночі мерзну і обіймаю уві сні, так що готуйся, що втекти не вийде.", status = "Completed", created = 1001L))
+            }
+        }
+        session.open(conv.id)
+        launch()
+        send("Еххх як мені з цим жити 🤣")
+        waitFor(10_000) { compose.onAllNodesWithTag("assistant-writing", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.autoAdvance = false
+        // The provider and Room run on real threads: let them work between frames, as the reply streams and is revealed.
+        var settledFrames = 0
+        for (frame in 0 until 1500) {
+            Thread.sleep(15)
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            val done = lastAssistant(conv)?.let { it.status == "Completed" && it.text.isNotEmpty() } == true
+            if (done) settledFrames++
+            if (settledFrames > 120) break
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("the reply is stored whole", text, lastAssistant(conv)!!.text)
+        val shown = shownText()
+        for (part in listOf("яка вночі тримає тебе, як плюшевого ведмедя.", "Можеш ще поскаржитись комусь.", "міцніше притиснусь"))
+            assertTrue("«$part» is on screen: $shown", shown.contains(part))
+        val cut = compose.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)).fetchSemanticsNodes().mapNotNull { node ->
+            val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+            val layout = results.firstOrNull() ?: return@mapNotNull null
+            "«${layout.layoutInput.text.text.take(30)}» ${layout.size.height} px laid out, ${node.size.height} measured, ${node.boundsInWindow.height} drawn"
+                .takeIf { layout.layoutInput.text.text.contains("ведмедя") && (node.size.height < layout.size.height - 1 || node.boundsInWindow.height < layout.size.height - 1) }
+        }
+        assertTrue("every line of the reply is drawn: $cut", cut.isEmpty())
+    }
+
     @Test fun aHeldCharacterReplyGrowsInInsteadOfJumping() {
         val text = "Ага, іди. Я теж очі заплющу.\nТільки телефон під подушку покладу — щоб як прокинешся, я перша побачила)\nІ не сиди там довго, чуєш."
         TestServer.handler = { r ->
