@@ -7,13 +7,16 @@ reasoning effort "none" and "low", in alternating order, and stops before the ne
 reasoning effort differs from the app's request. The API key is read from OPENROUTER_API_KEY or asked without echo; it is
 never written anywhere. Results: <dir>/results.jsonl.
 
-Usage: python3 tools/brief_ab.py app/build/brief-ab [budget_usd]
+Usage: python3 tools/brief_ab.py app/build/brief-ab [budget_usd] [arm ...]
+Arms: none, low (effort) or capN (reasoning.max_tokens N, e.g. cap1000). With arms given, only the requests already in
+results.jsonl are sent, one call each, into results_<arms>.jsonl (the user, 2026-10-24: «ті самі 11 запитів … max_tokens 1000»).
 """
 import getpass, json, os, sys, time, urllib.request, urllib.error
 
 def main():
     root = sys.argv[1]
     budget = float(sys.argv[2]) if len(sys.argv) > 2 else 0.05
+    extra = sys.argv[3:]
     key = os.environ.get("OPENROUTER_API_KEY") or getpass.getpass("OpenRouter API key (hidden): ").strip()
     corpus = json.load(open(os.path.join(root, "corpus.json")))
     req_dir = os.path.join(root, "requests")
@@ -22,6 +25,14 @@ def main():
     delivered = [i for i, e in enumerate(corpus) if e["outcome"] != "REFUSED"]
     order = [x for pair in zip(refused, delivered) for x in pair] + refused[len(delivered):] + delivered[len(refused):]
     out_path = os.path.join(root, "results.jsonl")
+    if extra:
+        # The same requests as the first run, in its order.
+        seen = []
+        for line in open(out_path):
+            n = json.loads(line)["n"]
+            if n not in seen: seen.append(n)
+        order = seen
+        out_path = os.path.join(root, "results_" + "_".join(extra) + ".jsonl")
     done = set()
     spent = 0.0
     if os.path.exists(out_path):
@@ -32,15 +43,15 @@ def main():
         for k, n in enumerate(order):
             path = os.path.join(req_dir, "%02d.json" % n)
             if not os.path.exists(path): continue
-            arms = ["none", "low"] if k % 2 == 0 else ["low", "none"]
+            arms = extra or (["none", "low"] if k % 2 == 0 else ["low", "none"])
             if all((n, a) in done for a in arms): continue
-            per_pair = spent / pairs if pairs else 0.0015
+            per_pair = spent / pairs if pairs else 0.0015 * len(arms) / 2
             if spent + per_pair * 1.3 > budget:
                 print(f"budget: stop before request {n}, spent ${spent:.4f}"); break
             for arm in arms:
                 if (n, arm) in done: continue
                 body = json.load(open(path))
-                body["reasoning"] = {"effort": arm}
+                body["reasoning"] = {"max_tokens": int(arm[3:])} if arm.startswith("cap") else {"effort": arm}
                 body["usage"] = {"include": True}
                 data = json.dumps(body).encode()
                 rq = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", data=data, method="POST",
