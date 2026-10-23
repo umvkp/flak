@@ -417,31 +417,23 @@ private fun VideoMenu(controller: VideoController, file: File) {
     var speeds by remember { mutableStateOf(false) }
     Box {
         IconButton(openMenu, Modifier.testTag("video-menu")) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.video_more), tint = Color.White) }
-        DropdownMenu(open, { open = false; speeds = false }) {
+        dev.flak.ai.ui.components.FlakDropdownMenu(open, { open = false; speeds = false }) {
             if (!speeds) {
-                DropdownMenuItem({ Text(stringResource(R.string.common_share)) }, {
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.common_share), {
                     open = false
                     scope.launch { runCatching { shareFile(context, file, "video/mp4") } }
-                }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, modifier = Modifier.testTag("video-menu-share"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_download)) }, { open = false; save() },
-                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) }, enabled = MediaSaver.progress[file.absolutePath] == null,
-                    modifier = Modifier.testTag("video-menu-download"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_replay)) }, { open = false; controller.replay() },
-                    leadingIcon = { Icon(Icons.Outlined.Replay, null) }, modifier = Modifier.testTag("video-menu-replay"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_speed_value, videoSpeedLabel(controller.speed))) }, { speeds = true },
-                    leadingIcon = { Icon(Icons.Outlined.Speed, null) }, modifier = Modifier.testTag("video-menu-speed"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_loop)) }, { controller.changeLoop(!controller.loop) },
-                    leadingIcon = { Icon(Icons.Outlined.Repeat, null) },
-                    trailingIcon = { if (controller.loop) Icon(Icons.Outlined.Check, null) }, modifier = Modifier.testTag("video-menu-loop"))
-                DropdownMenuItem({ Text(stringResource(R.string.video_open_external)) }, {
+                }, Icons.Outlined.Share, modifier = Modifier.testTag("video-menu-share"))
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.video_download), { open = false; save() }, Icons.Outlined.FileDownload, modifier = Modifier.testTag("video-menu-download"), enabled = MediaSaver.progress[file.absolutePath] == null)
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.video_replay), { open = false; controller.replay() }, Icons.Outlined.Replay, modifier = Modifier.testTag("video-menu-replay"))
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.video_speed_value, videoSpeedLabel(controller.speed)), { speeds = true }, Icons.Outlined.Speed, modifier = Modifier.testTag("video-menu-speed"))
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.video_loop), { controller.changeLoop(!controller.loop) }, Icons.Outlined.Repeat, modifier = Modifier.testTag("video-menu-loop"), selected = controller.loop)
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.video_open_external), {
                     open = false
                     controller.pause()
                     if (!openVideo(context, file)) notices?.post(openFailed)
-                }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) })
+                }, Icons.AutoMirrored.Outlined.OpenInNew)
             } else VideoController.SPEEDS.forEach { value ->
-                DropdownMenuItem({ Text(videoSpeedLabel(value)) }, { controller.changeSpeed(value); speeds = false; open = false },
-                    trailingIcon = { if (controller.speed == value) Icon(Icons.Outlined.Check, null) },
-                    modifier = Modifier.testTag("video-speed-${videoSpeedLabel(value)}"))
+                dev.flak.ai.ui.components.FlakMenuItem(videoSpeedLabel(value), { controller.changeSpeed(value); speeds = false; open = false }, modifier = Modifier.testTag("video-speed-${videoSpeedLabel(value)}"), selected = controller.speed == value)
             }
         }
     }

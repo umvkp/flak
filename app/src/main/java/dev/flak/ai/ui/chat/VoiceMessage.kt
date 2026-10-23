@@ -483,12 +483,8 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                     if (saving != null) CircularProgressIndicator({ saving ?: 0f }, Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Outlined.MoreVert, stringResource(R.string.chat_voice_more))
                 }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_save_voice)) },
-                        leadingIcon = { Icon(Icons.Outlined.Download, null) },
-                        enabled = saving == null && valid == true,
-                        onClick = {
+                dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_save_voice), {
                             menu = false
                             scope.launch {
                                 when (MediaSaver.save(context, file, clip.mime, SavedMedia.AUDIO, "FlaK-${id.take(8)}.${VoicePayload.extension(clip.mime)}")) {
@@ -497,16 +493,8 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                                     MediaSaver.Result.AlreadyRunning -> Unit
                                 }
                             }
-                        },
-                        modifier = Modifier.testTag("voice-save"),
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.common_share)) },
-                        leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                        enabled = valid == true,
-                        onClick = { menu = false; scope.launch { runCatching { shareFile(context, file, clip.mime) } } },
-                        modifier = Modifier.testTag("voice-share"),
-                    )
+                        }, Icons.Outlined.Download, modifier = Modifier.testTag("voice-save"), enabled = saving == null && valid == true)
+                    dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.common_share), { menu = false; scope.launch { runCatching { shareFile(context, file, clip.mime) } } }, Icons.Outlined.Share, modifier = Modifier.testTag("voice-share"), enabled = valid == true)
                 }
             }
         }

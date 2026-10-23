@@ -86,6 +86,20 @@ class GeneratedVideoUiTest {
         compose.onNodeWithText("1.5×").assertExists()
     }
 
+    /** UI-31 (the user, 2026-10-24: «виконай всі задачі»): the video's menu has FlaK's compact rows, every action kept. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun aCompactMenuKeepsEveryVideoAction() {
+        show("ui3c")
+        startPlaying()
+        compose.onNodeWithTag("video-menu").performClick()
+        val density = app.resources.displayMetrics.density
+        for (tag in listOf("video-menu-share", "video-menu-download", "video-menu-replay", "video-menu-speed", "video-menu-loop")) {
+            val height = compose.onNodeWithTag(tag).fetchSemanticsNode().size.height / density
+            assertEquals("$tag: FlaK's compact row, not Material's 48 dp", 34f, height, 1f)
+        }
+    }
+
     @Test
     fun fullScreenUsesTheSamePlayerAndKeepsThePosition() {
         show("ui4")
