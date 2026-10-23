@@ -45,6 +45,10 @@ data class Attachment(val name: String, val value: String, val size: Long = 0, v
     val isImage
         get() = mime.startsWith("image/")
 
+    /** A video the user attached (VIDEO-01): the file itself, sent to a model that reads video. */
+    val isVideo
+        get() = mime.startsWith("video/")
+
     val path
         get() = value.substringAfter('|')
 }
@@ -770,13 +774,41 @@ constructor(
                             }
                         }
                     }
+                    val declaredType = (if (uri.scheme == "file") null else context.contentResolver.getType(uri)) ?: mimeFor(name)
+                    fun open() = (if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri))!!
+                    // VIDEO-01: a video is copied as a stream into its own file (never read whole into memory) and kept as video.
+                    val head = runCatching { open().use { input -> ByteArray(16).also { b -> var n = 0; while (n < 16) { val k = input.read(b, n, 16 - n); if (k < 0) break; n += k } } } }.getOrDefault(ByteArray(0))
+                    // The bytes say it is a video, as they say what an image is; a name or a declared type alone does not.
+                    val videoType = dev.flak.ai.network.VideoInput.sniff(head)
+                    if (videoType != null) {
+                        val ext = when (videoType) { "video/webm" -> "webm"; "video/quicktime" -> "mov"; "video/3gpp" -> "3gp"; else -> "mp4" }
+                        val file = File(context.filesDir, "media/${uid()}.$ext").apply { parentFile!!.mkdirs() }
+                        var copied = 0L
+                        try {
+                            open().use { input -> file.outputStream().use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val k = input.read(buf)
+                                    if (k < 0) break
+                                    copied += k
+                                    if (copied > dev.flak.ai.network.VideoInput.MAX_BYTES) throw IllegalArgumentException(str(R.string.chat_vm_video_too_large, name, dev.flak.ai.network.VideoInput.MAX_BYTES / 1024 / 1024))
+                                    out.write(buf, 0, k)
+                                }
+                            } }
+                        } catch (e: Exception) {
+                            file.delete()
+                            throw e
+                        }
+                        library = LibraryItem(path = file.absolutePath, mime = videoType, kind = LibraryKind.VIDEO, source = LibrarySource.IMPORTED, displayName = name, size = copied, conversationId = conversation.id).also { dao.save(it) }
+                        return@withContext Attachment(name, "$videoType|${file.absolutePath}", copied, videoType)
+                    }
                     val bytes =
                         try {
                             (if (uri.scheme == "file") File(uri.path!!).inputStream() else context.contentResolver.openInputStream(uri))!!.use { it.readBounded(MAX_ATTACHMENT_BYTES) }
                         } catch (e: IllegalArgumentException) {
                             throw IllegalArgumentException(str(R.string.chat_vm_file_too_large, name, MAX_ATTACHMENT_BYTES / 1024 / 1024))
                         }
-                    val declared = (if (uri.scheme == "file") null else context.contentResolver.getType(uri)) ?: mimeFor(name)
+                    val declared = declaredType
                     val sniffed = dev.flak.ai.network.ImageInput.sniff(bytes.copyOf(minOf(16, bytes.size)))
                     when {
                         sniffed != null -> {
@@ -820,6 +852,8 @@ constructor(
             }
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            if (item.isVideo && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.videoInput == false)
+                notices.post(str(R.string.chat_vm_model_no_video), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
         } finally {
             attaching.value = attachesRunning.decrementAndGet() > 0
         }
@@ -1510,7 +1544,13 @@ constructor(
             notices.post(str(R.string.chat_vm_model_no_vision_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             return false
         }
-        val documents = files.filterNot { it.isImage }
+        val videosOut = files.filter { it.isVideo }
+        if (target != null && videosOut.isNotEmpty() && !models.info(target.second).capabilities.videoInput) {
+            // VIDEO-01: never send a video as nothing — say which model cannot read it and offer another.
+            notices.post(str(R.string.chat_vm_model_no_video_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            return false
+        }
+        val documents = files.filterNot { it.isImage || it.isVideo }
         val preset = selectedPresetFor(c)
         // One user turn: images, files and the user's own words, stored as separate parts.
         dao.save(
@@ -1522,6 +1562,7 @@ constructor(
                 text = text,
                 images = JSONArray(imagesOut.map { it.value }).toString(),
                 meta = JSONObject().apply {
+                    if (videosOut.isNotEmpty()) put("videos", JSONArray(videosOut.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.mime).put("size", it.size) }))
                     if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size)
                         .apply { if (it.originalPath.isNotBlank()) put("originalPath", it.originalPath) } }))
                     put(dev.flak.ai.domain.visual.ImagePresetState.KEY, preset.encode())
@@ -1835,6 +1876,10 @@ constructor(
                 "webp" -> "image/webp"
                 "gif" -> "image/gif"
                 "heic" -> "image/heic"
+                "mp4", "m4v" -> "video/mp4"
+                "mov" -> "video/quicktime"
+                "webm" -> "video/webm"
+                "3gp" -> "video/3gpp"
                 "pdf" -> "application/pdf"
                 "md" -> "text/markdown"
                 "csv" -> "text/csv"

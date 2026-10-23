@@ -398,7 +398,7 @@ private fun AttachmentPreview(a: Attachment, onRemove: () -> Unit, modifier: Mod
         else
             Surface(Modifier.height(64.dp).widthIn(min = 64.dp, max = 180.dp), shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(if (a.isVideo) Icons.Outlined.Videocam else Icons.Outlined.Description, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
                     Text(a.name, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

@@ -263,6 +263,9 @@ class MessageMeta(raw: String) {
                 }
             }
         } ?: emptyList()
+    /** Videos the user attached to this turn ("mime|path", VIDEO-01). */
+    val videos: List<String> =
+        o.optJSONArray("videos")?.let { arr -> (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { v -> "${v.optString("mime").ifBlank { "video/mp4" }}|${v.optString("path")}" } } } ?: emptyList()
     /** Image provider/model of this turn's image operation (shown under the generation canvas). */
     /** Request timeline (offsets in ms) and visible state changes of this answer. */
     val timings: JSONObject? = o.optJSONObject("timings")
@@ -383,6 +386,7 @@ fun UserBubble(
         if (meta.files.isEmpty()) message.text else message.text.substringBefore("\n\n--- ")
     }
     val images = remember(message.images) { JSONArray(message.images).strings() }
+    val videoLabel = stringResource(R.string.chat_attached_video)
     Column(modifier.fillMaxWidth().entrance(message.created), horizontalAlignment = Alignment.End) {
         // One user turn: its images (in order, whole — aspect kept), its files, then its words.
         if (images.isNotEmpty())
@@ -399,6 +403,10 @@ fun UserBubble(
                     )
                 }
             }
+        // VIDEO-01: the user's own video plays in the chat with the generated videos' player.
+        meta.videos.forEach { value ->
+            Box(Modifier.padding(bottom = 6.dp).widthIn(max = 260.dp).testTag("user-video").semantics { contentDescription = videoLabel }) { GeneratedVideo(value) }
+        }
         if (meta.files.isNotEmpty())
             Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val fileContext = LocalContext.current

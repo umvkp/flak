@@ -99,6 +99,9 @@ constructor(
                 for (i in 0 until images.length()) allowAttachment(images.optString(i))
                 val files = runCatching { JSONObject(row.optString("meta", "{}")).optJSONArray("files") }.getOrNull()
                 if (files != null) for (i in 0 until files.length()) files.optJSONObject(i)?.let { allow(it.optString("path")); it.optString("originalPath").takeIf(String::isNotBlank)?.let(::allow) }
+                // VIDEO-01: the user's attached videos travel with their turn.
+                val videos = runCatching { JSONObject(row.optString("meta", "{}")).optJSONArray("videos") }.getOrNull()
+                if (videos != null) for (i in 0 until videos.length()) videos.optJSONObject(i)?.let { allow(it.optString("path")) }
             }
             each("VisualState") { allowAttachment(it.optString("activeImage")) }
             val stream =

@@ -502,4 +502,8 @@
     <string name="chat_file_open_with">Открыть с помощью</string>
     <string name="chat_file_open">Открыть файл</string>
     <string name="chat_file_no_app">На телефоне нет приложения, которое открывает этот файл</string>
+    <string name="chat_vm_video_too_large">Видео «%1$s» слишком большое (модель читает до %2$d МБ)</string>
+    <string name="chat_vm_model_no_video">Выбранная модель не читает видео. Выберите модель, которая принимает видео.</string>
+    <string name="chat_vm_model_no_video_named">Модель %1$s не читает видео. Выберите модель, которая принимает видео, или уберите видео.</string>
+    <string name="chat_attached_video">Прикреплённое видео</string>
 </resources>

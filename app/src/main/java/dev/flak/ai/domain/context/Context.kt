@@ -139,6 +139,15 @@ private val PartKind.defaultOrigin: ContextOrigin
 /** The chosen model does not accept image input; images are never sent as text instead. */
 class ImageInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає зображення (немає vision). Оберіть модель з підтримкою зображень або приберіть зображення.")
 
+/** VIDEO-01: the chosen model does not read video; a video is never dropped from the turn it was sent with. */
+class VideoInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає відео. Оберіть модель, що читає відео, або приберіть відео.")
+
+/** The videos a user turn carries ({name, mime, size, path} in its meta, VIDEO-01). */
+fun attachedVideos(meta: String): List<Pair<String, String>> =
+    runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONArray("videos") }.getOrNull()?.let { a ->
+        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { v -> v.optString("mime").ifBlank { "video/mp4" } to v.optString("path") }?.takeIf { it.second.isNotBlank() } }
+    }.orEmpty()
+
 /**
  * One structured piece of context. [priority]: 0 = never dropped (instructions), then higher numbers
  * are dropped first when the budget is tight.
@@ -1406,6 +1415,8 @@ constructor(
         val toolsAvailable: Boolean = true,
         val excludeMessageId: String? = null,
         val vision: Boolean = false,
+        /** The model reads a video the user attaches (VIDEO-01). */
+        val videoInput: Boolean = false,
         val modelContext: Int = 0,
         val reserveOutput: Int = 4096,
         /** Tokens of this turn's notes added after the context (continuation, «@персонаж»), under every strategy. */
@@ -1545,7 +1556,21 @@ constructor(
                                 referenceMaterializationNs += System.nanoTime() - started
                             }
                         }
-                if (m.role != "assistant") return@mapIndexed Turn(m.role, m.text, images, if (i >= firstKept) documents(m) else emptyList())
+                // VIDEO-01: a user's video goes with its own turn and the next two exchanges (a follow-up about it sees it again; a
+                // video costs hundreds of tokens a second, so not the whole image window); a model that does not read video fails
+                // the turn it was sent with, never drops it silently.
+                val clips = if (m.role == "user") attachedVideos(m.meta) else emptyList()
+                val videos =
+                    if (clips.isEmpty()) emptyList()
+                    else if (!o.videoInput) {
+                        // Only the answer to that turn fails; a proactive look reads past it (throughLatest) and goes on in words.
+                        if (i == lastUser && !o.throughLatest) throw VideoInputUnsupported(o.model)
+                        emptyList()
+                    } else if (lastUser - i > RECENT_VIDEO_MESSAGES) emptyList()
+                    else clips.mapNotNull { (mime, path) ->
+                        try { dev.flak.ai.network.VideoInput.dataUrl(mime, java.io.File(path)) } catch (e: Exception) { if (i == lastUser) throw e; null }
+                    }
+                if (m.role != "assistant") return@mapIndexed Turn(m.role, m.text, images, if (i >= firstKept) documents(m) else emptyList(), videos = videos)
                 val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
                 // Older backups may still contain meta.hidden; never replay private blocks.
                 val forModel = HiddenBlocks.visible(m.text)
@@ -1930,6 +1955,7 @@ constructor(
         const val MAX_EARLIER_IMAGE_TURNS = 3
         /** An earlier image turn this many messages back or nearer is re-sent without being named. */
         const val RECENT_IMAGE_MESSAGES = 6
+        const val RECENT_VIDEO_MESSAGES = 4
         /** Unsummarized turns beyond the recent window that trigger one compaction request. */
         const val COMPACTION_BATCH = 20
 

@@ -173,6 +173,7 @@ data class ModelInfo(
                     webSearch = "web_search_options" in supported,
                     files = input.contains("file"),
                     audio = input.contains("audio"),
+                    videoInput = input.contains("video"),
                     video = output.contains("video"),
                 )
             val id = o.optString("id").ifBlank { o.optString("name").removePrefix("models/") }

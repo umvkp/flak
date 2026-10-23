@@ -1100,6 +1100,37 @@ fun normalizeModel(o: JSONObject, image: Boolean = false): CatalogModel {
  */
 fun encodeAttachment(value: String): String = ImageInput.dataUrl(value)
 
+/**
+ * A video the user attaches (VIDEO-01): recognised by its bytes, kept as a file, sent whole as a data URL to a model whose
+ * catalog lists video input. Providers take inline video only up to about 20 MB, so a larger one is refused at attach.
+ */
+object VideoInput {
+    const val MAX_BYTES = 20L * 1024 * 1024
+
+    /** Real video type from its first bytes; null when the bytes are not a recognised video. Image brands (HEIC, AVIF) are not video. */
+    fun sniff(head: ByteArray): String? {
+        fun at(i: Int, vararg b: Int) = head.size >= i + b.size && b.indices.all { head[i + it] == b[it].toByte() }
+        fun brand() = if (head.size >= 12) String(head, 8, 4, Charsets.ISO_8859_1) else ""
+        return when {
+            at(0, 0x1A, 0x45, 0xDF, 0xA3) -> "video/webm"
+            at(4, 'f'.code, 't'.code, 'y'.code, 'p'.code) -> when {
+                ImageInput.sniff(head) != null -> null
+                brand() == "qt  " -> "video/quicktime"
+                brand().startsWith("3g") -> "video/3gpp"
+                brand().startsWith("M4A") || brand() == "M4B " -> null
+                else -> "video/mp4"
+            }
+            else -> null
+        }
+    }
+
+    fun dataUrl(mime: String, file: java.io.File): String {
+        require(file.isFile) { "Video file is missing" }
+        require(file.length() <= MAX_BYTES) { "Video is larger than ${MAX_BYTES / 1024 / 1024} MB" }
+        return "data:$mime;base64," + android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+    }
+}
+
 object ImageInput {
     const val MAX_SIDE = 2048
     const val MAX_BYTES = 4 * 1024 * 1024

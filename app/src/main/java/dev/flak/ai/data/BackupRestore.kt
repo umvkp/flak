@@ -214,6 +214,9 @@ constructor(@ApplicationContext private val context: Context, private val databa
                                         file.optString("originalPath").takeIf(String::isNotBlank)?.let { file.put("originalPath", mediaPath(it)) }
                                     }
                                 }
+                                meta.optJSONArray("videos")?.let { videos ->
+                                    for (i in 0 until videos.length()) videos.getJSONObject(i).let { it.put("path", mediaPath(it.getString("path"))) }
+                                }
                                 optionalText(meta, "researchId", "Research")
                                 // «@агент» / «@персонаж» (FlaK 3.0 E5) name rows by id; a mention whose target is
                                 // not in the archive keeps its name for display and resolves to nothing.

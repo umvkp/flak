@@ -77,7 +77,8 @@ constructor(
         val docs = runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("files")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("path")?.takeIf(String::isNotBlank) } } }.getOrNull().orEmpty()
         val audio = runCatching { JSONObject(m.audio).optString("path") }.getOrDefault("").takeIf(String::isNotBlank)
         val video = runCatching { JSONObject(m.meta).optString("video").substringAfter('|').takeIf(String::isNotBlank) }.getOrNull()
-        return images + docs + listOfNotNull(audio, video)
+        val attachedVideos = dev.flak.ai.domain.context.attachedVideos(m.meta).map { it.second }
+        return images + docs + attachedVideos + listOfNotNull(audio, video)
     }
 
     private fun attachmentPaths(json: String): List<String> =
