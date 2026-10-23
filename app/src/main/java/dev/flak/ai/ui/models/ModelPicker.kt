@@ -181,6 +181,8 @@ private fun buildSnapshot(
     recentTitle: String,
     status: (CatalogEntry) -> ModelAvailability,
     provider: String? = null,
+    /** The model checked on this page: shown once, at the top, when the top sections are (the user, 2026-10-23: «Два вибора одна модель»). */
+    selectedRef: String = "",
 ): PickerSnapshot {
     val visible =
         catalog.filter { e ->
@@ -197,13 +199,18 @@ private fun buildSnapshot(
         }
     val sections =
         buildList {
-            if (query.isBlank() && filter == PickerFilter.ALL) {
+            // The checked model stands once: first in Favourites when it is one, else first in Recent; not again in its group.
+            val selected = visible.firstOrNull { it.ref == selectedRef }
+            val top = query.isBlank() && filter == PickerFilter.ALL
+            if (top) {
                 val favorites = visible.filter { it.entity.favorite }.sortedBy { it.info.name.lowercase() }
+                    .let { list -> if (selected != null && selected in list) listOf(selected) + (list - selected) else list }
                 if (favorites.isNotEmpty()) add(favoritesTitle to favorites.map { it.ref })
-                val recent = visible.filter { it.entity.lastUsed > 0 }.sortedByDescending { it.entity.lastUsed }.take(5)
+                val recent = visible.filter { it.entity.lastUsed > 0 && !it.entity.favorite && it != selected }.sortedByDescending { it.entity.lastUsed }
+                    .let { list -> if (selected != null && !selected.entity.favorite) listOf(selected) + list else list }.take(5)
                 if (recent.isNotEmpty()) add(recentTitle to recent.map { it.ref })
             }
-            visible
+            visible.filter { !top || it != selected }
                 .groupBy { it.providerName + (it.info.vendor.takeIf { v -> v.isNotBlank() }?.let { v -> " · $v" } ?: "") }
                 .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                 .forEach { (group, entries) -> add(group to entries.sortedWith(compareBy({ it.info.name.lowercase() }, { it.ref })).map { it.ref }) }
@@ -330,13 +337,16 @@ fun ModelPickerSheet(
                 val pageSlot = slots[page]
                 // Membership is frozen across background status changes; only a user-driven
                 // query/filter/slot change or explicit catalog refresh rebuilds this page.
-                val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded, providerTab ?: "")
+                val pageSelectedRef = if (selectedRef != null && onPicked != null) selectedRef else selections?.get(pageSlot).orEmpty()
+                // The list keeps the model checked when it opened while it closes: a pick never reshuffles the rows under the hiding sheet.
+                val listedSelected = remember(pageSlot) { mutableStateOf(pageSelectedRef) }
+                if (!closing) listedSelected.value = pageSelectedRef
+                val snapshotKey = listOf(pageSlot, query, filter, catalogVersion, loaded, providerTab ?: "", listedSelected.value)
                 val favoritesTitle = stringResource(R.string.model_favorites_title)
                 val recentTitle = stringResource(R.string.model_recent_title)
                 val snapshot = remember(snapshotKey) {
-                     if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local, favoritesTitle, recentTitle, { vm.status(it, health, runtime) }, providerTab)
+                     if (catalog == null) null else buildSnapshot(snapshotKey, catalog, pageSlot, query, filter, local, favoritesTitle, recentTitle, { vm.status(it, health, runtime) }, providerTab, listedSelected.value)
                 }
-                val pageSelectedRef = if (selectedRef != null && onPicked != null) selectedRef else selections?.get(pageSlot).orEmpty()
                 // The app's default, labelled where something else may be checked: two marks, two meanings.
                 val pageDefaultRef = if (onPicked != null) selections?.get(pageSlot).orEmpty() else ""
                 val list = rememberLazyListState()

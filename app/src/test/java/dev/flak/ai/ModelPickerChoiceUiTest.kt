@@ -67,4 +67,25 @@ class ModelPickerChoiceUiTest {
         minimax.assert(hasText(default, substring = true))
         minimax.assert(hasContentDescription(selected).not())
     }
+
+    /** The user, 2026-10-23 (two screenshots, Seedream 4.5 checked in «Нещодавні» and again in its group): the checked model is listed once. */
+    @Test fun theCheckedModelIsListedOnceAtTheTop() {
+        hilt.inject()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val ref = "or|deepseek/deepseek-v4.1-flash"
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            dao.touchModel("or", "deepseek/deepseek-v4.1-flash", System.currentTimeMillis())
+        }
+        val vm = ModelsViewModel(models, dao, prefs, notices, availability, context)
+        compose.setContent { ModelPickerSheet(vm, ModelSlot.TEXT, onPicked = {}, selectedRef = ref, onManageProviders = {}) {} }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("model-list")).fetchSemanticsNodes().isNotEmpty() }
+        val recent = context.getString(R.string.model_recent_title)
+        // First in Recent, checked.
+        compose.onNode(hasTestTag("model-list")).performScrollToKey("$recent:$ref")
+        compose.onAllNodes(hasTestTag("model-row") and hasText("DeepSeek V4.1 Flash", substring = true)).onFirst().assert(hasContentDescription(context.getString(R.string.model_picker_selected)))
+        // Not again in its provider's group.
+        compose.onNode(hasTestTag("model-list")).performScrollToKey("h:OpenRouter · deepseek")
+        org.junit.Assert.assertTrue("its group lists it no more", runCatching { compose.onNode(hasTestTag("model-list")).performScrollToKey("OpenRouter · deepseek:$ref") }.isFailure)
+    }
 }
