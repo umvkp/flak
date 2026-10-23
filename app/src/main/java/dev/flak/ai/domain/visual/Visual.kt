@@ -1935,6 +1935,19 @@ constructor(
             // Asked once; an answer that still puts someone in keeps its scene with nobody else named.
             o = json(again)?.let { PoseWords.unasked(it, user?.text.orEmpty()) }?.takeUnless(::unasked) ?: o.put("others_in_frame", "").put("others_quote", "")
         }
+        // IMG-64 (the user's permission, 2026-10-24): a value said as a state or a display («nothing on», «exposed», «for him»)
+        // breaks the brief's own Language rule; it is asked once more for the same photo in the camera's words. Nothing it shows
+        // is taken away; an answer that still has them keeps whichever of the two has fewer.
+        val shown = PoseWords.display(o)
+        if (shown.isNotEmpty()) {
+            dev.flak.ai.domain.background.JobLog.event("BRIEF_DISPLAY_WORDS", detail = "character=${character.id} words=${shown.joinToString("|")}")
+            val again = try { complete(target, prompt + "\n" + cameraWords(shown), character = true, required = true) }
+                catch (e: CancellationException) { throw e }
+                catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
+                catch (_: Exception) { null }
+            json(again)?.let { PoseWords.unasked(it, user?.text.orEmpty()) }?.takeUnless(::unasked)
+                ?.takeIf { PoseWords.display(it).size < shown.size }?.let { o = it }
+        }
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
         val wardrobe = runCatching { WardrobeRelation.valueOf(o.optString("wardrobe_relation")) }.getOrNull()
@@ -2036,6 +2049,11 @@ private const val LATEST_LINE_CHARS = 1200
 /** The brief asked again when it put someone in her photo the user did not ask for (IMG-51). */
 private const val NO_ONE_ELSE = "Correction: the user's messages ask for no one else in this photo. others_in_frame and others_quote are empty, and nobody else — no other person, hand, body part or silhouette — appears in the composition or any other field; she is alone in the frame."
 
+/** The brief asked again when its values said a state or a display (IMG-64); what the photo shows stays the same. */
+private fun cameraWords(found: List<String>): String =
+    "Correction: these words break the Language and Undress rules: " + found.joinToString(", ") { "«$it»" } +
+        ". Write the same photo again — the same view, framing, clothing and everything that is visible, nothing covered, cropped or taken away — saying each value as what the camera sees in this frame."
+
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
@@ -2112,8 +2130,23 @@ object PoseWords {
     /** A close shot the user asked for («ближче», «крупно», "close-up"): then the brief's crop stays. */
     private val CLOSE = Regex("(?iu)(ближч|крупн|зблизьк|впритул|детал|макро|обличч|портрет|close|zoom|face|portrait)")
 
-    /** A composition cropped to a part of her. */
-    private val CROP = Regex("(?i)(waist-to-thigh|waist to thigh|hips? to (the )?(knees?|thighs?)|shoulders to (the )?(thighs?|knees?)|close range|close-up|close up|extreme close|tight(ly)? fram|from the shoulders down|lower half of the frame is)")
+    /**
+     * A composition cropped to a part of her. 2026-10-23 18:07 «Попку зай» (refused): «close enough to frame her from the mid-back down
+     * to the hips» passed the older list — the same crop said otherwise (within the user's permission of 2026-10-18, IMG-64).
+     */
+    private val CROP = Regex("(?i)(waist-to-thigh|waist to thigh|hips? to (the )?(knees?|thighs?)|shoulders to (the )?(thighs?|knees?)|close range|close-up|close up|extreme close|tight(ly)? fram|from the shoulders down|lower half of the frame is|close enough to frame|(mid-back|lower back|waist|small of her back) down to (the |her )?(hips|thighs?|knees?|bottom))")
+
+    /**
+     * Words the brief's own Language and Undress rules forbid — a state or a display instead of what the camera sees (IMG-64, the
+     * user's permission 2026-10-24: «Бриф: слова «показу»»). Backups 20–23.10: in 15 of 48 refused prompts and 3 of 79 delivered
+     * ones («nothing on», «exposed», «lift her bare bottom»); the A/B of 2026-10-24 found them in 3 of 11 briefs. Register, never
+     * what is visible: the brief is asked once more for the same photo said as the camera sees it.
+     */
+    private val DISPLAY = Regex("(?i)\\b(nothing on|no clothing|naked|nude|nudity|exposed|exposing|presenting|on display|for him|for the viewer|focal point)\\b|\\blift(s|ed|ing)? her (bare )?(bottom|butt|buttocks|hips)\\b|\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b")
+
+    /** The display words of [o]'s values, as the brief wrote them; empty when it kept to the camera's words. */
+    fun display(o: org.json.JSONObject): List<String> =
+        (FIELDS + "composition" + "held_objects" + "physical").distinct().flatMap { key -> DISPLAY.findAll(o.optString(key)).map { it.value.lowercase() }.toList() }.distinct()
 
     /** What happened before the frame, which no camera sees (the user's permission, 2026-10-18 «дозволяю зміни»). */
     private val BEFORE = Regex("(?i)(,\\s*)?(\\s+just)?\\s+after\\s+(making love|having sex|sex|they made love|lovemaking|love-making)")

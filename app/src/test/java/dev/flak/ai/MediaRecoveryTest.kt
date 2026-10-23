@@ -64,6 +64,8 @@ class MediaRecoveryTest {
     /** What the scene brief answers. */
     /** The brief's second answer, when FlaK asks it again without someone the user did not ask for (IMG-51). */
     @Volatile private var briefAgain: String? = null
+    /** The brief's second answer, when FlaK asks it again for the camera's words (IMG-64). */
+    @Volatile private var cameraAgain: String? = null
     @Volatile private var briefAnswer = """{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}"""
     private var revisions = 0
 
@@ -97,7 +99,11 @@ class MediaRecoveryTest {
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                body.contains("CHARACTER_SCENE_BRIEF") -> plain(if (body.contains("Correction: the user's messages ask for no one else")) briefAgain ?: briefAnswer else briefAnswer)
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(when {
+                    body.contains("Correction: these words break the Language and Undress rules") -> cameraAgain ?: briefAnswer
+                    body.contains("Correction: the user's messages ask for no one else") -> briefAgain ?: briefAnswer
+                    else -> briefAnswer
+                })
                 body.contains("CHARACTER_TURN_DECISION") -> plain(if (decisionUnreadable) "Гаразд." else decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
                 body.contains("An image provider refused") -> { revisions++; plain("Ксюша лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
@@ -609,6 +615,36 @@ class MediaRecoveryTest {
         assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
         assertTrue(prompt, prompt.contains("the reference images give only her face, her body, figure and proportions are as Appearance below says"))
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
+    }
+
+    /**
+     * IMG-64 (frozen pipeline, the user's permission 2026-10-24: «Бриф: слова «показу»»): a brief that says her photo as a state or a
+     * display («nothing on», «exposed», «for him») is asked once more for the same photo in the camera's words; what it shows stays.
+     * A brief that kept to the camera's words is asked once. 23.10 18:07 «Попку зай»: «close enough to frame her from the mid-back
+     * down to the hips» is a crop the user did not ask for.
+     */
+    @Test
+    fun aBriefThatSaysHerPhotoAsADisplayIsAskedOnceMoreInTheCamerasWords() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"three-quarter view from behind","clothing":"nothing on, her bare bottom exposed for him","posture":"standing, glancing back over her shoulder","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        cameraAgain = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"three-quarter view from behind","clothing":"undressed after the shower, her bare bottom visible from behind","posture":"standing, glancing back over her shoulder","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь фото попи з душу").status)
+        val briefs = bodies.map { it.second }.filter { it.contains("CHARACTER_SCENE_BRIEF") }
+        assertEquals("asked once more", 2, briefs.size)
+        assertTrue(briefs.last(), briefs.last().contains("«nothing on»") && briefs.last().contains("«exposed»") && briefs.last().contains("«for him»"))
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue("the same photo: $prompt", prompt.contains("her bare bottom visible from behind"))
+        listOf("nothing on", "exposed", "for him").forEach { assertFalse("no «$it»: $prompt", prompt.contains(it)) }
+
+        cameraAgain = null
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"shot from in front and slightly above at a three-quarter angle, close enough to frame her from the mid-back down to the hips","clothing":"undressed in the bath","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
+        val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
+        assertEquals("Completed", send(c, "Попку зай").status)
+        assertEquals("a brief in the camera's words is asked once", before + 1, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") })
+        val cropped = imageBodies().last().getString("prompt")
+        assertFalse("a crop to a part she did not ask for: $cropped", cropped.contains("mid-back down to the hips"))
     }
 
     /**
