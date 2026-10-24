@@ -1,3 +1,10 @@
+## 8.0.10 (2026-10-24, VERSION_CODE 226): the photo prompt says only what is needed
+
+- FLUX.2 Max and FLUX 3 Image refused Ksyusha in a T-shirt and shorts as «sexual or adult content» within 11 s (BFL's prompt filter) — prompt 2 284 characters with the profile's «features: full breasts»; the same prompt without that line passed the text filter at 11:34 (the answer was lost to a dropped connection), `docs/AUDIT_2026-10-23.md` § 14. «Альтернатива» turned the dressed frame into «chest covered by her forearm» (proposed, not changed: rewrite words, not cover, when the frame is dressed — frozen, needs permission).
+- IMG-66 (frozen, the user's «зменш промти … вказуй все саме необхідне»): every line of `characterPhotoInput` says its content in its fewest words, no service sentences; ~950 characters instead of 1 500–2 300. Fingerprint `f4716365…`, tag `photo-frozen-8.0.10` (local). IMG-65 knows both wordings of the wardrobe line. The alternative's buttons stack.
+- The user's 5 paid generations: 1 used at 11:34 (FLUX 3 Image, status unknown), 4 left for the new prompt (FLUX 3 Image and three more generators) once 8.0.10 is on the phone.
+- 8.0.10/226 from `396de95a`: APK SHA-256 `02d98b02ce6fbb648514e70341e02fc89dc7677cce91349675deda4cee519512` (GriM v2), `releases/FlaK-8.0.10/`; full suite 2211 (2 skipped; the one failure was the new test's length counting the request's «Do not show» line, fixed and green alone), lint 0 errors. Not installed (the phone went off adb), not pushed.
+
 ## 8.0.9 (2026-10-24, VERSION_CODE 225): the voice bubble; «так» to her photo offer
 
 - Pixel 10, 8.0.8, 08:10–08:12 (backup `backups/2026-10-24-0816/`): a tap on the microphone dictates (Google's recognizer, Ukrainian), a long press recorded and sent a voice message, its words recognised from the file and sent to DeepSeek with FlaK's note — works. VOICE-02: its player was drawn outside the bubble in black text (only the button showed); now one user bubble as in Telegram/WhatsApp (button, bars read from the WAV, time, the words under them; `VoiceBubbleUiTest`, screenshot `build/screens/voice_bubble.png`).
