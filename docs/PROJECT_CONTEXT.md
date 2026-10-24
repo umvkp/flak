@@ -1,6 +1,6 @@
 # FlaK — project context (entry point for a new session)
 
-Written 2026-10-23 from the repository, its documents, the git history and the previous Claude session's transcript. It points to the documents that hold the details; it does not repeat `AGENTS.md`.
+Written 2026-10-23 (updated 2026-10-24) from the repository, its documents, the git history and the previous Claude session's transcript. It points to the documents that hold the details; it does not repeat `AGENTS.md`.
 
 ## What FlaK is
 
@@ -14,22 +14,21 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 - Model choice: `ModelResolver` (`domain/context/Scope.kt`) is the one owner; the chat screen and its requests use the same rules (MODEL-01).
 - Regression barrier: `docs/BEHAVIOR_CONTRACTS.md` (each contract names its test). The frozen photo pipeline: `docs/PHOTO_FREEZE.md` (`MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText`).
 
-## Where the work stands (2026-10-23)
+## Where the work stands (2026-10-24)
 
-- Released: 7.0.11/215 on `main` and `origin/main`, installed on Pixel 10. Full suite at `e558ab95`: 2160/2160 (2026-10-23).
-- The previous session stopped on 2026-10-22 at the weekly limit. Two of its commits are on `claude/chat-text-flickering-a4b7a1`, not in `main`: UI-28 + PRO-01 (`d9003bd7`), IMG-61 + UI-29 (`b1b42ff4`).
-- AGT-06 (investigation graph, agent block B) is on `claude/jovial-lalande-7b5a40`, not in `main`.
-- Roadmap blocks 1–13: `DEVELOPMENT_PLAN.md`; release history: `HANDOFF.md`, `CHANGELOG.md`; the days' audits: `docs/AUDIT_2026-10-21.md` §§ 1–15.
+- Released: 8.0.9/225 on `main` and `origin/main`, GitHub Release `v8.0.9`, installed on Pixel 10. Full suite 2210 (2 measurement tools skipped), lint 0 errors.
+- 8.0.0–8.0.9 (2026-10-23/24): the new identity (BRAND-01), the user's video (VIDEO-01/02), voice messages (VOICE-01/02), the previous session's UI-28/PRO-01/IMG-61/UI-29 and AGT-06 brought into `main`, compact menus (UI-31), Google's «not registered» named (GOOGLE-01), her look with field names (IMG-63), standing requests every turn (MEM-16), swearing never a repeated word (REP-05), repeated phrases named whole and the language's words never (REP-06), the character list continues her chat (CHAT-03), the brief in the camera's words (IMG-64), «Альтернатива» rewrites the wardrobe line (IMG-65), cleanup warnings with counts (CLEAN-01), «так» to her photo question (ROUTE-18). Audits of the two days: `docs/AUDIT_2026-10-23.md` §§ 1–13.
+- Roadmap blocks: `DEVELOPMENT_PLAN.md`; release history: `HANDOFF.md`, `CHANGELOG.md`.
 
 ## Open work (confirmed in code or in the user's requests)
 
-1. Character system audit (the user's prompt of 2026-10-22 16:24): coldness, lecturing, the recurring coffee/T-shirt/hug motifs, weak memory, DeepSeek vs MiniMax. It was only diagnosed, with motif counts per character per day. Ksyusha's memories went from 77 to 0 across the backups of 2026-10-21 and 2026-10-22, and the cause is not established.
-2. Video from the user: the gallery picker is images only, the attach path rejects binaries, and no request part carries a video. `Capability.VIDEO_INPUT` is only a label.
-3. Voice: dictation (system recognizer), read-aloud, character voice messages. There are no user voice messages, no realtime calls and no `RECORD_AUDIO`.
-4. Model choice: `sendResearch` falls back to the text model when the chat's research model is unusable, while the screen shows none.
-5. Agents: block E (a Linux server for agents) is not built; private Telegram (MTProto) is not built; live checks are open.
-6. New brand identity (the rune «FK» mark, black and white): adaptive, monochrome and themed icons, splash screen and logos in the UI.
-7. Device and live checks listed in `DEVELOPMENT_PLAN.md` → «Open work»; GitHub Actions is blocked by billing.
+1. Google: the Android OAuth client for `dev.flak.ai` with the release SHA-1 in Google Cloud — the user's setup (`docs/AUDIT_2026-10-23.md` § 3).
+2. REP-06 live A/B: prepared (`tools/rep_ab.py`, `app/build/rep-ab/`, ≤ $0.05), the user runs it with his key.
+3. UI-30 (a stored-whole character paragraph lost a line): not reproduced on the device; needs the time and a screenshot when it repeats.
+4. Photos of a bare bottom are refused by Seedream's image classifier (4.5 and 5.0 Pro) — the provider's rule; Venice needs its own provider and key (§ 13).
+5. Model choice: `sendResearch` falls back to the text model when the chat's research model is unusable, while the screen shows none.
+6. Agents: block E (a Linux server for agents) and private Telegram (MTProto) are not built; live checks are open.
+7. Realtime voice calls are not built. GitHub Actions is blocked by billing.
 
 ## Working rules that matter most
 
@@ -39,6 +38,5 @@ Build: `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 ## What could not be recovered
 
-- Exact live-model behaviour after 7.0.11, which needs paid requests.
-- Why Ksyusha's stored memories emptied: the user may have cleared them, or a code path did.
-- The branding references exist only as chat images, not as files in the repository.
+- Exact live-model behaviour after 8.0.9, which needs paid requests.
+- Why Ksyusha's stored memories emptied 21–22.10: three full cleanups in the backups (§ 10); which button was pressed is not recorded.
