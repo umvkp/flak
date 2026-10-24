@@ -1,3 +1,10 @@
+## 8.0.8 (2026-10-24, VERSION_CODE 224): why photos are blocked; the alternative's wardrobe line
+
+- Backup 2026-10-24 07:34 (`backups/2026-10-24-0733-photos/`, `docs/AUDIT_2026-10-23.md` § 13): 13 photo attempts since 23.10 20:58, 9 delivered; the 4 refused (Seedream 4.5 and 5.0 Pro, 40–120 s — the image classifier) are every frame with her bare bottom in view. The provider's rule, not FlaK's; Venice (IMG-50) needs its own provider and key.
+- IMG-65 (frozen, the user's permission): «Альтернатива» rewrites the wardrobe line of a changed outfit («… do not add coverage by default») with the request, composition and scene; 07:28 the covered rewrite kept it and was refused again. Fingerprint unchanged; tag `photo-frozen-8.0.8` (local).
+- REP-06 A/B prepared (`tools/rep_ab.py`, `app/build/rep-ab/`, 6 moments × 2 arms, ≤ $0.05): not run yet — the user runs it with the key.
+- 8.0.8/224 from `3ec89deb`: APK SHA-256 `f1d4c7e7aca77431782096bfa8112ed5af1dfdbccc081e2e961219e02ffb5c7b` (GriM v2), `releases/FlaK-8.0.8/`; full suite 2209 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed (FlaK was in use on the phone), not pushed.
+
 ## 8.0.7 (2026-10-24, VERSION_CODE 223): voice messages; the characters' language audit
 
 - VOICE-01: a long press on the composer's microphone records a voice message (16 kHz WAV, up to 5 min); a model that hears audio gets the recording (`input_audio`), any other the words of Android's recognizer from the file (API 33+, `EXTRA_AUDIO_SOURCE`) with FlaK's note. Recording and recognition are not checked on a device yet.

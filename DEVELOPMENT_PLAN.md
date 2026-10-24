@@ -1,6 +1,6 @@
 # FlaK development roadmap
 
-2026-10-24, **8.0.7/223** (block 8): voice messages in the composer (VOICE-01); the characters' language audit: repeated phrases named whole, everyday words never (REP-06). Open: device check of 8.0.4–8.0.7 (voice recording and recognition included), Ksyusha without coffee (phone), Google Cloud and merge/push (the user), UI-30, agent block E, private Telegram, a live A/B of REP-06 (paid, with permission).
+2026-10-24, **8.0.8/224** (block 8): voice messages (VOICE-01), the characters' language audit (REP-06), why photos are blocked (Seedream's image classifier on bare bottoms, § 13) and «Альтернатива» rewriting the wardrobe line (IMG-65, frozen, permitted). Open: install and device check of 8.0.4–8.0.8, Ksyusha without coffee (phone), REP-06 live A/B (user runs it), Google Cloud and merge/push (the user), UI-30, agent block E, private Telegram.
 
 2026-10-24, **8.0.5/221** (blocks 4, 7, 10, 11): the user's standing requests travel every turn (MEM-16), swearing never named as a repeat (REP-05), the character list continues her chat (CHAT-03), the brief asked again for the camera's words (IMG-64, frozen, permitted), clear cleanup warnings (CLEAN-01); brief reasoning `low`/capped measured and rejected. Open: Ksyusha without coffee (phone), device check of 8.0.4–8.0.5, Google Cloud (the user), merge/push (the user), UI-30.
 
