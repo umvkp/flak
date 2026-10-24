@@ -1,3 +1,9 @@
+## 8.0.12 (2026-10-24, VERSION_CODE 228): the photo-description model from the card
+
+- The user: «Таймаут фото генерації. Не генерує» (12:04, 12:27, before 8.0.11): the chat's Aion 3.5 Mini (a multi-model storyteller) gave no scene brief in 45 s. A failure with `SCENE_NOT_PREPARED` offers «Модель опису фото» on its card (`pickModel("photo_brief")` → the `PHOTO_BRIEF` picker); after a pick, «Повторити» prepares the scene again with it. `FailureCardLayoutTest#aSceneNotDescribedInTimeOffersThePhotoDescriptionModel`.
+- «При генерації вилазе лиш вибір моделей … неможливо написати запит» — not reproduced (screenshots from before 8.0.11, the phone locked); ask the user for a screenshot and where the picker opened from.
+- 8.0.12/228 from `4212984b`: APK SHA-256 `ae0f8a7b5043321cfca559915b1cd810951a4dac8e6f344a16005b559f383dee` (GriM v2), `releases/FlaK-8.0.12/`; full suite 2215 (2 skipped), 0 failed; lint 0 errors. Not installed (the phone dropped off adb over Wi-Fi), not pushed.
+
 ## 8.0.11 (2026-10-24, VERSION_CODE 227): the character photo pipeline refactor
 
 - The user: «зроби повний рефакторинг генерації фото в персонажах»; «Так, переробляй» to the frozen-pipeline question (one brief, the alternative by dressed or not, a prompt per generator), no preference on the brief model and auto-retry (an optional setting; no automatic paid retry). `docs/AUDIT_2026-10-23.md` § 15.

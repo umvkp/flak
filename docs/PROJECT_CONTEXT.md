@@ -26,7 +26,6 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 2. REP-06 live A/B: prepared (`tools/rep_ab.py`, `app/build/rep-ab/`, ≤ $0.05), the user runs it with his key.
 3. UI-30 (a stored-whole character paragraph lost a line): not reproduced on the device; needs the time and a screenshot when it repeats.
 4. Photos of a bare bottom are refused by Seedream's image classifier (4.5 and 5.0 Pro) — the provider's rule; Venice needs its own provider and key (§ 13).
-5. Model choice: `sendResearch` falls back to the text model when the chat's research model is unusable, while the screen shows none.
 6. Agents: block E (a Linux server for agents) and private Telegram (MTProto) are not built; live checks are open.
 7. Realtime voice calls are not built. GitHub Actions is blocked by billing.
 
