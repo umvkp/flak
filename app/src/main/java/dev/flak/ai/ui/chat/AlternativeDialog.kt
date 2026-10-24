@@ -66,9 +66,10 @@ fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> U
 fun AlternativeContent(ready: String?, text: String, manualReason: String?, onRetry: (() -> Unit)?, onOtherGenerator: (() -> Unit)?, onText: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AlternativeBody(ready, text, manualReason, onText)
-        if (ready != null && manualReason != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            onRetry?.let { androidx.compose.material3.OutlinedButton(it, Modifier.testTag("alternative-retry")) { Text(stringResource(R.string.chat_alternative_retry)) } }
-            onOtherGenerator?.let { androidx.compose.material3.OutlinedButton(it, Modifier.testTag("alternative-other-generator")) { Text(stringResource(R.string.chat_alternative_other_generator)) } }
+        // One under the other: side by side in a dialog «Інший генератор» broke into three lines (Pixel 10, 8.0.9, 11:34).
+        if (ready != null && manualReason != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            onRetry?.let { androidx.compose.material3.OutlinedButton(it, Modifier.fillMaxWidth().testTag("alternative-retry")) { Text(stringResource(R.string.chat_alternative_retry), maxLines = 1) } }
+            onOtherGenerator?.let { androidx.compose.material3.OutlinedButton(it, Modifier.fillMaxWidth().testTag("alternative-other-generator")) { Text(stringResource(R.string.chat_alternative_other_generator), maxLines = 1) } }
         }
     }
 }

@@ -1651,7 +1651,7 @@ constructor(
                 // IMG-65 (the user, 2026-10-24: «рядок одягу («The outfit must visibly differ… do not add coverage by default»)
                 // переписується разом із запитом, композицією й сценою. Інші рядки як зараз.»): 07:28 the rewrite covered her with her
                 // hand and mist and kept «do not add coverage by default» — one prompt said both, and Seedream refused it again.
-                if (WARDROBE_CHANGE in basis.rejectedPrompt) append(WARDROBE_REWRITE)
+                if (WARDROBE_CHANGE.containsMatchIn(basis.rejectedPrompt)) append(WARDROBE_REWRITE)
                 // The user, 2026-10-17 («прикривати лише вільною рукою», docs/PHOTO_FREEZE.md): 15.10 15:09 a hand on her hip next to
                 // the phone in one hand and her elbows propping her up came as a third hand; 15.10 16:33 «partly covered by her hand»
                 // put the hand over her face; rc.29 20:40 one arm across her back and the towel in the same hand.
@@ -2003,10 +2003,10 @@ private fun barePhotoRequest(raw: String): Boolean {
 private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
 
 /** The wardrobe line a changed outfit puts in her photo prompt (`characterPhotoInput`, `WardrobeRelation.CHANGE`). */
-private const val WARDROBE_CHANGE = "The outfit must visibly differ from the previous photo"
+private val WARDROBE_CHANGE = Regex("^The outfit (must visibly differ|differs) from the previous photo", RegexOption.MULTILINE)
 
 /** IMG-65: an alternative rewrites that line with the request, composition and scene. */
-private const val WARDROBE_REWRITE = "The line «The outfit must visibly differ from the previous photo…» is one of them: rewrite it with the others so it describes the same covered view and no longer says not to add coverage. "
+private const val WARDROBE_REWRITE = "The line «The outfit … differs from the previous photo…» is one of them: rewrite it with the others so it describes the same covered view and no longer says not to add coverage. "
 
 /** IMG-55: a frame where one hand holds the phone is covered with no hand at all. */
 private const val PHONE_HAND_COVER = "One of her hands holds the phone in this photo: no hand or arm covers anything — the hand with the phone and her other hand stay as the prompt has them; only her hair, the towel or fabric already in the scene, or soft shadow cover. "

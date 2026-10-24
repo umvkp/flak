@@ -168,9 +168,9 @@ class ImagePromptBudgetTest {
         assertEquals(selfie, 1, Regex(Regex.escape(activity)).findAll(selfie).count())
         assertFalse("the selfie's Capture line says whose camera it is: $selfie", selfie.contains("Point of view:"))
         assertTrue(selfie, selfie.contains("Capture: SELFIE") && selfie.contains("props: a jar of honey"))
-        assertTrue(selfie, selfie.contains("Another natural moment in the current scene: keep the place and the objects in it; follow the composition above."))
+        assertTrue(selfie, selfie.contains("Same place, a new moment."))
         val taken = input("PORTRAIT", "USER")
-        assertTrue("someone else's photo keeps its point of view: $taken", taken.contains("Point of view: the user takes this photo of Ксюша"))
+        assertTrue("someone else's photo keeps its point of view: $taken", taken.contains("Point of view: the user takes it"))
         assertEquals(taken, 1, Regex(Regex.escape(activity)).findAll(taken).count())
     }
 }

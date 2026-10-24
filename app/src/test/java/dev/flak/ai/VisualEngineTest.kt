@@ -843,13 +843,13 @@ class VisualEngineTest {
         assertEquals("RAW_PHONE", v.getString("photoStyle"))
         val prompt = imageBodies().single()
         assertTrue("identity first", prompt.contains("Subject: Ann"))
-        assertTrue("reference identity lock", prompt.contains("her face exactly as in the face reference images"))
+        assertTrue("reference identity lock", prompt.contains("her face exactly as in the face references"))
         // Natural Photo Mode defaults ON (Character.naturalPhoto = true) since task #37 — a plain
         // test character (naturalPhoto not overridden) now gets the natural-mode phrasing, not the
         // pre-Natural-Photo-Mode "Ordinary smartphone photo, minimal processing" text this assertion
         // checked before that default changed. The RAW/ordinary-capture intent is still verified;
         // only the exact wording moved with the real, current default.
-        assertTrue("RAW is an ordinary, unposed capture style", prompt.contains("RAW-like phone snapshot of a real moment"))
+        assertTrue("RAW is an ordinary, unposed capture style", prompt.contains("real phone snapshot"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
         assertEquals(listOf("ra"), JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } })
         // No text model answer pretending to send a photo.
@@ -914,7 +914,7 @@ class VisualEngineTest {
         assertEquals("CHARACTER_PHOTO", snapshot.intent)
         val refs = JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } }
         assertEquals(listOf("ra"), refs)
-        assertTrue(snapshot.prompt.contains("Another natural moment in the current scene"))
+        assertTrue(snapshot.prompt.contains("Same place, a new moment"))
         assertFalse(snapshot.prompt.contains("Same moment and place as the previous photo"))
     }
 
@@ -1080,7 +1080,7 @@ class VisualEngineTest {
         assertEquals("Completed", changed.status)
         assertTrue(changedSnapshot.prompt.contains("outfit: blue linen wrap dress"))
         assertFalse(changedSnapshot.prompt.contains("outfit: green sweater"))
-        assertTrue(changedSnapshot.prompt.contains("outfit must visibly differ"))
+        assertTrue(changedSnapshot.prompt.contains("The outfit differs from the previous photo"))
         assertEquals("[\"ra\"]", JSONArray(changedSnapshot.references).toString())
         assertEquals("CHANGE", meta(changed).getJSONObject("visual").getString("wardrobeRelation"))
 
@@ -1089,7 +1089,7 @@ class VisualEngineTest {
         val anotherPrompt = runBlocking { visual.snapshotFor(another.id)!! }.prompt
         // The dress she changed into stays for the next frame of the same scene; «flexible» is for a new moment.
         assertTrue(anotherPrompt.contains("outfit: blue linen wrap dress"))
-        assertFalse(anotherPrompt.contains("Wardrobe may vary naturally"))
+        assertFalse(anotherPrompt.contains("The outfit may differ from the previous photo"))
         assertFalse("fixed character seed must not repeat another frame", anotherPrompt.contains("Seed:"))
     }
 
@@ -1228,9 +1228,9 @@ class VisualEngineTest {
         // What she wears goes on with the scene (Pixel 10, 2026-10-14: «Скинь ще одне фото» came in other clothes); it is
         // the scene's soft continuity, not a lock. Pose and expression are released as before.
         assertTrue("another frame of the same scene keeps what she wears", snapshot.prompt.contains("outfit: green sweater"))
-        assertFalse(snapshot.prompt.contains("Wardrobe may vary naturally"))
+        assertFalse(snapshot.prompt.contains("The outfit may differ from the previous photo"))
         assertFalse(snapshot.prompt.contains("Locked"))
-        assertTrue(snapshot.prompt.contains("Another natural moment"))
+        assertTrue(snapshot.prompt.contains("Same place, a new moment"))
         assertFalse(snapshot.prompt.contains("pose: standing beside the window"))
         assertFalse(snapshot.prompt.contains("Expression: smiling at the lens"))
         assertFalse(snapshot.prompt.contains("Same moment and place as the previous photo"))

@@ -432,7 +432,7 @@ object CharacterImagePromptCompiler {
      * Said for every photo of a person, whatever the preset or the style (the user, 2026-10-19: «прибери дефект з лишніми частинами
      * тіла»): it stood only in the default style, and a CINEMATIC, EDITORIAL or user-named style went without it.
      */
-    const val ANATOMY = "every person in the photo has one head, two arms, two hands with five fingers each and two legs, each limb joined to its own body; no extra, floating, merged or cut-off limbs, hands or fingers."
+    const val ANATOMY = "two arms, two hands of five fingers and two legs per person; no extra or merged limbs."
 
     fun style(preset: String, natural: Boolean = false): String =
         when (preset) {
@@ -442,8 +442,7 @@ object CharacterImagePromptCompiler {
             // A style the user named: theirs alone, with no photographic default against it.
             else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
                 if (natural)
-                    "RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; " +
-                        "skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look."
+                    "real phone snapshot in the place's own light, no retouching or studio look."
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
                         "realistic hair and fabric, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
@@ -1408,10 +1407,9 @@ internal fun characterPhotoInput(
         // ідентичність …, а вираз, погляд, поворот голови й світло на обличчі — з моменту цього фото»): «the face may not [change]»
         // brought the reference's closed-lip half smile and head tilt into the photos of 03:16 and 03:24 (IMG-52).
         if (faceReference)
-            append(" — her face exactly as in the face reference images: same face shape, features, eye colour, skin tone and apparent age; the reference images give only her face")
-                .append(if (conciseAppearance.isNotBlank()) ", her body, figure and proportions are as Appearance below says" else "")
-                .append("; her expression, gaze, head angle and facial lighting are this photo's, not the references'")
-                .append("; outfit, hair, pose, light, background and camera angle may change")
+            append(" — her face exactly as in the face references (shape, features, eye colour, skin tone, age)")
+                .append(if (conciseAppearance.isNotBlank()) "; the rest of her as Appearance says" else "")
+                .append("; expression, gaze, head angle and light are this photo's")
         // «As described below» only when something is (the user's permission, 2026-10-18, docs/PHOTO_FREEZE.md).
         else if (conciseAppearance.isNotBlank()) append(" — the same person and face in every photo, as described below")
         append(".\n")
@@ -1439,18 +1437,17 @@ internal fun characterPhotoInput(
     if (shown(change).isNotBlank()) append("Requested for this photo: ").append(shown(change).trim()).append('\n')
     // The shot the request asks for: where the camera is and what the picture is centred on (PhotoCast.composition).
     cast?.composition?.takeIf { it.isNotBlank() && !environment }?.let {
-        append("Composition: ").append(it.trim().take(400)).append(". This is what the photo shows and from where; it outranks the defaults below.\n")
+        append("Composition: ").append(it.trim().take(400)).append(" (this framing comes first).\n")
     }
     val summary = visualSceneSummary(sceneShown)
     if (summary.isNotBlank()) append(if (freshScene) "Current scene: " else "Scene continuity: ")
-        .append(summary).append(". Latest request overrides these defaults.\n")
+        .append(summary).append(".\n")
     if (!freshScene) when (shotRelation) {
         ShotRelation.SAME_SHOT -> append("Repeat the previous photographic moment: the same pose, outfit, place, light and framing as the previous photo in this chat; change only what the current request asks.\n")
         ShotRelation.ANOTHER_ANGLE -> append("The same moment as the previous photo, seen from another camera angle: keep the pose, outfit, place, light and objects; only the viewpoint and framing change.\n")
         // Her identity is the Subject line's; the composition outranks the defaults on its own line.
-        ShotRelation.ANOTHER_FRAME -> append("Another natural moment in the current scene: keep the place and the objects in it; ")
-            .append(if (cast?.composition.isNullOrBlank()) "the pose, expression, gaze, hands, framing and camera angle may vary naturally.\n"
-                else "follow the composition above.\n")
+        ShotRelation.ANOTHER_FRAME -> append(if (cast?.composition.isNullOrBlank()) "Same place, a new moment: pose, expression and framing may change.\n"
+                else "Same place, a new moment.\n")
         else -> append(
             // Transient scene state (outfit, pose, place) never outranks the latest request: when
             // the current instruction names one, the previous photo's version must not be sent.
@@ -1459,8 +1456,8 @@ internal fun characterPhotoInput(
         )
     }
     if (!environment) when (wardrobeRelation) {
-        WardrobeRelation.FLEXIBLE -> append("Wardrobe may vary naturally for this new frame; do not copy the previous outfit merely for identity continuity.\n")
-        WardrobeRelation.CHANGE -> append("The outfit must visibly differ from the previous photo; keep the latest requested wardrobe direction and do not add coverage by default.\n")
+        WardrobeRelation.FLEXIBLE -> append("The outfit may differ from the previous photo.\n")
+        WardrobeRelation.CHANGE -> append("The outfit differs from the previous photo, as asked.\n")
         else -> Unit
     }
     when (request.capture) {
@@ -1483,23 +1480,22 @@ internal fun characterPhotoInput(
     // and only the people it names are with her. Said only when the brief said it: no fixed rule on how many people a photo has.
     if (cast != null && !environment) {
         val subject = name.trim().ifBlank { "the character" }
-        append("Who is in the photo: ").append(subject).append(" — the action, pose and objects above are ").append(subject).append("'s own")
-        if (cast.others.isBlank()) append("; no one else is in the frame") else append("; also in the frame: ").append(cast.others.trim().take(300))
-        append(".\n")
+        if (cast.others.isBlank()) append("Only ").append(subject).append(" is in the photo.\n")
+        else append("In the photo: ").append(subject).append(" (the action and pose above are hers) and ").append(cast.others.trim().take(300)).append(".\n")
         when (cast.takenBy) {
-            "USER" -> append("Point of view: the user takes this photo of ").append(subject).append("; the user is behind the camera, not in the frame.\n")
-            "OTHER" -> append("Point of view: ").append(cast.takenByWho.ifBlank { "someone else present" }).append(" takes this photo; they are behind the camera, not in the frame.\n")
-            "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds the camera.\n")
+            "USER" -> append("Point of view: the user takes it, behind the camera.\n")
+            "OTHER" -> append("Point of view: ").append(cast.takenByWho.ifBlank { "someone else present" }).append(" takes it, behind the camera.\n")
+            "UNSEEN" -> append("Point of view: an unseen photographer; nobody in the frame holds a camera.\n")
             // A selfie's own Capture line says whose camera it is.
             "SELF" -> if (request.capture != PhotoCapture.SELFIE) append("Point of view: ").append(subject)
-                .append(" takes this photo herself with the phone propped up or on a timer outside the frame (in a mirror shot it shows only in the mirror); not held at arm's length, and no phone or stand in the picture.\n")
+                .append(" takes it herself on a timer, the phone out of the picture (in a mirror shot only in the mirror).\n")
         }
     }
     // IMG-58 (the user, 2026-10-22: «фото ксюші вигляд мають наче я фоткаю її з висока»; at 21:42 «я прямо стою не зверху»): of seven
     // photos the user took in the yard four came from above — «at chest height» (whose chest?) and «chin slightly lifted toward the
     // camera». Someone else's camera is at her height unless the request or its composition puts it above or below her.
     if (!environment && request.capture != PhotoCapture.SELFIE && !CAMERA_ABOVE_OR_BELOW.containsMatchIn(cast?.composition.orEmpty() + " " + currentRequest))
-        append("Camera height: at her eye level or lower, never looking down at her.\n")
+        append("Camera height: her eye level or lower, never above her.\n")
     // "phone photo, selfie" under a SELFIE capture says nothing the capture line did not.
     val framingRepeatsCapture = request.capture == PhotoCapture.SELFIE &&
         framing.lowercase().replace("phone photo", "").replace(",", "").trim() in setOf("", "selfie")

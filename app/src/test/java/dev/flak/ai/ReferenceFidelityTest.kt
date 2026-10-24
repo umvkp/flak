@@ -179,7 +179,7 @@ class ReferenceFidelityTest {
 
         // Nothing named: the character's own photo style applies as before.
         send(chat(), "скинь своє селфі", attach = false)
-        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("RAW-like"))
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("real phone snapshot"))
     }
 
     /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */
@@ -244,7 +244,7 @@ class ReferenceFidelityTest {
         assertTrue(prompt.contains("Do not show:") && prompt.contains("sweater"))
         assertFalse(Regex("outfit: [^.]*sweater").containsMatchIn(prompt))
         // Identity stays the character's own reference.
-        assertTrue(prompt.contains("her face exactly as in the face reference images"))
+        assertTrue(prompt.contains("her face exactly as in the face references"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
         assertEquals("[\"canon\"]", snapshot.references)
     }
@@ -256,7 +256,7 @@ class ReferenceFidelityTest {
         assertTrue(prompt.contains("place: home kitchen"))
         assertTrue(prompt.contains("couch in the living room"))
         assertFalse(Regex("place: [^.]*couch").containsMatchIn(prompt))
-        assertTrue(prompt.contains("her face exactly as in the face reference images"))
+        assertTrue(prompt.contains("her face exactly as in the face references"))
     }
 
     @Test

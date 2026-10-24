@@ -819,7 +819,7 @@ class CharacterVisualIsolationTest {
         assertEquals(1, JSONArray(third.images).length())
         val prompt = JSONObject(third.meta).getJSONObject("visual").getString("prompt")
         assertTrue("the next frame keeps what she wears: $prompt", prompt.contains("sheer clothing"))
-        assertFalse(prompt.contains("Wardrobe may vary naturally"))
+        assertFalse(prompt.contains("The outfit may differ from the previous photo"))
         val fourth = send(c, "Зай я хочу бачити тебе ззаду, вдягни білу сорочку")
         assertEquals("right after her photo «хочу бачити… вдягни…» is a photo: ${fourth.meta}", 1, JSONArray(fourth.images).length())
         val shirt = JSONObject(fourth.meta).getJSONObject("visual").getString("prompt")
