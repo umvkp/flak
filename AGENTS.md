@@ -654,7 +654,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - Character stances (`StanceBook`, extraction, merge, decay, refusal filtering) are one pipeline for every character; never add per-character rules.
   - The extractor sees the character's saved canon and profile. Reluctance in the character's voice against that profile, with no reason in the story, is out of role.
   - Профіль → Стан → «Позиції» clears only stances. After a clear, replies written before it never give a position again (`stancesClearedAt`, source after RC10).
-- `MainActivity` is `singleTop`. In device scripts, launch FlaK with the launcher intent (`monkey -p dev.flak.ai -c android.intent.category.LAUNCHER 1`), never `am start -n`: under the old launch mode each such start stacked another copy of the chat.
+- `MainActivity` is `singleTop`. In device scripts, launch FlaK with the launcher intent: `am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n dev.flak.ai/.MainActivity`. Never `monkey`: at its end it thaws the rotation and turns the user's auto-rotate on (the user, 2026-10-24: «не включати автоповорот екрану кожен раз»).
 - Before judging a looping character, save its effective context, then compare it after the turns. Repetition that is not in stances, memory or summary comes from the history or the character's own instructions.
 
 ### 2.0.0-rc.8 (VERSION_CODE=68), 2026-10-06
