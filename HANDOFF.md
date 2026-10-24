@@ -1,3 +1,10 @@
+## 8.0.7 (2026-10-24, VERSION_CODE 223): voice messages; the characters' language audit
+
+- VOICE-01: a long press on the composer's microphone records a voice message (16 kHz WAV, up to 5 min); a model that hears audio gets the recording (`input_audio`), any other the words of Android's recognizer from the file (API 33+, `EXTRA_AUDIO_SOURCE`) with FlaK's note. Recording and recognition are not checked on a device yet.
+- The voice reply card's 13 tests (`VoiceMessageTest`) had been overwritten by the new recording tests; they are back, the new ones are `VoiceRecordingTest`.
+- REP-06 (the language audit, `docs/AUDIT_2026-10-23.md` § 12, 2 283 replies of 38 backups): REP-01 named the language's everyday words («добре», «значить», «мась», «любий», «сама») as habits and never saw templates; now a phrase repeated word for word is named whole, everyday words and what she calls him never. Russian replies followed Russian lines; calques, gender slips and broken tokens (GLM Flash, MiniMax M3.1 free) are the models'.
+- 8.0.7/223 from `8648f002`: APK SHA-256 `d3e38f3371940b921e47801db252fd845def8b5e65989bce5d9e1743400095b4` (GriM v2), `releases/FlaK-8.0.7/`; full suite 2208 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed (phone not connected), not pushed. Still on the phone: Ksyusha without «каві», device check of 8.0.4–8.0.7 (menus, CHAT-03, cleanup warning, voice recording and recognition).
+
 ## 8.0.6 (2026-10-24, VERSION_CODE 222): video frames for a model without video input
 
 - VIDEO-02 (the remaining point of the user's 22.10 request): a model that sees images but not video gets up to six frames (≤ 640 px) with their times and FlaK's note (no sound, nothing between the frames), in `Context` where video reaches a model (`VideoFrames`); a model that sees neither is named, nothing sent. The rest of that request: video (VIDEO-01), the top-bar overlap (UI-29), photos (earlier IMG work) — done.

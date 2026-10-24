@@ -1,6 +1,6 @@
 # FlaK development roadmap
 
-2026-10-24, **8.0.6/222** (block 8): a video reaches a model that sees images but not video as frames with their times (VIDEO-02); the 22.10 request is closed in source. Open: device check of 8.0.4–8.0.6, Ksyusha without coffee (phone), Google Cloud and merge/push (the user), UI-30, agent block E, voice messages, private Telegram.
+2026-10-24, **8.0.7/223** (block 8): voice messages in the composer (VOICE-01); the characters' language audit: repeated phrases named whole, everyday words never (REP-06). Open: device check of 8.0.4–8.0.7 (voice recording and recognition included), Ksyusha without coffee (phone), Google Cloud and merge/push (the user), UI-30, agent block E, private Telegram, a live A/B of REP-06 (paid, with permission).
 
 2026-10-24, **8.0.5/221** (blocks 4, 7, 10, 11): the user's standing requests travel every turn (MEM-16), swearing never named as a repeat (REP-05), the character list continues her chat (CHAT-03), the brief asked again for the camera's words (IMG-64, frozen, permitted), clear cleanup warnings (CLEAN-01); brief reasoning `low`/capped measured and rejected. Open: Ksyusha without coffee (phone), device check of 8.0.4–8.0.5, Google Cloud (the user), merge/push (the user), UI-30.
 
