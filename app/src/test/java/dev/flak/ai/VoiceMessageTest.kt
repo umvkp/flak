@@ -1,226 +1,258 @@
 package dev.flak.ai
 
-import android.net.Uri
-import androidx.test.core.app.ApplicationProvider
-import dagger.hilt.android.testing.BindValue
-import dagger.hilt.android.testing.HiltAndroidRule
-import dagger.hilt.android.testing.HiltAndroidTest
-import dagger.hilt.android.testing.HiltTestApplication
-import dev.flak.ai.data.*
-import dev.flak.ai.domain.ChatEngine
-import dev.flak.ai.domain.ImageService
-import androidx.lifecycle.viewModelScope
-import dev.flak.ai.domain.context.ConversationResolver
-import dev.flak.ai.domain.context.ModelResolver
-import dev.flak.ai.domain.voice.VoiceFormat
-import dev.flak.ai.domain.voice.VoiceRecording
-import dev.flak.ai.domain.voice.VoiceTranscription
+import android.media.MediaPlayer
+import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import dev.flak.ai.ui.chat.ChatUiState
-import dev.flak.ai.ui.chat.Composer
-import dev.flak.ai.ui.chat.ComposerActions
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import dev.flak.ai.data.Message
+import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.theme.FlakTheme
-import dev.flak.ai.testing.FakeCredentials
-import dev.flak.ai.testing.Fixtures
-import dev.flak.ai.testing.TestServer
-import dev.flak.ai.ui.chat.ChatViewModel
 import java.io.File
-import javax.inject.Inject
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.mockwebserver.MockResponse
-import org.json.JSONArray
+import java.time.Duration
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.util.DataSource
 
 /**
- * VOICE-01 (the user, 2026-10-24: «голосові повідомлення: запис у композиторі, надсилання моделі, що чує аудіо, або розпізнавання в
- * текст»). A voice message is the user's turn with its recording and its words as the speech recognizer heard them: a model that
- * hears audio gets the recording, any other gets the words with FlaK's note that they were spoken; with neither, nothing is sent.
+ * Voice replies: one Telegram-style card (round Play/Pause, waveform with progress and seeking,
+ * time, 1×/1.5×/2×, a compact menu), the transcript only on request, and honest states.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
-@HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
-@Config(application = HiltTestApplication::class, sdk = [36], qualifiers = "uk")
+@Config(sdk = [36], qualifiers = "w411dp-h923dp")
 class VoiceMessageTest {
-    @get:Rule(order = 0) val hilt = HiltAndroidRule(this)
-    @get:Rule(order = 1) val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule()
+    private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
 
-    @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
+    @After fun tearDown() = stopVoicePlayback()
 
-    @Inject lateinit var dao: LumaDao
-    @Inject lateinit var characters: CharacterDao
-    @Inject lateinit var prefs: Preferences
-    @Inject lateinit var session: Session
-    @Inject lateinit var engine: ChatEngine
-    @Inject lateinit var notices: Notices
-    @Inject lateinit var models: ModelRepository
-    @Inject lateinit var images: ImageService
-    @Inject lateinit var memory: MemoryDao
-    @Inject lateinit var resolver: ConversationResolver
-    @Inject lateinit var modelResolver: ModelResolver
-    @Inject lateinit var research: dev.flak.ai.domain.research.ResearchService
-    @Inject lateinit var visual: dev.flak.ai.domain.visual.VisualEngine
-    @Inject lateinit var jobDao: GenerationJobDao
-    @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
-    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
-    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
-
-    private val app get() = ApplicationProvider.getApplicationContext<android.content.Context>()
-    private val posted = java.util.concurrent.CopyOnWriteArrayList<String>()
-    private val noticeScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    private lateinit var chat: Conversation
-    private lateinit var vm: ChatViewModel
-    private val gemini = "or|google/gemini-3.8-flash"
-    @Volatile private var heard: String? = "Привіт, як минув твій день?"
-
-    @Before
-    fun setUp() {
-        hilt.inject()
-        AppLanguageSettings.set(app, AppLanguage.UKRAINIAN)
-        TestServer.reset()
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-        TestServer.handler = { r -> if (r.path!!.endsWith("/chat/completions")) TestServer.sse(Fixtures.chunk("Чую."), Fixtures.finish(), "[DONE]") else MockResponse().setResponseCode(404) }
-        VoiceTranscription.transcriber = { _, _ -> heard }
-        noticeScope.launch { notices.events.collect { posted += it.text } }
-        runBlocking {
-            Fixtures.seedProvider(dao, prefs)
-            session.awaitRestored()
-            chat = Conversation(title = "Голос").also { dao.save(it) }
-            session.open(chat.id)
+    private fun clip(name: String, durationMs: Int = 10_000, mp3: Boolean = true): File =
+        File(app.filesDir, "media/$name.mp3").apply {
+            parentFile!!.mkdirs()
+            // ID3 header + padding: what VoicePayload accepts as MP3.
+            writeBytes(if (mp3) "ID3".toByteArray() + ByteArray(200) else ByteArray(200) { 'x'.code.toByte() })
+            ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(absolutePath), ShadowMediaPlayer.MediaInfo(durationMs, 0))
         }
-        vm = ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
-            modelResolver, research, visual, jobDao, deviceActions, continuity, app, speech, ConversationCreator(session, dao))
-        vm.viewModelScope.launch { vm.state.collect {} }
+
+    private fun idle(ms: Long = 50) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    // ---- player ----
+
+    @Test
+    fun playPauseResumeAndTheEndReturnsToTheStart() {
+        val file = clip("p1", 1_000)
+        val player = VoicePlayer()
+        player.toggle("a", file.absolutePath)
+        assertEquals(VoicePlayer.State.LOADING, player.state)
+        idle()
+        assertEquals(VoicePlayer.State.PLAYING, player.state)
+        player.toggle("a", file.absolutePath)
+        assertEquals(VoicePlayer.State.PAUSED, player.state)
+        player.toggle("a", file.absolutePath)
+        assertEquals(VoicePlayer.State.PLAYING, player.state)
+        idle(2_000)
+        assertEquals("the end returns the card to its start", VoicePlayer.State.IDLE, player.state)
+        assertNull(player.owner)
+        assertEquals(0, player.positionMs("a"))
     }
 
-    @After
-    fun tearDown() {
-        noticeScope.cancel()
-        vm.viewModelScope.cancel()
-        runBlocking {
-            withTimeoutOrNull(5_000) { engine.background.first { it == 0 } }
-            listOf("textModel", "imageModel", ImageRoutingMode.KEY, "currentConversation").forEach { prefs.set(it, "") }
-            session.open(null)
+    @Test
+    fun anotherMessageReplacesThePlayingOne() {
+        val first = clip("p2a")
+        val second = clip("p2b")
+        val player = VoicePlayer()
+        player.play("a", first.absolutePath); idle()
+        player.play("b", second.absolutePath); idle()
+        assertEquals("b", player.owner)
+        assertEquals(0, player.positionMs("a"))
+        assertEquals(VoicePlayer.State.PLAYING, player.state)
+        player.stop()
+    }
+
+    @Test
+    fun seekingStartsANotPlayingMessageThereAndMovesAPausedOne() {
+        val file = clip("p3", 10_000)
+        val player = VoicePlayer()
+        player.seek("a", file.absolutePath, 0.5f, 10_000)
+        idle()
+        assertEquals(VoicePlayer.State.PLAYING, player.state)
+        assertTrue("starts near the middle: ${player.positionMs("a")}", player.positionMs("a") in 5_000..5_200)
+        player.pause()
+        val seeks = player.seeks
+        player.seek("a", file.absolutePath, 0.2f, 10_000)
+        idle(0)
+        assertEquals(VoicePlayer.State.PAUSED, player.state)
+        assertTrue(player.seeks > seeks)
+        assertEquals(2_000, player.positionMs("a"))
+        player.stop()
+    }
+
+    @Test
+    fun speedCyclesAndIsKeptForTheNextMessage() {
+        val player = VoicePlayer()
+        assertEquals(1f, player.speed)
+        player.cycleSpeed(); assertEquals(1.5f, player.speed)
+        player.cycleSpeed(); assertEquals(2f, player.speed)
+        val file = clip("p4")
+        player.play("a", file.absolutePath); idle()
+        assertEquals(2f, player.speed)
+        player.cycleSpeed(); assertEquals(1f, player.speed)
+        assertEquals(listOf("1×", "1.5×", "2×"), VoicePlayer.SPEEDS.map(::speedLabel))
+        player.stop()
+    }
+
+    @Test
+    fun aFailureStaysOnTheCardAndPlayTriesAgain() {
+        val file = clip("p5")
+        val player = VoicePlayer { throw java.io.IOException("no decoder") }
+        player.toggle("a", file.absolutePath)
+        assertEquals(VoicePlayer.State.ERROR, player.state)
+        assertEquals("a", player.owner)
+        val retry = VoicePlayer()
+        retry.toggle("a", file.absolutePath); idle()
+        assertEquals(VoicePlayer.State.PLAYING, retry.state)
+        retry.stop()
+    }
+
+    @Test
+    fun anotherMediumTakingFocusPausesTheVoice() {
+        val file = clip("p6")
+        val player = VoicePlayer()
+        player.play("a", file.absolutePath); idle()
+        val video = Any()
+        MediaFocus.claim(video) {}
+        assertEquals(VoicePlayer.State.PAUSED, player.state)
+        MediaFocus.release(video)
+        player.stop()
+    }
+
+    // ---- waveform ----
+
+    @Test
+    fun theWaveformFollowsTheRealLoudness() {
+        val buckets = WaveformBuckets(4, 4_000_000)
+        // 0–1 s silence, 1–2 s quiet, 2–3 s loud, 3–4 s no samples at all.
+        for (i in 0 until 1000) buckets.add(i * 1_000L, 0f)
+        for (i in 0 until 1000) buckets.add(1_000_000L + i * 1_000L, if (i % 2 == 0) 0.1f else -0.1f)
+        for (i in 0 until 1000) buckets.add(2_000_000L + i * 1_000L, if (i % 2 == 0) 0.8f else -0.8f)
+        val bars = buckets.bars()!!
+        assertEquals(WaveformBuckets.MIN_BAR, bars[0], 0f)
+        assertEquals(0.125f, bars[1], 0.001f)
+        assertEquals(1f, bars[2], 0f)
+        assertEquals("a slice without samples takes its neighbour's", bars[2], bars[3], 0f)
+        assertNull("nothing decoded: no fake waveform", WaveformBuckets(4, 1_000).bars())
+    }
+
+    @Test
+    fun aClipIsReadOnlyWhenReadyWithAPathAndADuration() {
+        assertEquals(VoiceClip("/x.mp3", 1200), VoiceClip.of("""{"status":"ready","path":"/x.mp3","durationMs":1200}"""))
+        assertNull(VoiceClip.of("{}"))
+        assertNull(VoiceClip.of("""{"status":"ready","path":"/x.mp3","durationMs":0}"""))
+        assertNull(VoiceClip.of("""{"status":"pending","path":"/x.mp3","durationMs":10}"""))
+    }
+
+    // ---- card ----
+
+    private fun reply(audio: String, text: String = "Привіт, це голосове.") =
+        Message(conversationId = "c", role = "assistant", text = text, audio = audio, status = "Completed")
+
+    private fun show(message: Message, jobs: Map<String, String> = emptyMap()) {
+        compose.setContent {
+            FlakTheme {
+                CompositionLocalProvider(LocalVoiceJobs provides jobs) {
+                    Box(Modifier.width(411.dp)) {
+                        AssistantMessage(ChatItem.Assistant(message, emptyList(), true), false, {}, {}, {}, {}, {})
+                    }
+                }
+            }
         }
-        Dispatchers.resetMain()
     }
 
-    /** A second of 16 kHz sound, kept as the recorder keeps it. */
-    private fun recording(): VoiceRecording {
-        val pcm = File(app.cacheDir, "voice-test-${System.nanoTime()}.pcm").apply { writeBytes(ByteArray(VoiceFormat.BYTES_PER_SECOND) { (it % 97).toByte() }) }
-        val wav = File(app.filesDir, "media/voice-test-${System.nanoTime()}.wav")
-        VoiceFormat.writeWav(pcm, wav)
-        return VoiceRecording(wav, pcm, VoiceFormat.durationMs(pcm))
-    }
+    /** The file check runs off the main thread; Play is enabled once it passed. */
+    private fun ready() = compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("voice-play").assertIsEnabled() }.isSuccess }
 
-    private fun chatRequests() = TestServer.requests.filter { it.path!!.endsWith("/chat/completions") }
+    private fun audio(file: File, durationMs: Long = 12_000) =
+        JSONObject().put("status", "ready").put("path", file.absolutePath).put("durationMs", durationMs).put("mime", "audio/mpeg").toString()
 
-    private fun lastUserContent(): Any {
-        val messages = JSONObject(chatRequests().last().body.readUtf8()).getJSONArray("messages")
-        return messages.getJSONObject(messages.length() - 1).get("content")
+    @Test
+    fun theCardShowsThePlayerAndTheTranscriptOnlyOnRequest() {
+        val file = clip("c1", 12_000)
+        show(reply(audio(file)))
+        ready()
+        compose.onNodeWithTag("voice-play").assertContentDescriptionEquals(app.getString(R.string.chat_play_voice))
+        compose.onNodeWithTag("voice-waveform").assertExists()
+        compose.onNodeWithTag("voice-time").assertTextEquals("0:12")
+        compose.onNodeWithTag("voice-speed").assertContentDescriptionContains("1×", substring = true)
+        // The reply text (rendered by a TextView, not a Compose Text) is only inside the collapsed transcript.
+        compose.onAllNodesWithTag("voice-transcript").assertCountEquals(0)
+
+        compose.onNodeWithTag("voice-transcript-toggle").performClick()
+        compose.onNodeWithTag("voice-transcript").assertExists()
+        compose.onNodeWithText(app.getString(R.string.chat_voice_transcript_hide)).assertExists()
+
+        compose.onNodeWithTag("voice-speed").performClick()
+        compose.onNodeWithTag("voice-speed").assertContentDescriptionContains("1.5×", substring = true)
+        VoicePlayback.cycleSpeed(); VoicePlayback.cycleSpeed()
     }
 
     @Test
-    fun aRecordingIsAPlayableWavOfItsLength() {
-        val r = recording()
-        val bytes = r.wav.readBytes()
-        assertTrue(dev.flak.ai.domain.character.VoicePayload.wav(bytes))
-        assertEquals(1000L, dev.flak.ai.domain.character.VoicePayload.wavDurationMs(bytes))
-        assertEquals(1000L, r.durationMs)
-        assertEquals(44 + VoiceFormat.BYTES_PER_SECOND, bytes.size)
-    }
-
-    @Test
-    fun aModelThatHearsAudioGetsTheRecording() = runBlocking {
-        prefs.set(ModelSlot.TEXT.key, gemini)
-        withTimeout(5_000) { while (vm.state.value.model?.ref != gemini) delay(20) }
-        assertTrue(vm.state.value.model!!.info.capabilities.audio)
-        val r = recording()
-        val wav = r.wav.readBytes()
-        withTimeout(20_000) { vm.sendVoice(r).join() }
-        withTimeout(20_000) { while (chatRequests().isEmpty() || chat.id in engine.active.value) delay(20) }
-        val parts = lastUserContent() as JSONArray
-        val audio = (0 until parts.length()).map { parts.getJSONObject(it) }.single { it.getString("type") == "input_audio" }.getJSONObject("input_audio")
-        assertEquals("wav", audio.getString("format"))
-        assertEquals(android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP), audio.getString("data"))
-        val text = (0 until parts.length()).map { parts.getJSONObject(it) }.single { it.getString("type") == "text" }.getString("text")
-        assertEquals("the recording is the message, not its words again", dev.flak.ai.domain.context.VOICE_HEARD_NOTE, text)
-        val user = dao.history(chat.id).single { it.role == "user" }
-        assertEquals("its words are kept for the history", "Привіт, як минув твій день?", user.text)
-        assertEquals(r.wav.absolutePath, dev.flak.ai.domain.voice.userVoice(user.audio)!!.first)
-        assertTrue("the recording stays", r.wav.isFile)
-        assertFalse("the recognizer's copy goes", r.pcm.exists())
-    }
-
-    @Test
-    fun aModelThatDoesNotHearAudioGetsTheWordsAsSpoken() = runBlocking {
-        withTimeout(5_000) { while (vm.state.value.model == null) delay(20) }
-        assertFalse("Claude Opus 5.5 in the fixture hears no audio", vm.state.value.model!!.info.capabilities.audio)
-        withTimeout(20_000) { vm.sendVoice(recording()).join() }
-        withTimeout(20_000) { while (chatRequests().isEmpty() || chat.id in engine.active.value) delay(20) }
-        val content = lastUserContent()
-        assertTrue("words only, no audio part: $content", content is String)
-        assertEquals("Привіт, як минув твій день?\n" + dev.flak.ai.domain.context.VOICE_TRANSCRIPT_NOTE, content)
-    }
-
-    @Test
-    fun withNoWordsAndNoModelToHearItNothingIsSent() = runBlocking {
-        withTimeout(5_000) { while (vm.state.value.model == null) delay(20) }
-        heard = null
-        val r = recording()
-        posted.clear()
-        withTimeout(20_000) { vm.sendVoice(r).join() }
-        assertTrue("the user is told which model cannot hear it: $posted", posted.any { "не чує аудіо" in it })
-        delay(300)
-        assertTrue(chatRequests().isEmpty())
-        assertTrue("no turn is saved", dao.history(chat.id).isEmpty())
-        assertFalse("nothing is left behind", r.wav.exists() || r.pcm.exists())
-    }
-
-    @Test
-    fun theComposerIsItsRecordingRowWhileItRecords() {
-        var cancelled = 0; var sent = 0; var started = 0
-        var ms by androidx.compose.runtime.mutableStateOf<Long?>(null)
-        val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {},
-            onRecordStart = { started++; ms = 0L }, onRecordCancel = { cancelled++; ms = null }, onRecordSend = { sent++; ms = null })
-        compose.setContent { FlakTheme { Composer(ChatUiState(), "", 0, actions, recordingMs = ms) } }
-        compose.onNodeWithTag("composer-voice").performTouchInput { longClick() }
+    fun playingShowsPauseAndTheElapsedTime() {
+        val file = clip("c2", 12_000)
+        val message = reply(audio(file))
+        show(message)
+        ready()
+        compose.onNodeWithTag("voice-play").performClick()
+        idle(); compose.waitForIdle()
+        compose.onNodeWithTag("voice-play").assertContentDescriptionEquals(app.getString(R.string.chat_pause))
+        compose.onNodeWithTag("voice-time").assertTextContains("/ 0:12", substring = true)
+        assertEquals(message.id, VoicePlayback.owner)
+        compose.onNodeWithTag("voice-play").performClick()
         compose.waitForIdle()
-        assertEquals(1, started)
-        ms = 12_000
-        compose.waitForIdle()
-        compose.onNodeWithTag("voice-recording").assertExists()
-        compose.onNodeWithText("0:12").assertExists()
-        compose.onNodeWithTag("voice-record-send").performClick()
-        assertEquals(1, sent)
-        compose.onNodeWithTag("voice-recording").assertDoesNotExist()
-        compose.onNodeWithTag("composer-voice").performClick()
-        compose.waitForIdle()
-        assertEquals("without dictation a tap records too", 2, started)
-        compose.onNodeWithTag("voice-record-cancel").performClick()
-        assertEquals(1, cancelled)
+        assertEquals(VoicePlayer.State.PAUSED, VoicePlayback.state)
+        compose.onNodeWithTag("voice-play").assertContentDescriptionEquals(app.getString(R.string.chat_play_voice))
+    }
+
+    @Test
+    fun aMissingFileShowsTheTextAndSaysTheVoiceIsUnavailable() {
+        val file = clip("c3", mp3 = false)
+        show(reply(audio(file)))
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voice-unavailable").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("voice-card").assertCountEquals(0)
+        compose.onNodeWithTag("voice-transcript").assertExists()
+        compose.onAllNodesWithTag("voice-transcript-toggle").assertCountEquals(0)
+    }
+
+    @Test
+    fun aVoiceBeingMadeAndAFailedOneAreShownUnderTheText() {
+        val making = reply("{}")
+        show(making, mapOf(making.id to "GENERATING"))
+        compose.onNodeWithTag("voice-generating").assertExists()
+        // The text stays as an ordinary reply: no transcript toggle, no collapsed transcript.
+        compose.onNodeWithTag("assistant-bubble").assertExists()
+        compose.onAllNodesWithTag("voice-transcript-toggle").assertCountEquals(0)
+        compose.onAllNodesWithTag("voice-card").assertCountEquals(0)
+    }
+
+    @Test
+    fun aFailedVoiceSaysSo() {
+        val failed = reply("{}")
+        show(failed, mapOf(failed.id to "FAILED"))
+        compose.onNodeWithTag("voice-failed").assertExists()
+        compose.onNodeWithTag("assistant-bubble").assertExists()
+        compose.onAllNodesWithTag("voice-transcript-toggle").assertCountEquals(0)
+        compose.onAllNodesWithTag("voice-card").assertCountEquals(0)
     }
 }
