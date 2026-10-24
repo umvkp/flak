@@ -179,7 +179,7 @@ class ReferenceFidelityTest {
 
         // Nothing named: the character's own photo style applies as before.
         send(chat(), "скинь своє селфі", attach = false)
-        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("real phone snapshot"))
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("shot on a phone camera"))
     }
 
     /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */

@@ -1951,13 +1951,15 @@ constructor(
         // a third paid request of up to 45 s each, on the chat's model — a slow model failed her photo before any generator (12:28,
         // Aion 3.5 Mini). Someone the user did not ask for (IMG-51) and a value said as a display (IMG-64) are taken out of this
         // answer itself, the way the unasked words above are; what the photo shows stays.
-        if (unasked(o)) {
-            dev.flak.ai.domain.background.JobLog.event("BRIEF_OTHERS_UNASKED", detail = "character=${character.id}")
-            o = PoseWords.withoutOthers(o)
-        }
+        // A display word first: «for him» addresses a viewer and names nobody in the photo.
         if (PoseWords.display(o).isNotEmpty()) {
             dev.flak.ai.domain.background.JobLog.event("BRIEF_DISPLAY_WORDS", detail = "character=${character.id} words=${PoseWords.display(o).joinToString("|")}")
             o = PoseWords.inCameraWords(o)
+        }
+        // IMG-71: a brief that lists nobody but names someone in her pose («holding him», «lying close to Max») has them too.
+        if (unasked(o) || (dev.flak.ai.domain.character.PhotoCast.from(o)?.others.isNullOrBlank() && PoseWords.namesSomeone(o, character.name))) {
+            dev.flak.ai.domain.background.JobLog.event("BRIEF_OTHERS_UNASKED", detail = "character=${character.id}")
+            o = PoseWords.withoutOthers(o, character.name)
         }
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
@@ -2183,18 +2185,56 @@ object PoseWords {
 
     private val SOMEONE = Regex("(?i)\\b(he|him|his|man|men|boyfriend|girlfriend|partner|husband|wife|the user|someone|another person|other people)\\b")
 
+    private val CYRILLIC_LATIN = mapOf('а' to "a", 'б' to "b", 'в' to "v", 'г' to "h", 'ґ' to "g", 'д' to "d", 'е' to "e", 'є' to "ye", 'ж' to "zh",
+        'з' to "z", 'и' to "y", 'і' to "i", 'ї' to "yi", 'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p",
+        'р' to "r", 'с' to "s", 'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "kh", 'ц' to "ts", 'ч' to "ch", 'ш' to "sh", 'щ' to "shch",
+        'ю' to "yu", 'я' to "ya", 'ы' to "y", 'э' to "e", 'ё' to "yo", 'ъ' to "", 'ь' to "")
+
+    /** Her own name as the brief may write it: as saved, or in Latin letters («Ксюша» — «Ksyusha», «Ksiusha»): its first two letters. */
+    private fun hers(word: String, character: String): Boolean {
+        val w = word.lowercase()
+        val name = character.trim().lowercase()
+        if (name.isEmpty()) return false
+        if (w == name || name.startsWith(w) || w.startsWith(name)) return true
+        val latin = name.map { CYRILLIC_LATIN[it] ?: it.toString() }.joinToString("")
+        return latin.length >= 2 && w.startsWith(latin.take(2))
+    }
+
+    /**
+     * Who else a brief's values name: the people of others_in_frame and, IMG-71, a name written in the middle of a value that is not
+     * hers («lying close to Max, holding him» with others_in_frame empty, Pixel 10 23:28 — Seedream drew a dog in her arms).
+     */
+    private fun others(o: org.json.JSONObject, character: String): Set<String> {
+        val listed = Regex("\\p{Lu}\\p{Ll}[\\p{L}'’]*").findAll(o.optString("others_in_frame")).map { it.value }
+        val named = (FIELDS - "location" + "held_objects" + "physical").distinct().asSequence()
+            .flatMap { key -> Regex("(?<=\\p{Ll}\\s)\\p{Lu}\\p{Ll}[\\p{L}'’]*").findAll(o.optString(key)).map { it.value } }
+        return (listed + named).map { it.removeSuffix("'s").removeSuffix("’s") }.filter { it.length > 1 && !hers(it, character) }.toSet()
+    }
+
+    private fun namesSomeone(clause: String, names: Set<String>) =
+        SOMEONE.containsMatchIn(clause) || names.any { n -> Regex("(?<![\\p{L}])" + Regex.escape(n) + "(?![\\p{L}])").containsMatchIn(clause) }
+
+    /** IMG-71: whether a value of [o] names someone besides her — what [withoutOthers] takes out when nobody asked for them. */
+    fun namesSomeone(o: org.json.JSONObject, character: String): Boolean {
+        val names = others(o, character)
+        return (FIELDS + "held_objects" + "physical").distinct().any { key ->
+            Regex("[^,;]+").findAll(o.optString(key)).any { namesSomeone(it.value, names) }
+        }
+    }
+
     /**
      * IMG-51 in one brief (IMG-67): nobody the user did not ask for — the brief's others are dropped, and so is every clause of a
-     * value that names them («from the side, Maks's chest and her hand in the near foreground» is «from the side»).
+     * value that names them («from the side, Maks's chest and her hand in the near foreground» is «from the side»). Her clothes keep
+     * what she wears: «his oversized t-shirt» is «an oversized t-shirt» (IMG-71).
      */
-    fun withoutOthers(o: org.json.JSONObject): org.json.JSONObject {
-        val names = Regex("\\p{Lu}[\\p{L}'’]+").findAll(o.optString("others_in_frame")).map { it.value.removeSuffix("'s").removeSuffix("’s") }
-            .filter { it.length > 1 }.toSet()
-        fun names(clause: String) = SOMEONE.containsMatchIn(clause) || names.any { n -> Regex("(?<![\\p{L}])" + Regex.escape(n)).containsMatchIn(clause) }
-        (FIELDS + "composition" + "held_objects" + "physical").distinct().forEach { key ->
-            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
-            val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { names(it) }.joinToString("").trim().trimEnd(',', ';').trim()
-            if (t != v) o.put(key, t)
+    fun withoutOthers(o: org.json.JSONObject, character: String = ""): org.json.JSONObject {
+        val names = others(o, character)
+        (FIELDS + "held_objects" + "physical").distinct().forEach { key ->
+            var v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            if (key == "clothing")
+                v = (names.map { Regex.escape(it) + "['’]s" } + "his").fold(v) { acc, who -> acc.replace(Regex("(?i)(?<![\\p{L}])$who(?=\\s)"), "a") }
+            val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { namesSomeone(it, names) }.joinToString("").trim().trimEnd(',', ';').trim()
+            if (t != o.optString(key)) o.put(key, t)
         }
         return o.put("others_in_frame", "").put("others_quote", "")
     }

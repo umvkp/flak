@@ -441,8 +441,10 @@ object CharacterImagePromptCompiler {
             "EDITORIAL" -> "editorial photograph, careful composition, natural skin texture."
             // A style the user named: theirs alone, with no photographic default against it.
             else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
+                // IMG-72: «real phone snapshot» (8.0.10) read as a snapshot OF a real phone — Seedream framed her inside a phone's
+                // screen (Pixel 10, 24.10 21:22 and 23:31). The phone is the camera that takes the photo.
                 if (natural)
-                    "real phone snapshot in the place's own light, no retouching or studio look."
+                    "shot on a phone camera, in the place's own light, no retouching or studio look."
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
                         "realistic hair and fabric, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."

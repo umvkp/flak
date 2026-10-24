@@ -1,6 +1,7 @@
 # FlaK development roadmap
 
-2026-10-24, **8.0.13/229** (block 8): OpenAI image models get references as JPEG (IMG-70: GPT Image 2 refused a PNG reference as «unsupported mimetype»). Live series of 24.10 21:22–21:33: Seedream 4.5, FLUX 3, Gemini 3 Pro delivered; the phone frame in Seedream's frame was the generator's (the look reference is clean).
+2026-10-25, **8.0.14/230** (block 8, frozen photo pipeline on the user's «знайди причину і виправ»): a brief that names someone nobody asked for in her pose is her alone (IMG-71: «holding Max» with an empty cast became a dog, 23:28); the natural style says «shot on a phone camera», never «phone snapshot» (IMG-72: Seedream drew a smartphone frame, 21:22, 23:31).
+2026-10-24, **8.0.13/229** (block 8): OpenAI image models get references as JPEG (IMG-70: GPT Image 2 refused a PNG reference as «unsupported mimetype»). Live series of 24.10 21:22–21:33: Seedream 4.5, FLUX 3, Gemini 3 Pro delivered.
 
 2026-10-24, **8.0.12/228** (block 8): the photo-description model from a failed photo's card; the character photo pipeline refactor (IMG-67…69); the photo prompt half as long (IMG-66); voice messages (VOICE-01, one bubble as in Telegram: VOICE-02), «так» to her photo offer (ROUTE-18), the characters' language audit (REP-06), why photos are blocked (Seedream's image classifier on bare bottoms, § 13) and «Альтернатива» rewriting the wardrobe line (IMG-65, frozen, permitted). Pushed to `origin/main` with the tags and released as `v8.0.9` (2026-10-24). Open: REP-06 live A/B (user runs it), Google Cloud and merge/push (the user), UI-30, agent block E, private Telegram.
 

@@ -704,6 +704,38 @@ class MediaRecoveryTest {
         assertTrue(imageBodies().last().getString("prompt").contains(") and Maks lying beside her"))
     }
 
+    /**
+     * IMG-71: Pixel 10, 8.0.12, 23:28 «Покажи фото» after «притиснулась до тебе»: the brief left others_in_frame empty and still
+     * wrote «lying close to Max, holding him … one arm wrapped around him». With «Only Ксюша is in the photo» Seedream drew a dog
+     * in her arms. A value that names someone the photo does not have is that someone too: taken out with its clause.
+     */
+    @Test
+    fun aBriefThatHasHerHoldingSomeoneNobodyAskedForIsHerAlone() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","wardrobe_relation":"KEEP","location":"in bed in a plain everyday room","activity":"lying close to Max, holding him","posture":"lying on her side, pressed against him, one arm wrapped around him, the other hand resting on his back","clothing":"a grey t-shirt","lighting":"soft everyday room light","emotional":"tender, happy, a soft smile","composition":"","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN","change":"now lying in bed holding Max instead of standing by the bed"}"""
+        assertEquals("Completed", send(c, "Покажи фото").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertFalse("nobody she holds: $prompt", Regex("\\bMax\\b|\\bhim\\b|\\bhis\\b|holding").containsMatchIn(prompt))
+        assertTrue("what she does alone stays: $prompt", prompt.contains("lying on her side"))
+        assertTrue(prompt, prompt.contains("a grey t-shirt"))
+        assertTrue(prompt, prompt.contains("Only Ксюша is in the photo"))
+        // IMG-72: the phone is the camera, never a thing in the photo (Seedream framed her inside a phone's screen).
+        val style = prompt.lines().single { it.startsWith("Style: ") }
+        assertEquals("Style: shot on a phone camera, in the place's own light, no retouching or studio look.", style)
+        // His shirt she wears is her clothes, not him.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","activity":"curled up next to him","posture":"lying on her side","clothing":"his oversized grey t-shirt","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
+        assertEquals("Completed", send(c, "Покажи ще").status)
+        val shirt = imageBodies().last().getString("prompt")
+        assertTrue(shirt, shirt.contains("outfit: a oversized grey t-shirt") || shirt.contains("outfit: an oversized grey t-shirt"))
+        assertFalse(shirt, Regex("\\bhim\\b|\\bhis\\b").containsMatchIn(shirt))
+        // Someone the user asked for stays, with what she does with them.
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","activity":"lying close to Max, holding him","posture":"lying on her side","face_in_frame":true,"others_in_frame":"Max lying beside her","others_quote":"Сфоткай нас разом","taken_by":"SELF"}"""
+        assertEquals("Completed", send(c, "Сфоткай нас разом").status)
+        assertTrue(imageBodies().last().getString("prompt").contains("lying close to Max, holding him"))
+    }
+
     /** IMG-47: another person is in her photo only when the user asks for them; anatomy is said under every style. */
     @Test
     fun nobodyElseUnaskedAndAnatomyUnderEveryStyle() {
@@ -862,7 +894,7 @@ class MediaRecoveryTest {
         val auto = photo("Ксюнь скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("real phone snapshot"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("shot on a phone camera"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a true-to-life photograph as her phone's front camera records it") && !style(real).contains("RAW-like"))
@@ -1107,4 +1139,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "f47163656228b96f3d557db62d17f8352d90a13c09dd95ea1b1d1ee20f892e51"
+private const val FROZEN_PHOTO_FINGERPRINT = "025003d45f75be129c598dae7154fafabf11547fd09e4e9fb251856aeb888c03"
