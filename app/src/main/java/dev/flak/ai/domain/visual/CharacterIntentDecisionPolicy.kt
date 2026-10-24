@@ -54,7 +54,19 @@ object CharacterIntentDecisionPolicy {
      * The character's line offers a photo or a video («Хочеш, скину фото в цій сукні?»), not merely names one («Фото щойно
      * надсилала — давай трохи згодом?)»): only then a bare consent may be the user's request for it (ROUTE-01).
      */
-    fun offersMedia(text: String): Boolean = namesMedia(text) && offerCue.containsMatchIn(text)
+    fun offersMedia(text: String): Boolean = namesMedia(text) && (offerCue.containsMatchIn(text) || asksAboutMediaNow(text))
+
+    private val sentenceEnd = Regex("(?<=[.!?…\\n])")
+
+    /**
+     * ROUTE-18 (Pixel 10, 8.0.8, 2026-10-24 08:11, Ksyusha: «То що, ловити тобі фото?» → «Так» → «Тримай 😌» with no photo; it
+     * came only after «Показуй»): her question that names the photo or the video now is an offer, whatever its verb — the verb
+     * list knew «скину», «покажу», «хочеш», not «ловити», and the consent went to words. A question about it later or in person
+     * («Фото щойно надсилала — давай трохи згодом?») is none. It only lets the consent reach the decision, which reads the offer.
+     */
+    private fun asksAboutMediaNow(text: String): Boolean = text.split(sentenceEnd).any { s ->
+        '?' in s && namesMedia(s) && !laterOrInPerson.containsMatchIn(s)
+    }
 
     private val showVerb = Regex("(?iu)(?<![\\p{L}])(покажу|показати|покажусь|показатися|подивишся|подивитись|подивитися|глянеш|глянути|побачиш|побачити|показать|посмотришь|увидишь|show you)(?![\\p{L}])")
 

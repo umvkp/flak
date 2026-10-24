@@ -42,6 +42,9 @@ class MediaLedgerTest {
         assertNull("talk offers nothing", read(user("Привіт"), her("Зробимо чай?")))
         assertEquals("an offer to show with no photo word (IMG-53)", MediaItem.Kind.SHOW,
             (read(user("Що робиш?"), her("Хочеш, покажу, як я зараз лежу? 😏")) as MediaItem.Offered).kind)
+        // ROUTE-18: Ksyusha, 2026-10-24 08:11 — her question names the photo with a verb no list had; «Так» made no photo.
+        assertEquals(MediaItem.Kind.PHOTO, (read(user("О зараз перевіряю голосове повідомлення"),
+            her("О, працює! Дійшло, чую тебе 😄\n\nА я все ще під ковдрою, нікуди не збираюсь. То що, ловити тобі фото?")) as MediaItem.Offered).kind)
     }
 
     @Test fun anUndeliveredPhotoIsTypedByWhatHappenedToIt() {

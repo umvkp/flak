@@ -83,6 +83,9 @@ class CharacterIntentDecisionPolicyTest {
         assertTrue(CharacterIntentDecisionPolicy.offersMedia("Можу зняти тобі відео, як я танцюю"))
         assertFalse(CharacterIntentDecisionPolicy.offersMedia("Фото щойно надсилала — давай трохи згодом?)"))
         assertFalse(CharacterIntentDecisionPolicy.offersMedia("Хочеш чаю?"))
+        // ROUTE-18: Ksyusha, 2026-10-24 08:11, as she wrote it; the consent to it made no photo.
+        assertTrue(CharacterIntentDecisionPolicy.offersMedia("О, працює! Дійшло, чую тебе 😄\n\nТак шо, тестуй далі, мені подобається. Голосом ти наче ближче, ніж текстом\n\nА я все ще під ковдрою, нікуди не збираюсь. То що, ловити тобі фото?"))
+        assertFalse("a photo only named, no question: no offer", CharacterIntentDecisionPolicy.offersMedia("Фото вийшло гарне. А зараз я сплю"))
     }
 
     /** IMG-53: an offer to show something with no photo word is still an offer; the decision reads what she means. */

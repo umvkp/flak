@@ -26,6 +26,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -243,9 +244,40 @@ internal object VoiceWaveform {
     /** Bars for [path], or null when the clip cannot be decoded here (the card then draws a flat line). */
     suspend fun bars(path: String, durationMs: Long): FloatArray? {
         cache.get(path)?.let { return it.takeIf { bars -> bars.isNotEmpty() } }
-        val decoded = withContext(Dispatchers.Default) { runCatching { decode(path, durationMs) }.getOrNull() }
+        val decoded = withContext(Dispatchers.Default) { runCatching { pcmWav(path) ?: decode(path, durationMs) }.getOrNull() }
         cache.put(path, decoded ?: FloatArray(0))
         return decoded
+    }
+
+    /**
+     * A 16-bit PCM WAV (the user's voice message, VOICE-01; a speech provider's PCM wrapped by FlaK) is read as it is, its
+     * samples streamed from the file: no codec, so the bars are there wherever the file is.
+     */
+    internal fun pcmWav(path: String): FloatArray? {
+        java.io.RandomAccessFile(path, "r").use { file ->
+            val header = ByteArray(44)
+            if (file.read(header) != 44) return null
+            val h = java.nio.ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4) != "RIFF" || String(header, 8, 4) != "WAVE" || String(header, 36, 4) != "data") return null
+            if (h.getShort(20).toInt() != 1 || h.getShort(34).toInt() != 16) return null
+            val channels = h.getShort(22).toInt().coerceAtLeast(1)
+            val rate = h.getInt(24).coerceAtLeast(1)
+            val frames = (file.length() - 44) / (2L * channels)
+            if (frames <= 0) return null
+            val buckets = WaveformBuckets(BARS, frames * 1_000_000L / rate)
+            val chunk = ByteArray(64 * 1024)
+            var frame = 0L
+            while (true) {
+                val n = file.read(chunk)
+                if (n <= 0) break
+                val shorts = java.nio.ByteBuffer.wrap(chunk, 0, n - n % (2 * channels)).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                while (shorts.remaining() >= channels) {
+                    buckets.add(frame++ * 1_000_000L / rate, shorts.get() / 32768f)
+                    repeat(channels - 1) { shorts.get() }
+                }
+            }
+            return buckets.bars()
+        }
     }
 
     private fun decode(path: String, durationMs: Long): FloatArray? {
@@ -343,11 +375,11 @@ internal data class VoiceClip(val path: String, val durationMs: Long, val mime: 
  * notice when it could not be made or the file is gone. The transcript is never repeated inside.
  */
 @Composable
-internal fun VoiceSection(message: Message, onAvailable: (Boolean) -> Unit) {
+internal fun VoiceSection(message: Message, outgoing: Color? = null, onAvailable: (Boolean) -> Unit) {
     val clip = remember(message.audio) { VoiceClip.of(message.audio) }
     val job = LocalVoiceJobs.current[message.id]
     when {
-        clip != null -> VoiceCard(message.id, clip, onAvailable)
+        clip != null -> VoiceCard(message.id, clip, onAvailable, outgoing)
         job == null -> Unit
         !dev.flak.ai.data.JobState.of(job).terminal && job != dev.flak.ai.data.JobState.CANCEL_REQUESTED.name -> VoiceGenerating()
         job == dev.flak.ai.data.JobState.FAILED.name || job == dev.flak.ai.data.JobState.INTERRUPTED.name ->
@@ -374,8 +406,14 @@ private fun VoiceNotice(text: String, tag: String) {
     }
 }
 
+/**
+ * [outgoing]: the user's own voice message (VOICE-01), drawn inside the user's bubble the way Telegram and WhatsApp draw one —
+ * the round button in the bubble's text colour with its icon in [outgoing] (the bubble's colour), the bars and the time in the
+ * bubble's text colour, no card and no menu of its own (the bubble's long press has the message's menu). Drawn on the chat's
+ * background outside a bubble, it took the default black text colour: only the button was seen (Pixel 10, 8.0.8, 08:11).
+ */
 @Composable
-private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Unit) {
+private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Unit, outgoing: Color? = null) {
     val context = LocalContext.current
     val file = remember(clip.path) { File(clip.path) }
     // Checked off the main thread: a stored path outside FlaK's media folder or anything but MP3/WAV is never played.
@@ -416,15 +454,16 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
     val playLabel = stringResource(if (state == VoicePlayer.State.PLAYING) R.string.chat_pause else R.string.chat_play_voice)
     val positionLabel = stringResource(R.string.chat_voice_position)
     val speedDescription = stringResource(R.string.chat_voice_speed, speedLabel(player.speed))
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = if (outgoing != null) LocalContentColor.current else MaterialTheme.colorScheme.primary
+    val onButton = outgoing ?: MaterialTheme.colorScheme.onPrimary
     val buttonColor by animateColorAsState(if (state == VoicePlayer.State.ERROR) MaterialTheme.colorScheme.error else primary, label = "voice-button")
     Surface(
-        Modifier.padding(top = 6.dp).widthIn(max = 360.dp).fillMaxWidth().testTag("voice-card"),
+        Modifier.padding(top = if (outgoing != null) 0.dp else 6.dp).widthIn(max = 360.dp).fillMaxWidth().testTag("voice-card"),
         shape = RoundedCornerShape(22.dp),
-        color = LocalContentColor.current.copy(alpha = 0.06f),
+        color = if (outgoing != null) Color.Transparent else LocalContentColor.current.copy(alpha = 0.06f),
         contentColor = LocalContentColor.current,
     ) {
-        Row(Modifier.padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = if (outgoing != null) 0.dp else 6.dp, top = 6.dp, bottom = 6.dp, end = if (outgoing != null) 4.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(buttonColor)
                     .clickable(enabled = valid == true && state != VoicePlayer.State.LOADING, onClickLabel = playLabel) { player.toggle(id, clip.path) }
@@ -433,13 +472,13 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                 contentAlignment = Alignment.Center,
             ) {
                 if (state == VoicePlayer.State.LOADING || valid == null)
-                    CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(20.dp), color = onButton, strokeWidth = 2.dp)
                 else Icon(if (state == VoicePlayer.State.PLAYING) Icons.Filled.Pause else Icons.Filled.PlayArrow, null,
-                    tint = MaterialTheme.colorScheme.onPrimary)
+                    tint = onButton)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                VoiceBars(bars, shownProgress, primary, LocalContentColor.current.copy(alpha = 0.3f),
+                VoiceBars(bars, shownProgress, primary, LocalContentColor.current.copy(alpha = if (outgoing != null) 0.45f else 0.3f),
                     Modifier.fillMaxWidth().height(28.dp).testTag("voice-waveform")
                         .semantics {
                             contentDescription = positionLabel
@@ -468,7 +507,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                         modifier = Modifier.testTag("voice-time"),
                     )
                     Spacer(Modifier.weight(1f))
-                    Surface(
+                    if (outgoing == null || active) Surface(
                         onClick = { player.cycleSpeed() },
                         shape = RoundedCornerShape(10.dp),
                         color = LocalContentColor.current.copy(alpha = 0.1f),
@@ -478,7 +517,7 @@ private fun VoiceCard(id: String, clip: VoiceClip, onAvailable: (Boolean) -> Uni
                     }
                 }
             }
-            Box {
+            if (outgoing == null) Box {
                 IconButton(openMenu, Modifier.testTag("voice-menu")) {
                     if (saving != null) CircularProgressIndicator({ saving ?: 0f }, Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Outlined.MoreVert, stringResource(R.string.chat_voice_more))

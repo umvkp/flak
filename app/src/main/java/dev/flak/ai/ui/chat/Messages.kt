@@ -403,9 +403,6 @@ fun UserBubble(
                     )
                 }
             }
-        // VOICE-01: the user's own voice message plays with the voice player; its words, as recognised, are the bubble below.
-        if (dev.flak.ai.domain.voice.userVoice(message.audio) != null)
-            Box(Modifier.padding(bottom = 6.dp).widthIn(max = 280.dp).testTag("user-voice")) { VoiceSection(message) {} }
         // VIDEO-01: the user's own video plays in the chat with the generated videos' player.
         meta.videos.forEach { value ->
             Box(Modifier.padding(bottom = 6.dp).widthIn(max = 260.dp).testTag("user-video").semantics { contentDescription = videoLabel }) { GeneratedVideo(value) }
@@ -433,7 +430,9 @@ fun UserBubble(
                     }
                 }
             }
-        if (visibleText.isNotBlank())
+        // VOICE-01: the user's own voice message is one bubble, as in Telegram and WhatsApp — the player, then its words as recognised.
+        val voice = remember(message.audio) { dev.flak.ai.domain.voice.userVoice(message.audio) != null }
+        if (visibleText.isNotBlank() || voice)
             Box {
                 val bubble = dev.flak.ai.ui.theme.LocalUserBubbleColors.current
                 val bubbleRadius = dev.flak.ai.ui.theme.LocalThemeShapes.current.messageBubble
@@ -455,7 +454,13 @@ fun UserBubble(
                                 onClickLabel = stringResource(R.string.chat_message_actions),
                             ),
                 ) {
-                    Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = MaterialTheme.typography.bodyLarge)
+                    if (voice) Column(Modifier.width(260.dp).testTag("user-voice")
+                        .padding(start = 8.dp, end = ChatSurfaceTokens.userBubbleHorizontalPadding, top = 6.dp, bottom = 10.dp)) {
+                        VoiceSection(message, outgoing = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) ChatSurfaceTokens.darkUserBubble else bubble.background) {}
+                        if (visibleText.isNotBlank()) Text(visibleText, Modifier.padding(start = 6.dp, top = 2.dp).testTag("user-voice-text"),
+                            style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.copy(alpha = 0.85f))
+                    }
+                    else Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = MaterialTheme.typography.bodyLarge)
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     val copyLabel = stringResource(R.string.chat_copy)
