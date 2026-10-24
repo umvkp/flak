@@ -142,6 +142,15 @@ class ImageInputUnsupported(model: String) : IllegalArgumentException("Моде�
 /** VIDEO-01: the chosen model does not read video; a video is never dropped from the turn it was sent with. */
 class VideoInputUnsupported(model: String) : IllegalArgumentException("Модель ${model.ifBlank { "" }} не приймає відео. Оберіть модель, що читає відео, або приберіть відео.")
 
+/** VOICE-01: a voice message neither heard by the model nor turned into words by the speech recognizer. */
+class VoiceNotUnderstood(model: String) : IllegalArgumentException("Голосове повідомлення не розпізнано, а модель ${model.ifBlank { "" }} не чує аудіо. Оберіть модель, що чує аудіо, або надішліть текстом.")
+
+/** What a model that hears the user's voice message is told with it (VOICE-01). */
+const val VOICE_HEARD_NOTE = "[FlaK: the user sent a voice message; it is the audio above.]"
+
+/** What a model that does not hear audio is told with the words of a voice message (VOICE-01). */
+const val VOICE_TRANSCRIPT_NOTE = "[FlaK: the user said this in a voice message; these are the words the speech recognizer heard, not their voice.]"
+
 /** The videos a user turn carries ({name, mime, size, path} in its meta, VIDEO-01). */
 fun attachedVideos(meta: String): List<Pair<String, String>> =
     runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONArray("videos") }.getOrNull()?.let { a ->
@@ -1421,6 +1430,8 @@ constructor(
         val vision: Boolean = false,
         /** The model reads a video the user attaches (VIDEO-01). */
         val videoInput: Boolean = false,
+        /** The model hears a voice message the user recorded (VOICE-01). */
+        val audioInput: Boolean = false,
         val modelContext: Int = 0,
         val reserveOutput: Int = 4096,
         /** Tokens of this turn's notes added after the context (continuation, «@персонаж»), under every strategy. */
@@ -1581,8 +1592,22 @@ constructor(
                     else clips.mapNotNull { (mime, path) ->
                         try { dev.flak.ai.network.VideoInput.dataUrl(mime, java.io.File(path)) } catch (e: Exception) { if (i == lastUser) throw e; null }
                     }
-                if (m.role != "assistant") return@mapIndexed Turn(m.role, (listOf(m.text) + sampled.map { it.note }).filter(String::isNotBlank).joinToString("\n"),
-                    images + sampled.flatMap { it.frames }, if (i >= firstKept) documents(m) else emptyList(), videos = videos)
+                // VOICE-01: the user's voice message. A model that hears audio gets the recording (the latest turns, as a video); any
+                // other gets its words as the speech recognizer heard them, with FlaK's note that they were spoken. A voice message
+                // with no words and no model to hear it fails its own turn, never goes as nothing.
+                val voice = if (m.role == "user") dev.flak.ai.domain.voice.userVoice(m.audio) else null
+                val audios = if (voice == null || !o.audioInput || lastUser - i > RECENT_VIDEO_MESSAGES) emptyList()
+                    else listOfNotNull(try { java.io.File(voice.first).takeIf { it.isFile }?.let { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) } }
+                        catch (e: Exception) { if (i == lastUser) throw e; null })
+                if (voice != null && audios.isEmpty() && m.text.isBlank() && i == lastUser && !o.throughLatest) throw VoiceNotUnderstood(o.model)
+                val spoken = when {
+                    voice == null -> m.text
+                    audios.isNotEmpty() -> VOICE_HEARD_NOTE
+                    m.text.isBlank() -> ""
+                    else -> m.text + "\n" + VOICE_TRANSCRIPT_NOTE
+                }
+                if (m.role != "assistant") return@mapIndexed Turn(m.role, (listOf(spoken) + sampled.map { it.note }).filter(String::isNotBlank).joinToString("\n"),
+                    images + sampled.flatMap { it.frames }, if (i >= firstKept) documents(m) else emptyList(), videos = videos, audios = audios)
                 val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
                 // Older backups may still contain meta.hidden; never replay private blocks.
                 val forModel = HiddenBlocks.visible(m.text)

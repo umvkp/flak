@@ -505,4 +505,13 @@
     <string name="chat_attached_video">Attached video</string>
     <string name="chat_alternative_retry">Try again</string>
     <string name="chat_alternative_other_generator">Another generator</string>
+    <string name="chat_vm_voice_mic_unavailable">The microphone is unavailable: allow FlaK to record audio, or close an app that is using it.</string>
+    <string name="chat_vm_voice_too_short">The voice message is too short: speak a little longer.</string>
+    <string name="chat_vm_voice_not_understood_named">The voice message was not recognised, and %1$s does not hear audio. Pick a model that hears audio, or try again.</string>
+    <string name="chat_vm_voice_title">Voice message</string>
+    <string name="chat_voice_record">Record a voice message</string>
+    <string name="chat_voice_recording">Recording a voice message, %1$s</string>
+    <string name="chat_voice_record_cancel">Cancel the recording</string>
+    <string name="chat_voice_record_send">Send the voice message</string>
+    <string name="chat_voice_permission">FlaK needs the microphone to record a voice message.</string>
 </resources>

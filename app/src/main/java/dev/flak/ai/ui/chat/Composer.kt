@@ -77,12 +77,18 @@ data class ComposerActions(
     val onVoice: (() -> Unit)?,
     val onPickModel: (String) -> Unit,
     val onRequestPreset: (dev.flak.ai.domain.visual.ImagePresetState) -> Unit = {},
+    /** VOICE-01: a long press on the microphone records a voice message (a tap still dictates, when the phone can). */
+    val onRecordStart: (() -> Unit)? = null,
+    val onRecordCancel: () -> Unit = {},
+    val onRecordSend: () -> Unit = {},
 )
 
 @Composable
 fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: ComposerActions, modifier: Modifier = Modifier,
     /** ExperimentalFeature.SMOOTH_KEYBOARD: the field keeps its text in a TextFieldState (as ChatGPT's composer does). */
-    stateField: Boolean = false) {
+    stateField: Boolean = false,
+    /** VOICE-01: how long the voice message being recorded has run; the composer is its recording row meanwhile. */
+    recordingMs: Long? = null) {
     val motion = LocalMotion.current
     val haptics = LocalHapticFeedback.current
     var attachSheet by remember { mutableStateOf(false) }
@@ -279,8 +285,20 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                 }
             }
             val voiceButton: @Composable RowScope.() -> Unit = {
-                AnimatedVisibility(draft.isEmpty() && !state.running && state.audioModuleEnabled && actions.onVoice != null && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
-                    IconButton({ actions.onVoice?.invoke() }) { Icon(Icons.Outlined.Mic, stringResource(R.string.chat_voice_input)) }
+                AnimatedVisibility(draft.isEmpty() && !state.running && state.audioModuleEnabled && (actions.onVoice != null || actions.onRecordStart != null) && state.attachments.isEmpty(), enter = fadeIn(motion.quick()), exit = fadeOut(motion.quick())) {
+                    // A tap dictates into the field; a long press records a voice message (VOICE-01). Without dictation a tap records too.
+                    val recordLabel = stringResource(R.string.chat_voice_record)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).testTag("composer-voice")
+                            .combinedClickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = stringResource(if (actions.onVoice != null) R.string.chat_voice_input else R.string.chat_voice_record),
+                                onLongClickLabel = recordLabel,
+                                onLongClick = actions.onRecordStart?.let { start -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); start() } },
+                                onClick = { (actions.onVoice ?: actions.onRecordStart)?.invoke() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Outlined.Mic, stringResource(R.string.chat_voice_input)) }
                 }
             }
             val sendButton: @Composable () -> Unit = {
@@ -291,7 +309,8 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
             }
             // FlaK Graphite (after the Kimi composer the user gave): one capsule row — attach, the field, tools, voice, send — not
             // a field above a row of buttons; the same controls, the same field and focus, about one row less of height.
-            if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) {
+            if (recordingMs != null) VoiceRecordingRow(recordingMs, actions)
+            else if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) {
                 if (state.mode == ComposerMode.CHAT && state.reasoning != null && state.reasoning != "none") chipsRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
                 Row(Modifier.fillMaxWidth().heightIn(min = ChatSurfaceTokens.composerActionRowHeight).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.height(ChatSurfaceTokens.composerActionRowHeight), contentAlignment = Alignment.Center) { attachButton() }
@@ -316,6 +335,24 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     }
     if (attachSheet) AttachSheet(actions, state) { attachSheet = false }
     if (toolsSheet) ToolsSheet(state, actions) { toolsSheet = false }
+}
+
+/** VOICE-01: the composer while a voice message records — its time, cancel and send, in the row's own height. */
+@Composable
+private fun VoiceRecordingRow(ms: Long, actions: ComposerActions) {
+    val clock = voiceClock(ms)
+    val described = stringResource(R.string.chat_voice_recording, clock)
+    Row(
+        Modifier.fillMaxWidth().height(ChatSurfaceTokens.composerActionRowHeight).padding(start = 18.dp, end = 10.dp).testTag("voice-recording")
+            .semantics { contentDescription = described; liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+        Spacer(Modifier.width(10.dp))
+        Text(clock, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        IconButton(actions.onRecordCancel, Modifier.testTag("voice-record-cancel")) { Icon(Icons.Outlined.Close, stringResource(R.string.chat_voice_record_cancel)) }
+        FilledIconButton(actions.onRecordSend, Modifier.testTag("voice-record-send")) { Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.chat_voice_record_send)) }
+    }
 }
 
 /** Reasoning effort as shown in chips and settings; unknown provider values pass through as-is. */

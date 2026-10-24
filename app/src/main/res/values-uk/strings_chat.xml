@@ -509,4 +509,13 @@
     <string name="chat_attached_video">Прикріплене відео</string>
     <string name="chat_alternative_retry">Спробувати ще раз</string>
     <string name="chat_alternative_other_generator">Інший генератор</string>
+    <string name="chat_vm_voice_mic_unavailable">Мікрофон недоступний: дозвольте FlaK запис аудіо або закрийте застосунок, що ним користується.</string>
+    <string name="chat_vm_voice_too_short">Голосове надто коротке: говоріть трохи довше.</string>
+    <string name="chat_vm_voice_not_understood_named">Голосове не розпізнано, а %1$s не чує аудіо. Оберіть модель, що чує аудіо, або спробуйте ще раз.</string>
+    <string name="chat_vm_voice_title">Голосове повідомлення</string>
+    <string name="chat_voice_record">Записати голосове</string>
+    <string name="chat_voice_recording">Запис голосового, %1$s</string>
+    <string name="chat_voice_record_cancel">Скасувати запис</string>
+    <string name="chat_voice_record_send">Надіслати голосове</string>
+    <string name="chat_voice_permission">Щоб записати голосове, FlaK потрібен мікрофон.</string>
 </resources>

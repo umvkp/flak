@@ -1366,6 +1366,83 @@ constructor(
         }
     } }
 
+    /** VOICE-01: how long the voice message being recorded has run, or null when none is. */
+    val recordingMs = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    private var recorder: dev.flak.ai.domain.voice.VoiceRecorder? = null
+    private var recordingTicker: kotlinx.coroutines.Job? = null
+
+    /** Starts a voice message (RECORD_AUDIO is the screen's to ask for first). */
+    fun startVoice() {
+        if (recorder != null) return
+        val r = dev.flak.ai.domain.voice.VoiceRecorder(context)
+        if (!r.start()) { notices.post(str(R.string.chat_vm_voice_mic_unavailable)); return }
+        recorder = r
+        val started = android.os.SystemClock.elapsedRealtime()
+        recordingMs.value = 0
+        recordingTicker = viewModelScope.launch {
+            while (recorder === r) {
+                recordingMs.value = android.os.SystemClock.elapsedRealtime() - started
+                // It stopped itself at five minutes: what was said goes.
+                if (!r.recording) { finishVoice(); break }
+                kotlinx.coroutines.delay(200)
+            }
+        }
+    }
+
+    /** The voice message is thrown away; nothing is kept or sent. */
+    fun cancelVoice() {
+        val r = recorder ?: return
+        recorder = null
+        recordingTicker?.cancel()
+        recordingMs.value = null
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { r.cancel() }
+    }
+
+    /** The recording ends and goes as a voice message. */
+    fun finishVoice() = launch {
+        val r = recorder ?: return@launch
+        recorder = null
+        recordingTicker?.cancel()
+        recordingMs.value = null
+        val recording = withContext(kotlinx.coroutines.Dispatchers.IO) { r.stop() }
+        if (recording == null) { notices.post(str(R.string.chat_vm_voice_too_short)); return@launch }
+        sendVoice(recording).join()
+    }
+
+    /**
+     * VOICE-01: a voice message is the user's turn with its recording (played in the chat, kept in backups) and its words as the
+     * speech recognizer heard them. A model that hears audio gets the recording; any other gets the words (Context). With no words
+     * and no model to hear it, nothing is sent and the user is told which model it is.
+     */
+    fun sendVoice(recording: dev.flak.ai.domain.voice.VoiceRecording) = launch { sendMutex.withLock {
+        var saved = false
+        try {
+            val chat = when (val t = session.target()) {
+                is Session.Target.Current -> dao.conversation(t.id)
+                is Session.Target.Pending -> t.chat.await()
+                else -> null
+            }
+            if (chat?.config?.chooseModel == true && chat.modelOverride.isBlank()) {
+                notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+                _effects.tryEmit(ChatEffect.PickModel)
+                return@withLock
+            }
+            val target = textModel()
+            val hears = models.info(target.second).capabilities.audio
+            val words = dev.flak.ai.domain.voice.VoiceTranscription.transcribe(context, recording)
+            if (!hears && words == null) {
+                notices.post(str(R.string.chat_vm_voice_not_understood_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+                return@withLock
+            }
+            saved = sendChat(words.orEmpty(), emptyList(), voice = recording)
+        } finally {
+            withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+                recording.pcm.delete()
+                if (!saved) recording.wav.delete()
+            }
+        }
+    } }
+
     /** True when [sent] (the message already shown) was saved. */
     private suspend fun sendNow(text: String, files: List<Attachment>, sent: Message?): Boolean {
         // No model chosen in a chat that needs one: nothing is sent and nothing is saved; the draft stays.
@@ -1524,7 +1601,7 @@ constructor(
     }
 
     /** True when the message was saved. [sent]: the message shown at the tap (its id and time are kept). */
-    private suspend fun sendChat(text: String, files: List<Attachment>, sent: Message? = null): Boolean {
+    private suspend fun sendChat(text: String, files: List<Attachment>, sent: Message? = null, voice: dev.flak.ai.domain.voice.VoiceRecording? = null): Boolean {
         if (files.isEmpty() && isClearCommand(text)) { clearContext(); return false }
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
         // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
@@ -1564,6 +1641,7 @@ constructor(
                 role = "user",
                 text = text,
                 images = JSONArray(imagesOut.map { it.value }).toString(),
+                audio = voice?.audioJson() ?: "{}",
                 meta = JSONObject().apply {
                     if (videosOut.isNotEmpty()) put("videos", JSONArray(videosOut.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.mime).put("size", it.size) }))
                     if (documents.isNotEmpty()) put("files", JSONArray(documents.map { JSONObject().put("name", it.name).put("path", it.path).put("mime", it.sourceMime).put("size", it.size)
@@ -1573,7 +1651,7 @@ constructor(
                 }.toString(),
             )
         )
-        consumeDraft(c, text.ifBlank { files.firstOrNull()?.name.orEmpty() }, clearField = sent == null)
+        consumeDraft(c, text.ifBlank { files.firstOrNull()?.name ?: if (voice != null) str(R.string.chat_vm_voice_title) else "" }, clearField = sent == null && voice == null)
         if (target == null) rooms?.userSpoke(c.id, chatSettings())
         else {
             // The reply is written under the «Пише…» row already shown (UI-23); the row goes when the turn ends without it.

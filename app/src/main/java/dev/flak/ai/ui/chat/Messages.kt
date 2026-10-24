@@ -403,6 +403,9 @@ fun UserBubble(
                     )
                 }
             }
+        // VOICE-01: the user's own voice message plays with the voice player; its words, as recognised, are the bubble below.
+        if (dev.flak.ai.domain.voice.userVoice(message.audio) != null)
+            Box(Modifier.padding(bottom = 6.dp).widthIn(max = 280.dp).testTag("user-voice")) { VoiceSection(message) {} }
         // VIDEO-01: the user's own video plays in the chat with the generated videos' player.
         meta.videos.forEach { value ->
             Box(Modifier.padding(bottom = 6.dp).widthIn(max = 260.dp).testTag("user-video").semantics { contentDescription = videoLabel }) { GeneratedVideo(value) }

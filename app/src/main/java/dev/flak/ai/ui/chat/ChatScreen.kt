@@ -122,6 +122,12 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         }
     val voiceIntent = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) }
     val voiceAvailable = remember { voiceIntent.resolveActivity(context.packageManager) != null }
+    // VOICE-01: the microphone is asked for when the user first records; a refusal says why it is needed.
+    val micDenied = stringResource(R.string.chat_voice_permission)
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.startVoice() else android.widget.Toast.makeText(context, micDenied, android.widget.Toast.LENGTH_LONG).show()
+    }
+    val recordingMs by vm.recordingMs.collectAsStateWithLifecycle()
     val actions =
         ComposerActions(
             onDraft = vm::updateDraft,
@@ -145,6 +151,12 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onVoice = if (voiceAvailable) ({ runCatching { voice.launch(voiceIntent) } }) else null,
             onPickModel = callbacks.pickModel,
             onRequestPreset = vm::chooseRequestPreset,
+            onRecordStart = {
+                if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) vm.startVoice()
+                else runCatching { microphone.launch(android.Manifest.permission.RECORD_AUDIO) }
+            },
+            onRecordCancel = vm::cancelVoice,
+            onRecordSend = { vm.finishVoice() },
         )
     val rememberAction: ((Message) -> Unit)? =
         if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER ||
@@ -215,6 +227,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             savedViewport = vm.viewport(state.conversation?.id),
             onViewportChange = { id, viewport -> vm.saveViewport(id, viewport) },
             smoothKeyboard = smoothKeyboard,
+            recordingMs = recordingMs,
         )
     }
 }
@@ -240,6 +253,8 @@ fun ChatScreen(
     onViewportChange: (String?, ChatViewport) -> Unit = { _, _ -> },
     /** ExperimentalFeature.SMOOTH_KEYBOARD. */
     smoothKeyboard: Boolean = false,
+    /** VOICE-01: how long the voice message being recorded has run, or null. */
+    recordingMs: Long? = null,
 ) {
     val items = remember(state.messages) { chatItems(state.messages) }
     // The composer and the top bar never read the messages: they get the same instance while nothing
@@ -387,7 +402,7 @@ fun ChatScreen(
                 val fadePx = with(density) { ChatSurfaceTokens.composerFade.roundToPx() }
                 Box(Modifier.fillMaxWidth().onSizeChanged { if (composerHeight != it.height + fadePx) composerHeight = it.height + fadePx }) {
                     // Composer aligns with the readable chat column on wide windows.
-                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp), stateField = smoothKeyboard)
+                    Composer(chrome, draft, draftGeneration, actions, Modifier.align(Alignment.BottomCenter).testTag("composer").readableWidth(ContentWidth.Chat + ChatSurfaceTokens.composerSideInset * 2).padding(start = ChatSurfaceTokens.composerSideInset, end = ChatSurfaceTokens.composerSideInset, top = 4.dp).padding(bottom = if (LocalWindowLayout.current.shortHeight) 4.dp else 8.dp), stateField = smoothKeyboard, recordingMs = recordingMs)
                 }
               }
             }

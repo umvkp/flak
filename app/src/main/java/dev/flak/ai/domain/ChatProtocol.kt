@@ -733,8 +733,8 @@ fun turnsJson(turns: List<Turn>, anthropic: Boolean): JSONArray =
     JSONArray(
         turns.map { t ->
             val content: Any =
-                if (t.images.isEmpty() && t.videos.isEmpty() && t.documents.isEmpty()) t.text
-                else if (t.images.isEmpty() && t.videos.isEmpty())
+                if (t.images.isEmpty() && t.videos.isEmpty() && t.audios.isEmpty() && t.documents.isEmpty()) t.text
+                else if (t.images.isEmpty() && t.videos.isEmpty() && t.audios.isEmpty())
                     // Text-only content stays a plain string: some OpenAI-compatible servers reject part arrays.
                     (t.documents.map { (n, d) -> documentText(n, d) } + listOf(t.text).filter { it.isNotEmpty() }).joinToString("\n\n")
                 else
@@ -771,6 +771,10 @@ fun turnsJson(turns: List<Turn>, anthropic: Boolean): JSONArray =
                         if (!anthropic) t.videos.forEach { video ->
                             put(JSONObject().put("type", "video_url").put("video_url", JSONObject().put("url", video)))
                         }
+                        // VOICE-01: OpenRouter's audio part; the context sends one only to a model whose catalog lists audio input.
+                        if (!anthropic) t.audios.forEach { audio ->
+                            put(JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", audio).put("format", "wav")))
+                        }
                         t.documents.forEach { (n, d) -> put(JSONObject().put("type", "text").put("text", documentText(n, d))) }
                         if (t.text.isNotEmpty()) put(JSONObject().put("type", "text").put("text", t.text))
                     }
@@ -783,6 +787,7 @@ fun requestSummary(messages: JSONArray, adapter: String): JSONObject {
     var text = 0
     var images = 0
     var videos = 0
+    var audios = 0
     val mimes = JSONArray()
     for (i in 0 until messages.length()) {
         when (val c = messages.optJSONObject(i)?.opt("content")) {
@@ -800,6 +805,10 @@ fun requestSummary(messages: JSONArray, adapter: String): JSONObject {
                             images++
                             mimes.put(part.optJSONObject("source")?.optString("media_type")?.ifBlank { "url" } ?: "url")
                         }
+                        "input_audio" -> {
+                            audios++
+                            mimes.put("audio/" + (part.optJSONObject("input_audio")?.optString("format") ?: "wav"))
+                        }
                         "video_url" -> {
                             videos++
                             mimes.put(part.optJSONObject("video_url")?.optString("url")?.substringAfter("data:")?.substringBefore(';') ?: "url")
@@ -808,7 +817,7 @@ fun requestSummary(messages: JSONArray, adapter: String): JSONObject {
                 }
         }
     }
-    return JSONObject().put("adapter", adapter).put("textParts", text).put("imageParts", images).put("videoParts", videos).put("imageMimes", mimes)
+    return JSONObject().put("adapter", adapter).put("textParts", text).put("imageParts", images).put("videoParts", videos).put("audioParts", audios).put("imageMimes", mimes)
 }
 
 /** Finish reason FlaK records when the provider marked the reply as the model's refusal. */

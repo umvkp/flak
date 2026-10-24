@@ -758,7 +758,7 @@ constructor(
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
         val assembled = assembler.assemble(scopeNow, ContextAssembler.Options(
             strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
-            regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision, videoInput = info.capabilities.videoInput,
+            regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision, videoInput = info.capabilities.videoInput, audioInput = info.capabilities.audio,
             // A shared chat goes on after the user's line: each member reads what the others said since, not only the user's
             // line (Pixel 10 rc.16, 16:19: Yulia and Ksyusha greeted the user's «Ау» by turns, each blind to the other, ROOM-08).
             throughLatest = scopeNow.conversation.kind == ConversationType.ROOM,

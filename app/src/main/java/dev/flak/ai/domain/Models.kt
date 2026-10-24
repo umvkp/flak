@@ -112,7 +112,9 @@ data class CatalogModel(
 data class Turn(val role: String, val text: String, val images: List<String> = emptyList(), val documents: List<Pair<String, String>> = emptyList(), val perTurn: Boolean = false,
     val note: Boolean = false,
     /** Videos the user attached to this turn, as data URLs (VIDEO-01). */
-    val videos: List<String> = emptyList())
+    val videos: List<String> = emptyList(),
+    /** The user's voice message, base64 WAV, for a model that hears audio (VOICE-01). */
+    val audios: List<String> = emptyList())
 
 data class ToolSpec(val name: String, val description: String, val schema: JSONObject)
 
