@@ -1,3 +1,8 @@
+## 8.0.6 (2026-10-24, VERSION_CODE 222): video frames for a model without video input
+
+- VIDEO-02 (the remaining point of the user's 22.10 request): a model that sees images but not video gets up to six frames (≤ 640 px) with their times and FlaK's note (no sound, nothing between the frames), in `Context` where video reaches a model (`VideoFrames`); a model that sees neither is named, nothing sent. The rest of that request: video (VIDEO-01), the top-bar overlap (UI-29), photos (earlier IMG work) — done.
+- 8.0.6/222 from `e2d3248b`: APK SHA-256 `050d66e244bd5f08ea641cd554cf6f5f0441fe3573ef547bedb6ec2b2d62115e` (GriM v2), `releases/FlaK-8.0.6/`; full suite 2201 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed (phone not connected), not pushed. Still on the phone: Ksyusha without «каві».
+
 ## 8.0.5 (2026-10-24, VERSION_CODE 221): the user's complaints of 24.10 and the chosen fixes
 
 - MEM-16: a standing memory of his (MEM-13) travels with every turn, also while his line is still in the history (`withoutEchoedMemories` dropped it as an echo; every request to swear in 13–22.10 held 1–3 replies). REP-05: swearing is never named as her repeated words.
