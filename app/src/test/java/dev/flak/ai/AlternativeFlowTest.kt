@@ -239,6 +239,43 @@ class AlternativeFlowTest {
     }
 
     /**
+     * IMG-65 (the user, 2026-10-24: «Дозволяю змінити заморожену «Альтернативу»: рядок одягу («The outfit must visibly differ… do
+     * not add coverage by default») переписується разом із запитом, композицією й сценою. Інші рядки як зараз.»). Ksyusha's prompt
+     * Seedream 4.5 refused at 07:27, as it went out: her outfit changed from the bed to the shower, so it carried the wardrobe line;
+     * the rewrite at 07:28 covered her with her hand and the mist and kept «do not add coverage by default».
+     */
+    @Test fun anAlternativeRewritesTheWardrobeLineWithTheScene() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        suspend fun askFor(prompt: String): String {
+            val c = Conversation.main().also { dao.save(it) }
+            val user = Message(conversationId = c.id, role = "user", text = "Ксюш покажнш мені попу з душу? ", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+            val payload = JSONObject().put("providerId", "or").put("modelId", "bytedance-seed/seedream-4.5").put("prompt", prompt)
+                .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+            val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+                meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "CHARACTER_PHOTO")
+                    .put("originalIntent", user.text).put("finalPrompt", prompt)
+                    .put("request", JSONObject().put("intent", "CHARACTER_PHOTO").put("providerPayload", payload))).toString()).also { dao.save(it) }
+            session.open(c.id)
+            val vm = vm()
+            suggestion = "rewritten"
+            val before = helperBodies.size
+            vm.suggestAlternative(failed)
+            vm.waitFor { it is ChatViewModel.Alternative.Ready }
+            vm.dismissAlternative()
+            return helperBodies.drop(before).last()
+        }
+        val refused = "Subject: Ксюша, a young adult woman — her face exactly as in the face reference images: same face shape, features, eye colour, skin tone and apparent age; the reference images give only her face, her body, figure and proportions are as Appearance below says; her expression, gaze, head angle and facial lighting are this photo's, not the references'; outfit, hair, pose, light, background and camera angle may change.\nAppearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди.\nReference images, in order: 1: Ксюша's face — the identity to keep exactly; 2: look reference for Ксюша — use only for the look; never take the face from it.\nRequested for this photo: moved to the shower, undressed under the running water, seen from behind with a glance back over her shoulder\nComposition: three-quarter shot from behind at a slight angle, the camera a step back at about her hip level, her back and the curve of her bottom in view, the tiled shower and misted glass behind and around her. This is what the photo shows and from where; it outranks the defaults below.\nScene continuity: place: bathroom, tiled walls and a shower with a glass screen, water running, mist on the surfaces; action: standing in the shower under the running water; outfit: undressed in the shower, water running over her back and the curve of her bottom; pose: standing under the shower with her back to the camera, her body turned three-quarters away, glancing back over her shoulder; light: soft light through the misted glass, gentle and low-contrast, catching the water on her skin. Latest request overrides these defaults.\nAnother natural moment in the current scene: keep the place and the objects in it; follow the composition above.\nThe outfit must visibly differ from the previous photo; keep the latest requested wardrobe direction and do not add coverage by default.\nWho is in the photo: Ксюша — the action, pose and objects above are Ксюша's own; no one else is in the frame.\nPoint of view: an unseen photographer; nobody in the frame holds the camera.\nCamera height: at her eye level or lower, never looking down at her.\nExpression: relaxed, a small knowing smile as she glances back\nStyle: RAW-like phone snapshot of a real moment, not a photoshoot: the place's own light, no extra polish; skin, hair and fabric as a phone records them at this distance, no beauty smoothing, plastic skin or studio look.\nAnatomy: every person in the photo has one head, two arms, two hands with five fingers each and two legs, each limb joined to its own body; no extra, floating, merged or cut-off limbs, hands or fingers."
+        val asked = askFor(refused)
+        assertTrue("the wardrobe line is rewritten with the scene: $asked",
+            asked.contains("The line «The outfit must visibly differ from the previous photo…» is one of them") && asked.contains("no longer says not to add coverage"))
+        // A prompt without that line is asked exactly as before.
+        val kept = askFor(refused.lines().filterNot { it.startsWith("The outfit must visibly differ") }.joinToString("\n"))
+        assertFalse(kept, kept.contains("The line «The outfit must"))
+        assertTrue(kept, kept.contains("Rewrite every line that says it (the request, composition, scene and clothing lines)"))
+    }
+
+    /**
      * Contract IMG-07 (the user, 2026-10-14: «у вікні «Альтернативний запит» FlaK показує фактично початкову репліку
      * користувача, а не сформований промпт»). A refusal recorded with the request as it went out: the dialog edits the
      * prompt the generator got, and the confirmed wording goes to that generator in place of the refused card, with the same
