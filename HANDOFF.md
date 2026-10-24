@@ -1,3 +1,9 @@
+## 8.0.11 (2026-10-24, VERSION_CODE 227): the character photo pipeline refactor
+
+- The user: «зроби повний рефакторинг генерації фото в персонажах»; «Так, переробляй» to the frozen-pipeline question (one brief, the alternative by dressed or not, a prompt per generator), no preference on the brief model and auto-retry (an optional setting; no automatic paid retry). `docs/AUDIT_2026-10-23.md` § 15.
+- IMG-67: one scene brief — the unasked others (`PoseWords.withoutOthers`) and display words (`PoseWords.inCameraWords`) are fixed in its answer, no second/third request; `ModelSlot.PHOTO_BRIEF` («Модель для опису фото», Settings → Models) writes the brief when set; a failed brief is `SCENE_NOT_PREPARED`/`NOT_SENT`, never «UNKNOWN». IMG-68: a dressed frame's alternative rewrites words, covers nothing. IMG-69: FLUX gets no negations (`ImagePromptBudget.forGenerator`). Fingerprint unchanged (`f4716365…`), tag `photo-frozen-8.0.11` (local).
+- 8.0.11/227 from `c95ebd14`: APK SHA-256 `3b4f227e0db7498845a8e6e79da04ba04ece6da3f2065f6fe2680f465a29db73` (GriM v2), `releases/FlaK-8.0.11/`; full suite 2214 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.9 (data kept, adb over Wi-Fi, not launched — the user was in a call). Not pushed. The 4 paid test generations are still to do.
+
 ## 8.0.10 (2026-10-24, VERSION_CODE 226): the photo prompt says only what is needed
 
 - FLUX.2 Max and FLUX 3 Image refused Ksyusha in a T-shirt and shorts as «sexual or adult content» within 11 s (BFL's prompt filter) — prompt 2 284 characters with the profile's «features: full breasts»; the same prompt without that line passed the text filter at 11:34 (the answer was lost to a dropped connection), `docs/AUDIT_2026-10-23.md` § 14. «Альтернатива» turned the dressed frame into «chest covered by her forearm» (proposed, not changed: rewrite words, not cover, when the frame is dressed — frozen, needs permission).
