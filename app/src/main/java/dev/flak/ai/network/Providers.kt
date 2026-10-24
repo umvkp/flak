@@ -787,7 +787,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                     body.put(
                         "input_references",
                         JSONArray(
-                            request.references.map {
+                            request.references.map { if (ImageInput.jpegOnly(info.id)) ImageInput.asJpeg(it) else it }.map {
                                 JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))
                             }
                         ),
@@ -932,7 +932,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             imageConfig.put("image_size", it)
             params.remove("resolution")
         }
-        val turns = listOf(Turn("user", request.prompt, request.references))
+        val turns = listOf(Turn("user", request.prompt, request.references.map { if (ImageInput.jpegOnly(request.model.id)) ImageInput.asJpeg(it) else it }))
         val chat =
             ChatRequest(
                 request.model.id,
@@ -1195,6 +1195,27 @@ object ImageInput {
             at(4, 'f'.code, 't'.code, 'y'.code, 'p'.code) && (at(8, 'h'.code, 'e'.code, 'i'.code) || at(8, 'h'.code, 'e'.code, 'v'.code) || at(8, 'm'.code, 'i'.code, 'f'.code) || at(8, 'a'.code, 'v'.code, 'i'.code)) -> if (at(8, 'a'.code, 'v'.code, 'i'.code)) "image/avif" else "image/heic"
             else -> null
         }
+    }
+
+    /**
+     * IMG-70: OpenAI's image models on OpenRouter's images API refused a PNG reference as «unsupported mimetype
+     * ('image\\/png')» while the JPEG beside it passed (Pixel 10, 8.0.12, GPT Image 2, Ksyusha's «5939.png»). FlaK's data
+     * URL was a real PNG labelled image/png; the label is lost on the way to OpenAI. Their references go as JPEG, through the
+     * images API and the chat image models (`openai/gpt-5-image…`) alike.
+     */
+    fun jpegOnly(modelId: String): Boolean = modelId.startsWith("openai/")
+
+    /** A PNG data URL as JPEG (quality 92); transparency is laid on white. Anything else, or a PNG that cannot be read, as it is. */
+    fun asJpeg(dataUrl: String): String {
+        if (!dataUrl.startsWith("data:image/png;")) return dataUrl
+        val bytes = runCatching { android.util.Base64.decode(dataUrl.substringAfter(','), android.util.Base64.DEFAULT) }.getOrNull() ?: return dataUrl
+        val png = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return dataUrl
+        val flat = android.graphics.Bitmap.createBitmap(png.width, png.height, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(png, 0f, 0f, null) }
+        val out = java.io.ByteArrayOutputStream()
+        flat.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+        png.recycle(); flat.recycle()
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     data class Prepared(val mime: String, val bytes: ByteArray, val width: Int, val height: Int, val reencoded: Boolean)

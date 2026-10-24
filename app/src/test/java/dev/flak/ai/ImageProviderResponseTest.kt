@@ -18,8 +18,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ImageProviderResponseTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     private val client by lazy { ProviderClient(FakeCredentials(context), TestServer.client()) }
@@ -103,5 +105,38 @@ class ImageProviderResponseTest {
         assertFalse(message, message.contains("x".repeat(60)))
         assertTrue(error.raw.contains("moderation_blocked"))
         assertEquals(1, TestServer.requests.size)
+    }
+
+    /** IMG-70: GPT Image 2 on OpenRouter refused Ksyusha's PNG reference as «unsupported mimetype», the JPEG beside it passed. */
+    @Test fun anOpenAiImageModelGetsItsPngReferencesAsJpegOthersAsTheyAre() = runBlocking {
+        val bitmap = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.TRANSPARENT) }
+        val pngBytes = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val png = "data:image/png;base64," + android.util.Base64.encodeToString(pngBytes, android.util.Base64.NO_WRAP)
+        val jpeg = "data:image/jpeg;base64,/9j/AAAA"
+        TestServer.handler = { MockResponse().setBody("""{"data":[{"b64_json":"AQID","media_type":"image/png"}]}""") }
+        fun sent() = JSONObject(TestServer.requests.last().body.clone().readUtf8()).getJSONArray("input_references")
+            .let { refs -> (0 until refs.length()).map { refs.getJSONObject(it).getJSONObject("image_url").getString("url") } }
+
+        val openAi = ModelInfo.parse(JSONObject().put("id", "openai/gpt-image-2").put("_api", "images"))
+        client.generateImages(provider, ImageRequest(openAi, "prompt", references = listOf(jpeg, png)))
+        val toOpenAi = sent()
+        assertEquals(jpeg, toOpenAi[0])
+        assertTrue(toOpenAi[1].startsWith("data:image/jpeg;base64,"))
+        val decoded = android.util.Base64.decode(toOpenAi[1].substringAfter(','), android.util.Base64.DEFAULT)
+        assertEquals(0xFF.toByte(), decoded[0]); assertEquals(0xD8.toByte(), decoded[1])
+        val flat = android.graphics.BitmapFactory.decodeByteArray(decoded, 0, decoded.size)
+        assertEquals(8, flat.width)
+        assertEquals(android.graphics.Color.WHITE, flat.getPixel(4, 4) or 0x00030303)
+
+        client.generateImages(provider, ImageRequest(model, "prompt", references = listOf(jpeg, png)))
+        assertEquals(listOf(jpeg, png), sent())
+
+        TestServer.handler = { MockResponse().setBody("""{"choices":[{"message":{"images":[{"image_url":{"url":"data:image/png;base64,AQID"}}]}}]}""") }
+        val chatImage = ModelInfo.parse(JSONObject().put("id", "openai/gpt-5-image").put("_api", "chat"))
+        client.generateImages(provider, ImageRequest(chatImage, "prompt", references = listOf(png)))
+        val parts = JSONObject(TestServer.requests.last().body.clone().readUtf8()).getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        val urls = (0 until parts.length()).map { parts.getJSONObject(it) }.filter { it.optString("type") == "image_url" }.map { it.getJSONObject("image_url").getString("url") }
+        assertEquals(1, urls.size)
+        assertTrue(urls[0].startsWith("data:image/jpeg;base64,"))
     }
 }
