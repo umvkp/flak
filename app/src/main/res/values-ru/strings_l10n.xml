@@ -55,6 +55,7 @@
     <string name="images_unavailable">Изображение больше недоступно</string>
     <string name="model_slot_text">Текст</string>
     <string name="model_slot_embeddings">Эмбеддинги</string>
+    <string name="model_slot_photo_brief">Описание фото</string>
     <string name="media_module_photo">Фото</string>
     <string name="support_supported">Поддерживается</string>
     <string name="support_unsupported">Не поддерживается</string>

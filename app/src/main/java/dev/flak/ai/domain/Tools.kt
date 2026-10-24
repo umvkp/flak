@@ -716,7 +716,7 @@ constructor(
         }
         val identityReferenceAvailable = labelsToSend.any { it.startsWith("IDENTITY_") }
         var outgoingPrompt = frozen?.optString("prompt")?.takeIf { it.isNotBlank() }
-            ?: dev.flak.ai.domain.visual.ImagePromptBudget.prepare(prompt, info, identityReferenceAvailable = identityReferenceAvailable)
+            ?: dev.flak.ai.domain.visual.ImagePromptBudget.prepare(dev.flak.ai.domain.visual.ImagePromptBudget.forGenerator(prompt, info), info, identityReferenceAvailable = identityReferenceAvailable)
         trace?.let {
             it.finalPrompt = outgoingPrompt
             it.promptLimit = dev.flak.ai.domain.visual.ImagePromptBudget.limit(info) ?: 0

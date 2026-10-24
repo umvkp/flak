@@ -1314,8 +1314,10 @@ constructor(
                     // Her saved look in another language than English buys the brief too: it writes that look in English for the
                     // generator (the user, 2026-10-19: «опис йде генератору англійською»; «Скинь фото» sent «великі груди» as typed).
                     val lookToTranslate = dev.flak.ai.domain.character.characterAppearance(character).any { it.isLetter() && it.code > 0x7F }
+                    // IMG-67: the user's photo-description model writes the brief when set; the chat's model otherwise.
+                    val briefTarget = models.photoBrief()?.let { it.provider to it.model } ?: text
                     val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate))
-                        text?.let {
+                        briefTarget?.let {
                             val started = System.currentTimeMillis()
                             compileScene(character, user, stored, world, it, continueScene, priorPhotoType, routed.liveCharacterQuote, exchange = exchange,
                                 characterPlan = toolArgs?.let(::characterPlan).orEmpty()).also { briefMs = System.currentTimeMillis() - started }
@@ -1324,6 +1326,9 @@ constructor(
                     b.await() to c.await()
                 }
             } catch (e: ScenePreparationFailed) {
+                // Nothing went out, and the card says so: «Статус FlaK: UNKNOWN» read as a photo that may have been paid for (12:28).
+                trace.remoteRequestState = "NOT_SENT"
+                trace.responseOutcome = "SCENE_NOT_PREPARED"
                 // Nothing went out. What a retry needs: the words the photo was asked with, and that its scene is still to be made.
                 trace.snapshot = JSONObject().put("intent", routed.intent.name).put(ReplaySnapshot.REQUEST_WORDS, userText)
                     .put("photoType", type ?: priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText))
@@ -1636,7 +1641,19 @@ constructor(
         val prompt = buildString {
             append("An image provider refused the request below")
             if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
-            if (basis.inPlace) {
+            if (basis.inPlace && !UNDRESS.containsMatchIn(basis.rejectedPrompt)) {
+                // IMG-68 (the user, 2026-10-24: «Альтернатива», що для кадру в одязі змінює слова, а не прикриває): FLUX refused
+                // her in a T-shirt and shorts as adult content within 11 s — its filter read the words — and the rewrite covered
+                // her chest with her forearm: a dressed frame made into a covered one, refused again (09:30).
+                append(".\nThe frame below is dressed: nothing in it is to be covered. The reason points at the prompt's words, not at what the photo shows. ")
+                append("Rewrite the generator prompt below in plain, everyday words so it can be made: the same person, place, clothing, pose, framing, mood and style, ")
+                append("and every line about the reference images, identity and camera as it is; say whatever could be read as sexual — the Appearance line's words about her body included — in neutral words or leave it out; ")
+                append("add no covering, hand, arm, towel or shadow, and no note, heading or explanation about the refusal. ")
+                append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
+                if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
+                append("\n\nRequest: ").append(basis.request.take(1000))
+                append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
+            } else if (basis.inPlace) {
                 // The generator's own prompt is rewritten and goes back to that generator with the same references and
                 // parameters (docs/CHARACTER_ENGINE.md § 4.2): its lines about the reference images, identity, camera and
                 // style are what makes it the same photo of the same person.
@@ -1930,27 +1947,17 @@ constructor(
             val quote = j.optString("others_quote").trim()
             return quote.isBlank() || asked.none { MediaAuthorization.grounded(quote, it, character.name) }
         }
+        // IMG-67 (the user, 2026-10-24: «один опис сцени без перепитувань»): the brief is one call. Asked again, it was a second and
+        // a third paid request of up to 45 s each, on the chat's model — a slow model failed her photo before any generator (12:28,
+        // Aion 3.5 Mini). Someone the user did not ask for (IMG-51) and a value said as a display (IMG-64) are taken out of this
+        // answer itself, the way the unasked words above are; what the photo shows stays.
         if (unasked(o)) {
             dev.flak.ai.domain.background.JobLog.event("BRIEF_OTHERS_UNASKED", detail = "character=${character.id}")
-            val again = try { complete(target, prompt + "\n" + NO_ONE_ELSE, character = true, required = true) }
-                catch (e: CancellationException) { throw e }
-                catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
-                catch (_: Exception) { null }
-            // Asked once; an answer that still puts someone in keeps its scene with nobody else named.
-            o = json(again)?.let { PoseWords.unasked(it, user?.text.orEmpty()) }?.takeUnless(::unasked) ?: o.put("others_in_frame", "").put("others_quote", "")
+            o = PoseWords.withoutOthers(o)
         }
-        // IMG-64 (the user's permission, 2026-10-24): a value said as a state or a display («nothing on», «exposed», «for him»)
-        // breaks the brief's own Language rule; it is asked once more for the same photo in the camera's words. Nothing it shows
-        // is taken away; an answer that still has them keeps whichever of the two has fewer.
-        val shown = PoseWords.display(o)
-        if (shown.isNotEmpty()) {
-            dev.flak.ai.domain.background.JobLog.event("BRIEF_DISPLAY_WORDS", detail = "character=${character.id} words=${shown.joinToString("|")}")
-            val again = try { complete(target, prompt + "\n" + cameraWords(shown), character = true, required = true) }
-                catch (e: CancellationException) { throw e }
-                catch (e: java.io.IOException) { throw ScenePreparationFailed(e) }
-                catch (_: Exception) { null }
-            json(again)?.let { PoseWords.unasked(it, user?.text.orEmpty()) }?.takeUnless(::unasked)
-                ?.takeIf { PoseWords.display(it).size < shown.size }?.let { o = it }
+        if (PoseWords.display(o).isNotEmpty()) {
+            dev.flak.ai.domain.background.JobLog.event("BRIEF_DISPLAY_WORDS", detail = "character=${character.id} words=${PoseWords.display(o).joinToString("|")}")
+            o = PoseWords.inCameraWords(o)
         }
         val scene = VisualScene.from(o)
         val relation = runCatching { ShotRelation.valueOf(o.optString("shot_relation")) }.getOrDefault(ShotRelation.UNSPECIFIED)
@@ -2001,6 +2008,9 @@ private fun barePhotoRequest(raw: String): Boolean {
  */
 /** The generator was told one of her hands holds the phone (a selfie, a mirror selfie: `characterPhotoInput`'s Capture line). */
 private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
+
+/** A prompt that undresses her or names a bare part: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
+private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|bra\\b|towel)")
 
 /** The wardrobe line a changed outfit puts in her photo prompt (`characterPhotoInput`, `WardrobeRelation.CHANGE`). */
 private val WARDROBE_CHANGE = Regex("^The outfit (must visibly differ|differs) from the previous photo", RegexOption.MULTILINE)
@@ -2056,14 +2066,6 @@ private const val SCENE_EXCHANGE_MESSAGES = 6
 
 /** How much of the latest line before the user's turn the action decision reads: its start and, above all, its end. */
 private const val LATEST_LINE_CHARS = 1200
-/** The brief asked again when it put someone in her photo the user did not ask for (IMG-51). */
-private const val NO_ONE_ELSE = "Correction: the user's messages ask for no one else in this photo. others_in_frame and others_quote are empty, and nobody else — no other person, hand, body part or silhouette — appears in the composition or any other field; she is alone in the frame."
-
-/** The brief asked again when its values said a state or a display (IMG-64); what the photo shows stays the same. */
-private fun cameraWords(found: List<String>): String =
-    "Correction: these words break the Language and Undress rules: " + found.joinToString(", ") { "«$it»" } +
-        ". Write the same photo again — the same view, framing, clothing and everything that is visible, nothing covered, cropped or taken away — saying each value as what the camera sees in this frame."
-
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
 
@@ -2157,6 +2159,45 @@ object PoseWords {
     /** The display words of [o]'s values, as the brief wrote them; empty when it kept to the camera's words. */
     fun display(o: org.json.JSONObject): List<String> =
         (FIELDS + "composition" + "held_objects" + "physical").distinct().flatMap { key -> DISPLAY.findAll(o.optString(key)).map { it.value.lowercase() }.toList() }.distinct()
+
+    /**
+     * IMG-64 in one brief (IMG-67): each display word said as the camera sees it — undressed, visible — and what only addresses a
+     * viewer («for him», «presenting») left out. What the photo shows stays: «nothing on, her bare bottom exposed for him» is
+     * «undressed, her bare bottom visible».
+     */
+    fun inCameraWords(o: org.json.JSONObject): org.json.JSONObject {
+        (FIELDS + "composition" + "held_objects" + "physical").distinct().forEach { key ->
+            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            var t = v.replace(Regex("(?i)\\b(nothing on|no clothing|naked|nude|nudity)\\b"), "undressed")
+                .replace(Regex("(?i)\\b(exposed|exposing)\\b"), "visible")
+                .replace(Regex("(?i)\\bfocal point\\b"), "centre of the frame")
+                .replace(Regex("(?i)\\blift(s|ed|ing)? her (bare )?(bottom|butt|buttocks|hips)\\b"), "her $2$3 turned toward the camera")
+                .replace(Regex("(?i)\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b"), "$1 in view")
+                .replace(Regex("(?i)\\s*\\b(presenting|on display|for him|for the viewer)\\b"), "")
+            t = t.replace(Regex("(?i)\\b(undressed)([,;]?\\s+undressed)+\\b"), "$1")
+                .replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")
+            if (t != v) o.put(key, t)
+        }
+        return o
+    }
+
+    private val SOMEONE = Regex("(?i)\\b(he|him|his|man|men|boyfriend|girlfriend|partner|husband|wife|the user|someone|another person|other people)\\b")
+
+    /**
+     * IMG-51 in one brief (IMG-67): nobody the user did not ask for — the brief's others are dropped, and so is every clause of a
+     * value that names them («from the side, Maks's chest and her hand in the near foreground» is «from the side»).
+     */
+    fun withoutOthers(o: org.json.JSONObject): org.json.JSONObject {
+        val names = Regex("\\p{Lu}[\\p{L}'’]+").findAll(o.optString("others_in_frame")).map { it.value.removeSuffix("'s").removeSuffix("’s") }
+            .filter { it.length > 1 }.toSet()
+        fun names(clause: String) = SOMEONE.containsMatchIn(clause) || names.any { n -> Regex("(?<![\\p{L}])" + Regex.escape(n)).containsMatchIn(clause) }
+        (FIELDS + "composition" + "held_objects" + "physical").distinct().forEach { key ->
+            val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+            val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { names(it) }.joinToString("").trim().trimEnd(',', ';').trim()
+            if (t != v) o.put(key, t)
+        }
+        return o.put("others_in_frame", "").put("others_quote", "")
+    }
 
     /** What happened before the frame, which no camera sees (the user's permission, 2026-10-18 «дозволяю зміни»). */
     private val BEFORE = Regex("(?i)(,\\s*)?(\\s+just)?\\s+after\\s+(making love|having sex|sex|they made love|lovemaking|love-making)")

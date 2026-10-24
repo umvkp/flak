@@ -972,6 +972,7 @@ constructor(
                 ModelSlot.IMAGE -> modelResolver.image(scope)
                 ModelSlot.VIDEO -> modelResolver.video(scope)
                 ModelSlot.RESEARCH -> modelResolver.research(scope)
+                ModelSlot.PHOTO_BRIEF -> modelResolver.photoBrief()
                 ModelSlot.EMBEDDING -> null
             }
         return resolved?.let { it.provider to it.model }

@@ -16,10 +16,16 @@ enum class ModelSlot(val key: String, val label: String) {
     IMAGE("imageModel", "Зображення"),
     VIDEO("videoModel", "Відео"),
     RESEARCH("researchModel", "Дослідження"),
+    /**
+     * IMG-67 (the user, 2026-10-24: the model that describes a character photo's scene): set, it writes every character photo's
+     * scene brief in place of the chat's model; unset, the chat's model does, as before. A slow or reasoning chat model failed the
+     * photo before any generator (12:28, Aion 3.5 Mini: «no answer in 45 s»).
+     */
+    PHOTO_BRIEF("photoBriefModel", "Опис фото"),
     EMBEDDING("embeddingModel", "Embeddings");
 
     fun enabled(values: Map<String, String>): Boolean = when (this) {
-        IMAGE -> MediaModule.PHOTO.enabled(values)
+        IMAGE, PHOTO_BRIEF -> MediaModule.PHOTO.enabled(values)
         VIDEO -> MediaModule.VIDEO.enabled(values)
         else -> true
     }
@@ -27,7 +33,8 @@ enum class ModelSlot(val key: String, val label: String) {
     fun accepts(info: ModelInfo): Boolean =
         when (this) {
             TEXT,
-            RESEARCH -> info.api == ModelApi.CHAT && info.capabilities.text
+            RESEARCH,
+            PHOTO_BRIEF -> info.api == ModelApi.CHAT && info.capabilities.text
             IMAGE -> info.capabilities.images
             VIDEO -> info.executableVideo
             EMBEDDING -> info.api == ModelApi.EMBEDDINGS || info.capabilities.embeddings

@@ -38,6 +38,7 @@ import dev.flak.ai.domain.visual.FidelityMode
     dev.flak.ai.data.ModelSlot.IMAGE -> R.string.model_filter_image
     dev.flak.ai.data.ModelSlot.VIDEO -> R.string.model_filter_video
     dev.flak.ai.data.ModelSlot.RESEARCH -> R.string.project_research
+    dev.flak.ai.data.ModelSlot.PHOTO_BRIEF -> R.string.model_slot_photo_brief
     dev.flak.ai.data.ModelSlot.EMBEDDING -> R.string.model_slot_embeddings
 }
 

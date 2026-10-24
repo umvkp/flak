@@ -16,6 +16,21 @@ internal object ImagePromptBudget {
         "Current scene|Scene continuity|Edit source assignments|Place|Action|Holding|Nearby|Posture|Pose|Expression|Clothing|Capture|Camera height|Style|Do not show|Latest user request):")
     private val useful = Regex("^(?:Gaze|Hair|Accessories|Camera|Light|Time):")
 
+    /**
+     * IMG-69 (the user, 2026-10-24: «промпт під особливості генератора»): a generator that reads no negation — FLUX, a diffusion
+     * model with a text encoder — draws what a «Do not show: hoodie, night» line names and reads «never above her» as «above her».
+     * For it the prompt says what is there: the «Do not show» line and the negative tails of a line are left out; the rest stays.
+     */
+    fun forGenerator(prompt: String, info: ModelInfo): String {
+        if (!readsNoNegation(info)) return prompt
+        return prompt.lines().filterNot { it.startsWith("Do not show:") }.joinToString("\n") { line ->
+            line.replace(Regex("[,;]\\s*(never|no|not|nobody|without)\\b[^,;.]*"), "").replace(Regex("\\s+\\."), ".")
+        }.trim()
+    }
+
+    /** FLUX (Black Forest Labs) takes the prompt as a description, not as instructions: negations are drawn. */
+    fun readsNoNegation(info: ModelInfo): Boolean = info.id.startsWith("black-forest-labs/", ignoreCase = true)
+
     fun limit(info: ModelInfo): Int? {
         val raw = info.raw
         val declared = listOf(raw.optInt("max_prompt_length"), raw.optInt("prompt_max_length"),

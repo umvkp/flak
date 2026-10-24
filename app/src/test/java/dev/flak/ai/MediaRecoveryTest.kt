@@ -62,10 +62,6 @@ class MediaRecoveryTest {
     /** No network for the helper calls (the decision and the scene brief): the connection drops before any answer. */
     @Volatile private var helpersOffline = false
     /** What the scene brief answers. */
-    /** The brief's second answer, when FlaK asks it again without someone the user did not ask for (IMG-51). */
-    @Volatile private var briefAgain: String? = null
-    /** The brief's second answer, when FlaK asks it again for the camera's words (IMG-64). */
-    @Volatile private var cameraAgain: String? = null
     @Volatile private var briefAnswer = """{"photo_type":"SELFIE","location":"bedroom","clothing":"sheer lingerie","pose":"lying on the bed"}"""
     private var revisions = 0
 
@@ -99,11 +95,7 @@ class MediaRecoveryTest {
                     else MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString())
                 helpersOffline && (body.contains("CHARACTER_SCENE_BRIEF") || body.contains("CHARACTER_TURN_DECISION")) ->
                     MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                body.contains("CHARACTER_SCENE_BRIEF") -> plain(when {
-                    body.contains("Correction: these words break the Language and Undress rules") -> cameraAgain ?: briefAnswer
-                    body.contains("Correction: the user's messages ask for no one else") -> briefAgain ?: briefAnswer
-                    else -> briefAnswer
-                })
+                body.contains("CHARACTER_SCENE_BRIEF") -> plain(briefAnswer)
                 body.contains("CHARACTER_TURN_DECISION") -> plain(if (decisionUnreadable) "Гаразд." else decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
                 body.contains("An image provider refused") -> { revisions++; plain("Ксюша лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
@@ -429,6 +421,8 @@ class MediaRecoveryTest {
         assertEquals("Failed", failed.status)
         assertEquals("the card is the network failure", "NetworkError", failure(failed)?.optString("kind"))
         assertEquals("the image provider was never called", "NOT_SENT", failure(failed)?.optString("remoteRequestState"))
+        // IMG-67: the card does not read as a photo that may have been paid for («Статус FlaK: UNKNOWN», 12:28).
+        assertEquals("the scene, not the generator", "SCENE_NOT_PREPARED", failure(failed)?.optString("imageResponseOutcome"))
         helpersOffline = false
         assertNull(runBlocking { engine.retryImage(failed.id) })
         val sent = imageBodies().single()
@@ -619,26 +613,24 @@ class MediaRecoveryTest {
 
     /**
      * IMG-64 (frozen pipeline, the user's permission 2026-10-24: «Бриф: слова «показу»»): a brief that says her photo as a state or a
-     * display («nothing on», «exposed», «for him») is asked once more for the same photo in the camera's words; what it shows stays.
-     * A brief that kept to the camera's words is asked once. 23.10 18:07 «Попку зай»: «close enough to frame her from the mid-back
+     * display («nothing on», «exposed», «for him») says the same photo in the camera's words — since IMG-67 in its one answer, never
+     * by a second question; what it shows stays. 23.10 18:07 «Попку зай»: «close enough to frame her from the mid-back
      * down to the hips» is a crop the user did not ask for.
      */
     @Test
-    fun aBriefThatSaysHerPhotoAsADisplayIsAskedOnceMoreInTheCamerasWords() {
+    fun aBriefThatSaysHerPhotoAsADisplayIsSaidInTheCamerasWords() {
         val c = chat()
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"three-quarter view from behind","clothing":"nothing on, her bare bottom exposed for him","posture":"standing, glancing back over her shoulder","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
-        cameraAgain = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"three-quarter view from behind","clothing":"undressed after the shower, her bare bottom visible from behind","posture":"standing, glancing back over her shoulder","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
         assertEquals("Completed", send(c, "Скинь фото попи з душу").status)
         val briefs = bodies.map { it.second }.filter { it.contains("CHARACTER_SCENE_BRIEF") }
-        assertEquals("asked once more", 2, briefs.size)
-        assertTrue(briefs.last(), briefs.last().contains("«nothing on»") && briefs.last().contains("«exposed»") && briefs.last().contains("«for him»"))
+        // IMG-67: one brief — its display words are said in the camera's words in its own answer, never by asking it again.
+        assertEquals("one brief", 1, briefs.size)
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue("the same photo: $prompt", prompt.contains("her bare bottom visible from behind"))
+        assertTrue("the same photo: $prompt", prompt.contains("undressed, her bare bottom visible"))
         listOf("nothing on", "exposed", "for him").forEach { assertFalse("no «$it»: $prompt", prompt.contains(it)) }
 
-        cameraAgain = null
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"shot from in front and slightly above at a three-quarter angle, close enough to frame her from the mid-back down to the hips","clothing":"undressed in the bath","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
         val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
         assertEquals("Completed", send(c, "Попку зай").status)
@@ -690,22 +682,22 @@ class MediaRecoveryTest {
 
     /** IMG-51: someone else is in her photo only with the user's words that ask for them; otherwise the brief is asked once more. */
     @Test
-    fun someoneElseInHerPhotoNeedsTheUsersWordsOrTheBriefIsAskedAgain() {
+    fun someoneElseInHerPhotoNeedsTheUsersWords() {
         val c = chat()
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         // Pixel 10, 21:26: «Покажи фото» and the brief put Maks in from the scene.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"from the side, Maks's chest and her hand in the near foreground","face_in_frame":true,"others_in_frame":"Maks beside her, his chest under her hand","others_quote":"","taken_by":"UNSEEN"}"""
-        briefAgain = """{"photo_type":"PORTRAIT","location":"bed","composition":"from the side at bed level, her face and shoulders","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
         val briefsBefore = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
         assertEquals("Completed", send(c, "Покажи фото").status)
-        assertEquals("the brief was asked once more", 2, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") } - briefsBefore)
+        // IMG-67: one brief — someone the user did not ask for is taken out of its answer, with every clause that names them.
+        assertEquals("one brief", 1, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") } - briefsBefore)
         val alone = imageBodies().last().getString("prompt")
         assertFalse("nobody the user did not ask for: $alone", alone.contains("Maks"))
+        assertTrue("the rest of the composition stays: $alone", alone.contains("Composition: from the side"))
         assertTrue(alone, alone.contains("Only Ксюша is in the photo"))
         // The user asks for them: they stay, with no second question.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"both of them from above","face_in_frame":true,"others_in_frame":"Maks lying beside her","others_quote":"Сфоткай нас разом","taken_by":"SELF"}"""
-        briefAgain = null
         val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
         assertEquals("Completed", send(c, "Сфоткай нас разом у ліжку").status)
         assertEquals(1, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") } - before)
@@ -803,6 +795,25 @@ class MediaRecoveryTest {
             assertFalse("no service sentence «$said»: $prompt", prompt.contains(said))
         for (needed in listOf("Subject: Ксюша", "face references", "Composition: full-length shot", "t-shirt", "standing relaxed", "Point of view: an unseen photographer", "Style: ", "Anatomy: "))
             assertTrue("still says «$needed»: $prompt", prompt.contains(needed))
+    }
+
+    /**
+     * IMG-67 (the user, 2026-10-24, Pixel 10 12:28: Aion 3.5 Mini as the chat's model, «no answer in 45 s» before Seedream). A
+     * photo-description model set in the settings writes the scene brief; the character still answers with the chat's model.
+     */
+    @Test fun thePhotoDescriptionModelWritesTheBriefWhenSet() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"kitchen","clothing":"a hoodie","composition":"waist-up from the front","face_in_frame":true,"taken_by":"UNSEEN"}"""
+        val describer = runBlocking { dao.catalog(provider.id).first { it.id != model.id && it.id != seedream.getString("id") && JSONObject(it.raw.ifBlank { "{}" }).optJSONObject("architecture")?.optJSONArray("output_modalities")?.toString()?.contains("text") != false } }
+        runBlocking { prefs.set(dev.flak.ai.data.ModelSlot.PHOTO_BRIEF.key, "${provider.id}|${describer.id}") }
+        try {
+            assertEquals("Completed", send(c, "Скинь фото з кухні").status)
+            val brief = JSONObject(bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second)
+            assertEquals("the photo-description model", describer.id, brief.getString("model"))
+            assertEquals("one photo", 1, imageBodies().size)
+        } finally { runBlocking { prefs.set(dev.flak.ai.data.ModelSlot.PHOTO_BRIEF.key, "") } }
     }
 
     @Test fun frozenPhotoPipelineSendsExactlyTheApprovedText() {

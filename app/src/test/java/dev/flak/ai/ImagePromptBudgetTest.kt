@@ -173,4 +173,27 @@ class ImagePromptBudgetTest {
         assertTrue("someone else's photo keeps its point of view: $taken", taken.contains("Point of view: the user takes it"))
         assertEquals(taken, 1, Regex(Regex.escape(activity)).findAll(taken).count())
     }
+
+    /**
+     * IMG-69 (the user, 2026-10-24: «промпт під особливості генератора»): FLUX reads no negation — a «Do not show» line and a
+     * «never …» or «no …» tail are words it draws. For it they are left out; every other line and generator keeps them.
+     */
+    @Test fun aGeneratorThatReadsNoNegationGetsOnlyWhatIsThere() {
+        val prompt = listOf(
+            "Subject: Ксюша, a young adult woman — her face exactly as in the face references.",
+            "Current scene: place: bedroom; outfit: a grey t-shirt and light shorts.",
+            "Point of view: an unseen photographer; nobody in the frame holds a camera.",
+            "Camera height: her eye level or lower, never above her.",
+            "Style: real phone snapshot in the place's own light, no retouching or studio look.",
+            "Anatomy: two arms, two hands of five fingers and two legs per person; no extra or merged limbs.",
+            "Do not show: sweater, hoodie, night.",
+        ).joinToString("\n")
+        val flux = ImagePromptBudget.forGenerator(prompt, ModelInfo.parse(JSONObject().put("id", "black-forest-labs/flux-3-image")))
+        assertFalse(flux, flux.contains("Do not show") || flux.contains("hoodie"))
+        listOf("never above her", "no retouching", "no extra or merged", "nobody in the frame").forEach { assertFalse("«$it» left out: $flux", flux.contains(it)) }
+        listOf("Camera height: her eye level or lower.", "Style: real phone snapshot in the place's own light.", "Anatomy: two arms, two hands of five fingers and two legs per person.",
+            "Point of view: an unseen photographer.", "outfit: a grey t-shirt and light shorts").forEach { assertTrue("«$it» kept: $flux", flux.contains(it)) }
+        val seedream = ImagePromptBudget.forGenerator(prompt, ModelInfo.parse(JSONObject().put("id", "bytedance-seed/seedream-4.5")))
+        assertEquals("a generator that reads instructions gets them all", prompt, seedream)
+    }
 }

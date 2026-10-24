@@ -55,6 +55,7 @@
     <string name="images_unavailable">The image is no longer available</string>
     <string name="model_slot_text">Text</string>
     <string name="model_slot_embeddings">Embeddings</string>
+    <string name="model_slot_photo_brief">Photo description</string>
     <string name="media_module_photo">Photo</string>
     <string name="support_supported">Supported</string>
     <string name="support_unsupported">Not supported</string>

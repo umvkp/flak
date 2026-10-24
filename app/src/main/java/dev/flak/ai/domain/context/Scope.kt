@@ -251,6 +251,10 @@ class ModelResolver @Inject constructor(private val models: ModelRepository, pri
 
     suspend fun text(scope: ConversationScope): Resolved? = textOf(scope, settings(), { models.resolve(it) }, models::info)
 
+    /** The model that writes a character photo's scene brief when the user set one (IMG-67); null: the chat's text model. */
+    suspend fun photoBrief(): Resolved? = settings()[ModelSlot.PHOTO_BRIEF.key]?.takeIf { it.isNotBlank() }
+        ?.let { models.resolve(it) }?.takeIf { ModelSlot.PHOTO_BRIEF.accepts(models.info(it.second)) }?.let { Resolved(it.first, it.second, "global") }
+
     suspend fun imageMode(scope: ConversationScope?): ImageRoutingMode = imageModeOf(scope, settings())
 
     suspend fun imageResolution(scope: ConversationScope?, edit: Boolean = false, primary: Pair<ProviderEntity, ModelEntity>? = null): ImageResolution =

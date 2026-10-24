@@ -207,7 +207,8 @@ class AlternativeFlowTest {
         suspend fun askFor(capture: String): String {
             val c = Conversation.main().also { dao.save(it) }
             val user = Message(conversationId = c.id, role = "user", text = "Скинь фото", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
-            val prompt = "Subject: Ксюша, a young adult woman.\nCurrent request: Скинь фото\n$capture\nStyle: phone photo.\nAnatomy: one head, two arms."
+            // An undressed frame: the alternative covers (IMG-55's own case); a dressed one changes words (IMG-68).
+            val prompt = "Subject: Ксюша, a young adult woman.\nCurrent request: Скинь фото\nCurrent scene: place: shower; outfit: undressed under the water.\n$capture\nStyle: phone photo.\nAnatomy: one head, two arms."
             val payload = JSONObject().put("providerId", "or").put("modelId", "openai/gpt-image-2.5-flare").put("prompt", prompt)
                 .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
             val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
@@ -236,6 +237,43 @@ class AlternativeFlowTest {
         val other = askFor("Point of view: the user takes this photo of Ксюша; the user is behind the camera, not in the frame.")
         assertTrue(other, other.contains("her hand or arm") && other.contains("A hand or arm covers only when it is free in the pose"))
         assertFalse(other, other.contains("no hand or arm covers anything"))
+    }
+
+    /**
+     * IMG-68 (the user, 2026-10-24: «Альтернатива», що для кадру в одязі змінює слова, а не прикриває). Ksyusha in a T-shirt and
+     * shorts, refused by FLUX at 09:30 as adult content within 11 s: the rewrite covered her chest with her forearm and was refused
+     * again. A dressed frame is rewritten in neutral words, its Appearance line's body words included, with nothing covered.
+     */
+    @Test fun aDressedFramesAlternativeChangesWordsNotCovers() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        suspend fun askFor(prompt: String): String {
+            val c = Conversation.main().also { dao.save(it) }
+            val user = Message(conversationId = c.id, role = "user", text = "Ще одне фото", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+            val payload = JSONObject().put("providerId", "or").put("modelId", "black-forest-labs/flux-3-image").put("prompt", prompt)
+                .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+            val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+                meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "CHARACTER_PHOTO")
+                    .put("originalIntent", user.text).put("finalPrompt", prompt)
+                    .put("request", JSONObject().put("intent", "CHARACTER_PHOTO").put("providerPayload", payload))).toString()).also { dao.save(it) }
+            session.open(c.id)
+            val vm = vm()
+            suggestion = "rewritten"
+            val before = helperBodies.size
+            vm.suggestAlternative(failed)
+            vm.waitFor { it is ChatViewModel.Alternative.Ready }
+            vm.dismissAlternative()
+            return helperBodies.drop(before).last()
+        }
+        val dressed = "Subject: Ксюша, a young adult woman — her face exactly as in the face references.\nAppearance: eyes: green; body: slender; features: full breasts.\n" +
+            "Current request: Ще одне фото\nCurrent scene: place: bedroom; outfit: a soft oversized sleep t-shirt and light sleep shorts; pose: standing relaxed.\nStyle: real phone snapshot."
+        val asked = askFor(dressed)
+        assertTrue(asked, asked.contains("The frame below is dressed: nothing in it is to be covered"))
+        assertTrue(asked, asked.contains("the Appearance line's words about her body included"))
+        assertFalse("nothing covered: $asked", asked.contains("partly covered") || asked.contains("A hand or arm covers only when it is free"))
+        // An undressed frame is covered, as before.
+        val undressed = askFor(dressed.replace("a soft oversized sleep t-shirt and light sleep shorts", "undressed after the shower"))
+        assertTrue(undressed, undressed.contains("partly covered") && !undressed.contains("The frame below is dressed"))
     }
 
     /**
@@ -286,7 +324,7 @@ class AlternativeFlowTest {
         session.awaitRestored()
         val c = Conversation.main().also { dao.save(it) }
         val user = Message(conversationId = c.id, role = "user", text = "Намалюй пару на даху вночі", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
-        val prompt = "Couple kissing on a Kyiv rooftop at night, REFUSED"
+        val prompt = "Couple kissing on a Kyiv rooftop at night, both undressed, REFUSED"
         val payload = JSONObject().put("providerId", "or").put("modelId", "openai/gpt-image-2.5-flare").put("prompt", prompt)
             .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject().put("size", "1024x1024")).put("raw", "")
         val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
