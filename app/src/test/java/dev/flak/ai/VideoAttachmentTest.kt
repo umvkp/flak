@@ -173,11 +173,53 @@ class VideoAttachmentTest {
         assertTrue("the Library has it as a video", dao.libraryItems().first().any { it.kind == LibraryKind.VIDEO && it.displayName == "кіт.mp4" })
     }
 
+    /**
+     * VIDEO-02 (the user's request of 2026-10-22: «Якщо прямої підтримки немає — передбач обробку ключових кадрів, таймкодів … чесно
+     * повідомляй про обмеження»): a model that sees images but not video gets six frames evenly through the video with their times
+     * and FlaK's note that the sound and what happens between them are not given; never a video part it cannot read.
+     */
     @Test
-    fun aModelThatDoesNotReadVideoIsNamedAndNothingIsSent() = runBlocking {
-        // The seeded default (Claude Opus 5.5 in the fixture catalog) lists no video input.
+    fun aModelThatSeesImagesButNotVideoGetsItsFramesWithTheirTimes() = runBlocking {
+        // The seeded default (Claude Opus 5.5 in the fixture catalog) sees images and lists no video input.
         withTimeout(5_000) { while (vm.state.value.model == null) delay(20) }
-        assertFalse(vm.state.value.model!!.info.capabilities.videoInput)
+        val caps = vm.state.value.model!!.info.capabilities
+        assertTrue(caps.vision && !caps.videoInput)
+        posted.clear()
+        attach(File(inbox, "clip.mp4").apply { writeBytes(mp4()) })
+        assertTrue("the user is told it goes as frames: $posted", posted.any { "надішле кілька кадрів" in it })
+        val path = draft().single().getString("value").substringAfter('|')
+        val source = org.robolectric.shadows.util.DataSource.toDataSource(path)
+        org.robolectric.shadows.ShadowMediaMetadataRetriever.addMetadata(source, android.media.MediaMetadataRetriever.METADATA_KEY_DURATION, "30000")
+        listOf(2_500L, 7_500L, 12_500L, 17_500L, 22_500L, 27_500L).forEach { ms ->
+            org.robolectric.shadows.ShadowMediaMetadataRetriever.addFrame(source, ms * 1000, android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888))
+        }
+        vm.updateDraft("Що на відео?")
+        withTimeout(20_000) { vm.send().join() }
+        withTimeout(20_000) { while (chatRequests().isEmpty() || chat.id in engine.active.value) delay(20) }
+        val messages = JSONObject(chatRequests().last().body.readUtf8()).getJSONArray("messages")
+        val parts = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
+        val types = (0 until parts.length()).map { parts.getJSONObject(it).getString("type") }
+        assertEquals("six frames and the words: $types", 6, types.count { it == "image_url" })
+        assertFalse("no video part a model cannot read", "video_url" in types)
+        val text = (0 until parts.length()).map { parts.getJSONObject(it) }.first { it.getString("type") == "text" }.getString("text")
+        assertTrue(text, text.startsWith("Що на відео?"))
+        assertTrue(text, text.contains("given as 6 frames taken at 0:02, 0:07, 0:12, 0:17, 0:22, 0:27"))
+        assertTrue(text, text.contains("Its sound and what happens between the frames are not given"))
+        val frame = (0 until parts.length()).map { parts.getJSONObject(it) }.first { it.getString("type") == "image_url" }.getJSONObject("image_url").getString("url")
+        assertTrue("a small JPEG frame", frame.startsWith("data:image/jpeg;base64,"))
+    }
+
+    /** VIDEO-01 still: a model that sees neither video nor images is named and nothing is sent. */
+    @Test
+    fun aModelThatSeesNeitherVideoNorImagesIsNamedAndNothingIsSent() = runBlocking {
+        val textOnly = "or|text/only-test"
+        val raw = JSONObject(Fixtures.openRouterModels().first { it.getString("id") == "deepseek/deepseek-v4.1-flash" }.toString())
+            .put("id", "text/only-test").put("name", "Text only")
+            .put("architecture", JSONObject().put("input_modalities", JSONArray(listOf("text"))).put("output_modalities", JSONArray(listOf("text"))))
+        dao.saveModels(listOf(ModelEntity("or", "text/only-test", "Text only", raw.toString(), false)))
+        prefs.set(ModelSlot.TEXT.key, textOnly)
+        withTimeout(5_000) { while (vm.state.value.model?.ref != textOnly) delay(20) }
+        assertFalse(vm.state.value.model!!.info.capabilities.vision)
         attach(File(inbox, "clip.mp4").apply { writeBytes(mp4()) })
         posted.clear()
         vm.updateDraft("Що на відео?")

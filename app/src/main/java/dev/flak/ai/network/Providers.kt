@@ -1131,6 +1131,53 @@ object VideoInput {
     }
 }
 
+/**
+ * A video for a model that sees images but not video (VIDEO-02; the user's request of 2026-10-22: «Якщо прямої підтримки немає —
+ * передбач обробку ключових кадрів, таймкодів … Якщо аналіз недоступний, чесно повідомляй про обмеження»). Up to [MAX_FRAMES]
+ * frames evenly through it, the long side at most [FRAME_SIDE] px (a frame costs a few hundred tokens), and FlaK's note with
+ * their times and what the model does not get: the sound and what happens between the frames.
+ */
+object VideoFrames {
+    const val MAX_FRAMES = 6
+    const val FRAME_SIDE = 640
+
+    data class Sampled(val frames: List<String>, val note: String)
+
+    private val cache = object : android.util.LruCache<String, Sampled>(4) {}
+
+    fun of(file: java.io.File): Sampled {
+        require(file.isFile) { "Video file is missing" }
+        val key = file.absolutePath + ":" + file.length() + ":" + file.lastModified()
+        cache.get(key)?.let { return it }
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            val duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val count = if (duration <= 0) 1 else minOf(MAX_FRAMES.toLong(), maxOf(1L, duration / 2_000)).toInt()
+            val times = (0 until count).map { k -> if (count == 1) 0L else duration * (2 * k + 1) / (2 * count) }
+            val taken = times.mapNotNull { t ->
+                retriever.getFrameAtTime(t * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { t to frame(it) }
+            }
+            require(taken.isNotEmpty()) { "No frame could be read from the video" }
+            val note = "[FlaK: this model does not read video, so the user's video (" + clock(duration) + ") is given as " + taken.size +
+                " frames taken at " + taken.joinToString(", ") { clock(it.first) } + ", in order. Its sound and what happens between the frames are not given.]"
+            return Sampled(taken.map { it.second }, note).also { cache.put(key, it) }
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun frame(bitmap: android.graphics.Bitmap): String {
+        val scale = minOf(1f, FRAME_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
+        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    private fun clock(ms: Long): String = (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
+}
+
 object ImageInput {
     const val MAX_SIDE = 2048
     const val MAX_BYTES = 4 * 1024 * 1024

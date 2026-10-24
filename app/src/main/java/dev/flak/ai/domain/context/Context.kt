@@ -1564,17 +1564,25 @@ constructor(
                 // video costs hundreds of tokens a second, so not the whole image window); a model that does not read video fails
                 // the turn it was sent with, never drops it silently.
                 val clips = if (m.role == "user") attachedVideos(m.meta) else emptyList()
+                // VIDEO-02: a model that sees images but not video gets the video's frames with their times and FlaK's note of what
+                // it does not get (the sound, what happens between them) — never the video dropped as if it were not there.
+                val sampled = if (clips.isEmpty() || o.videoInput || !o.vision || lastUser - i > RECENT_VIDEO_MESSAGES) emptyList()
+                    else clips.mapNotNull { (_, path) ->
+                        try { dev.flak.ai.network.VideoFrames.of(java.io.File(path)) } catch (e: Exception) { if (i == lastUser) throw e; null }
+                    }
                 val videos =
                     if (clips.isEmpty()) emptyList()
                     else if (!o.videoInput) {
-                        // Only the answer to that turn fails; a proactive look reads past it (throughLatest) and goes on in words.
-                        if (i == lastUser && !o.throughLatest) throw VideoInputUnsupported(o.model)
+                        // Only the answer to that turn fails, and only when the model sees neither video nor images; a proactive look
+                        // reads past it (throughLatest) and goes on in words.
+                        if (i == lastUser && !o.vision && !o.throughLatest) throw VideoInputUnsupported(o.model)
                         emptyList()
                     } else if (lastUser - i > RECENT_VIDEO_MESSAGES) emptyList()
                     else clips.mapNotNull { (mime, path) ->
                         try { dev.flak.ai.network.VideoInput.dataUrl(mime, java.io.File(path)) } catch (e: Exception) { if (i == lastUser) throw e; null }
                     }
-                if (m.role != "assistant") return@mapIndexed Turn(m.role, m.text, images, if (i >= firstKept) documents(m) else emptyList(), videos = videos)
+                if (m.role != "assistant") return@mapIndexed Turn(m.role, (listOf(m.text) + sampled.map { it.note }).filter(String::isNotBlank).joinToString("\n"),
+                    images + sampled.flatMap { it.frames }, if (i >= firstKept) documents(m) else emptyList(), videos = videos)
                 val turnMeta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
                 // Older backups may still contain meta.hidden; never replay private blocks.
                 val forModel = HiddenBlocks.visible(m.text)

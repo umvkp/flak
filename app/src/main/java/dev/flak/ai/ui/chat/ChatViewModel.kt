@@ -852,8 +852,11 @@ constructor(
             }
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
-            if (item.isVideo && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.videoInput == false)
-                notices.post(str(R.string.chat_vm_model_no_video), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            state.value.model?.info?.capabilities?.takeIf { item.isVideo && mode.value == ComposerMode.CHAT && !it.videoInput }?.let { caps ->
+                // VIDEO-02: a model that sees images gets the video's frames; one that sees neither cannot take it.
+                if (caps.vision) notices.post(str(R.string.chat_vm_video_as_frames), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+                else notices.post(str(R.string.chat_vm_model_no_video), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            }
         } finally {
             attaching.value = attachesRunning.decrementAndGet() > 0
         }
@@ -1545,7 +1548,7 @@ constructor(
             return false
         }
         val videosOut = files.filter { it.isVideo }
-        if (target != null && videosOut.isNotEmpty() && !models.info(target.second).capabilities.videoInput) {
+        if (target != null && videosOut.isNotEmpty() && models.info(target.second).capabilities.let { !it.videoInput && !it.vision }) {
             // VIDEO-01: never send a video as nothing — say which model cannot read it and offer another.
             notices.post(str(R.string.chat_vm_model_no_video_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             return false

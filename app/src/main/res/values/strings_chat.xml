@@ -499,6 +499,7 @@
     <string name="chat_file_open">Open the file</string>
     <string name="chat_file_no_app">No app on this phone opens this file</string>
     <string name="chat_vm_video_too_large">Video “%1$s” is too large (max %2$d MB for a model to read)</string>
+    <string name="chat_vm_video_as_frames">This model does not read video: FlaK will send a few frames with their times, without the sound.</string>
     <string name="chat_vm_model_no_video">The selected model doesn\'t read video. Choose a model that accepts video input.</string>
     <string name="chat_vm_model_no_video_named">Model %1$s doesn\'t read video. Choose a model that accepts video input or remove the video.</string>
     <string name="chat_attached_video">Attached video</string>
