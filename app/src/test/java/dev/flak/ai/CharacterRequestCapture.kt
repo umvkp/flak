@@ -56,7 +56,7 @@ class CharacterRequestCapture {
         val casesPath = System.getenv("CHAR_REQUEST_CAPTURE")
         assumeTrue("audit only", !casesPath.isNullOrBlank())
         hilt.inject()
-        val out = File(File(casesPath).parentFile, "character-requests").apply { mkdirs() }
+        val out = File(File(casesPath).parentFile, System.getenv("CHAR_REQUEST_OUT") ?: "character-requests").apply { mkdirs() }
         val cases = JSONArray(File(casesPath).readText())
         val bodies = mutableListOf<Pair<String, String>>()
         TestServer.reset()
@@ -79,15 +79,22 @@ class CharacterRequestCapture {
             runBlocking {
                 val zip = case.getString("zip")
                 if (restored.add(zip)) restore.restore(Uri.fromFile(File(zip)))
-                val conversationId = database.openHelper.readableDatabase.query("SELECT id FROM Conversation WHERE title=? ORDER BY updated DESC LIMIT 1",
+                // «at»: the time of a user line of the backup — the chat is cut back to just before it and the line is sent again
+                // at its own time (the REP-06 A/B, 2026-10-24: a moment in the middle of a chat). Without it: the chat's end.
+                val at = case.optLong("at", 0L)
+                val conversationId = if (at > 0) database.openHelper.readableDatabase.query("SELECT conversationId FROM Message WHERE created=? AND role='user' LIMIT 1",
+                    arrayOf<Any>(at)).use { if (it.moveToFirst()) it.getString(0) else error("no line at $at") }
+                else database.openHelper.readableDatabase.query("SELECT id FROM Conversation WHERE title=? ORDER BY updated DESC LIMIT 1",
                     arrayOf<Any>(case.getString("title"))).use { if (it.moveToFirst()) it.getString(0) else error("no chat ${case.getString("title")}") }
+                if (at > 0) database.openHelper.writableDatabase.execSQL("DELETE FROM Message WHERE conversationId=? AND created>=?", arrayOf<Any>(conversationId, at))
                 val modelId = case.getString("model")
                 val raw = database.openHelper.readableDatabase.query("SELECT raw FROM ModelEntity WHERE id=? LIMIT 1", arrayOf<Any>(modelId))
                     .use { if (it.moveToFirst()) it.getString(0) else error("no $modelId in the backup") }
                 dao.saveModels(listOf(ModelEntity(provider.id, modelId, modelId, raw, false)))
                 val model = dao.catalog(provider.id).first { it.id == modelId }
                 val before = synchronized(bodies) { bodies.size }
-                dao.save(Message(conversationId = conversationId, role = "user", text = case.getString("text")))
+                dao.save(if (at > 0) Message(conversationId = conversationId, role = "user", text = case.getString("text"), created = at)
+                    else Message(conversationId = conversationId, role = "user", text = case.getString("text")))
                 withTimeout(120_000) {
                     engine.generate(dao.conversation(conversationId)!!, provider, model, ChatSettings())!!.join()
                     engine.background.first { it == 0 }
