@@ -3,6 +3,8 @@ package dev.flak.ai
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -87,4 +89,26 @@ class FailureCardLayoutTest {
     @Test fun narrowWidthLargeFont() = checkAt(280, 1.6f)
     @Test fun phoneWidthDoubleFont() = checkAt(360, 2f)
     @Test fun wideWidth() = checkAt(600, 1f)
+
+    /**
+     * IMG-67 (the user, 2026-10-24: «Таймаут фото генерації. Не генерує», 12:04 and 12:27): her scene was not described in time on
+     * the chat's model, before any generator. The card offers the photo-description model; any other failure does not.
+     */
+    @Test fun aSceneNotDescribedInTimeOffersThePhotoDescriptionModel() {
+        val timeout = FailureView(FailureCategory.TIMEOUT, "OpenRouter не відповідає", "Час очікування вичерпано.", FailureOperation.IMAGE,
+            "OpenRouter", "openrouter.ai", "Timeout", "", null, "", gateway = "OpenRouter", source = FailureSource.TRANSPORT)
+        var picked = 0
+        var outcome by androidx.compose.runtime.mutableStateOf("SCENE_NOT_PREPARED")
+        compose.setContent {
+            FlakTheme {
+                FailureCard(timeout, onRetry = {}, onChangeModel = {}, onBriefModel = { picked++ },
+                    imageDetails = org.json.JSONObject().put("imageResponseOutcome", outcome).put("remoteRequestState", "NOT_SENT"))
+            }
+        }
+        compose.onNodeWithTag("failure-brief-model", useUnmergedTree = true).assertExists().performScrollTo().performClick()
+        assertEquals(1, picked)
+        outcome = "TRANSPORT_ERROR"
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("failure-brief-model", useUnmergedTree = true).assertCountEquals(0)
+    }
 }

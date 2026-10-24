@@ -161,6 +161,8 @@ class PhotoActions(
     /** "Змінити генератор": pick another compatible generator and retry this failed [Message]. */
     val changeModel: (Message) -> Unit,
     val changeTextModel: () -> Unit = {},
+    /** IMG-67: opens the choice of the photo-description model, for a photo whose scene could not be described in time. */
+    val pickBriefModel: () -> Unit = {},
     /** Makes the suggested compatible image model this chat's image model and retries [Message]. */
     val useModel: (String, Message) -> Unit = { _, _ -> },
     /** «Запропонувати альтернативу» for an image the provider refused; nothing is sent until confirmed. */
@@ -801,6 +803,7 @@ fun AssistantMessage(
                     rawMeta.optJSONObject("imageFailure")
                         ?.takeIf { !running && it.optString("suggestedModel").isNotBlank() }
                         ?.let { f -> actions?.let { a -> f.optString("suggestedModelName").ifBlank { f.optString("suggestedModel") } to { a.useModel(f.optString("suggestedModel"), message) } } },
+                onBriefModel = if (meta.imageFailure != null) actions?.pickBriefModel else null,
                 imageDetails = rawMeta.optJSONObject("imageFailure"),
                 // Only the provider's own refusal of an image: FlaK's own checks are not reworded around.
                 onAlternative = if (!running && alternativeOffered(view, meta.imageFailure != null)) actions?.let { a -> { a.alternative(message) } } else null,
@@ -1177,7 +1180,7 @@ internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = 
 
 /** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null, onContinue: (() -> Unit)? = null) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, onBriefModel: (() -> Unit)? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null, onContinue: (() -> Unit)? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     // The error card is a peer of the Tools menu cards: same compact panel radius, same neutral
@@ -1228,6 +1231,10 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                 if (onAlternative != null && !cancelled) FailureAction(onAlternative, stringResource(R.string.chat_suggest_alternative), "suggest-alternative")
                 if (onContinue != null && !cancelled) FailureAction(onContinue, stringResource(R.string.chat_continue), "failure-continue")
                 if (onRetry != null) FailureAction(onRetry, stringResource(R.string.chat_retry), "failure-retry")
+                // IMG-67: her scene was not described in time (12:04, 12:28: the chat's Aion 3.5 Mini, a multi-model storyteller, gave
+                // no brief in 45 s) — the way out is a model for that description, not another generator.
+                if (onBriefModel != null && !cancelled && imageDetails?.optString("imageResponseOutcome") == "SCENE_NOT_PREPARED")
+                    FailureAction(onBriefModel, stringResource(R.string.chat_photo_brief_model), "failure-brief-model")
                 if (onChangeModel != null && !cancelled) FailureAction(onChangeModel, stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model), "failure-change-model")
                 if (!cancelled) FailureAction({ details = true }, stringResource(R.string.chat_details), "failure-details")
             }

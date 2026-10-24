@@ -219,6 +219,7 @@
     <string name="chat_use_model">Use %1$s</string>
     <string name="chat_retry">Retry</string>
     <string name="chat_change_generator">Change generator</string>
+    <string name="chat_photo_brief_model">Photo description model</string>
     <string name="chat_details">Details</string>
     <string name="chat_hide_details">Hide details</string>
     <string name="chat_close">Close</string>

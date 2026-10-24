@@ -46,6 +46,7 @@ enum class ModelSlot(val key: String, val label: String) {
                 "image" -> IMAGE
                 "video" -> VIDEO
                 "research" -> RESEARCH
+                "photo_brief" -> PHOTO_BRIEF
                 "embedding" -> EMBEDDING
                 else -> TEXT
             }

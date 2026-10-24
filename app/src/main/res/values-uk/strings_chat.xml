@@ -220,6 +220,7 @@
     <string name="chat_use_model">Використати %1$s</string>
     <string name="chat_retry">Повторити</string>
     <string name="chat_change_generator">Змінити генератор</string>
+    <string name="chat_photo_brief_model">Модель опису фото</string>
     <string name="chat_details">Деталі</string>
     <string name="chat_hide_details">Сховати деталі</string>
     <string name="chat_close">Закрити</string>
