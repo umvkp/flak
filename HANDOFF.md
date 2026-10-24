@@ -1,3 +1,10 @@
+## 8.0.9 (2026-10-24, VERSION_CODE 225): the voice bubble; «так» to her photo offer
+
+- Pixel 10, 8.0.8, 08:10–08:12 (backup `backups/2026-10-24-0816/`): a tap on the microphone dictates (Google's recognizer, Ukrainian), a long press recorded and sent a voice message, its words recognised from the file and sent to DeepSeek with FlaK's note — works. VOICE-02: its player was drawn outside the bubble in black text (only the button showed); now one user bubble as in Telegram/WhatsApp (button, bars read from the WAV, time, the words under them; `VoiceBubbleUiTest`, screenshot `build/screens/voice_bubble.png`).
+- ROUTE-18: «То що, ловити тобі фото?» → «Так» went to words (the offer verbs did not know «ловити») and she wrote «Тримай 😌» with no photo; a question of hers naming the photo now is an offer (`offersMedia`), the decision still reads it.
+- 08:10 «не зараз… ліньки» after the refused shower photo: FlaK's note said the service refused it, «That is the whole reason» (checked in the captured request); DeepSeek made it her reluctance — the model's, no FlaK rule added.
+- 8.0.9/225 from `83bc5ccf`: APK SHA-256 `2b552519c77a783d9c24e0ee986d954a1420c513ea0f5f4675f1e019690265d1` (GriM v2), `releases/FlaK-8.0.9/`; full suite 2210 (2 measurement tools skipped), 0 failed; lintDebug 0 errors. Not installed (the phone went off adb), not pushed.
+
 ## 8.0.8 (2026-10-24, VERSION_CODE 224): why photos are blocked; the alternative's wardrobe line
 
 - Backup 2026-10-24 07:34 (`backups/2026-10-24-0733-photos/`, `docs/AUDIT_2026-10-23.md` § 13): 13 photo attempts since 23.10 20:58, 9 delivered; the 4 refused (Seedream 4.5 and 5.0 Pro, 40–120 s — the image classifier) are every frame with her bare bottom in view. The provider's rule, not FlaK's; Venice (IMG-50) needs its own provider and key.
