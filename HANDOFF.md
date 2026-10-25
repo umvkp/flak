@@ -1,3 +1,12 @@
+## 8.0.15 (2026-10-25, VERSION_CODE 231): a couple is close from the start; restore keeps readChat
+
+- Audit of the realistic type (`docs/AUDIT_2026-10-25.md` § 3, backup `backups/2026-10-25-1222/`). Two FlaK defects, fixed on the user's «Виправляй обидві вади: стосунки не суперечать мітці й інструкціям, відновлення переносить readChat».
+- CHR-16: `Relationship.standing()` — partner/beloved/spouse start at closeness 0.8, trust 0.7; `describe()` tells the label only until trust, tension or closeness move from the couple's start. `PhotoOffers` and the profile's «Стосунки» read the standing; stored values are not rewritten; other labels unchanged.
+- CTX-16: `BackupRestore.remapCharacterState` remaps `readChat` with `focusChat`.
+- Model-side, not changed: «Сам же вчора казав…» in a new chat with empty memory (the realistic line is in the request); reply length (§ 1) and coffee (§ 2) — the user decides on the proposed instruction edit.
+- Waiting for the user's permission (frozen pipeline): a non-mirror selfie without the word «phone» in Capture/Camera/Style, and her pose from the scene when the brief left none.
+- 8.0.15/231 from `0a0351e1`: APK SHA-256 `06a77ef2926fd2e469ecd46365d42e197546fb5a379dc7fb623aeb0f7fc0920a` (GriM v2), `releases/FlaK-8.0.15/`; full suite 2218 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.14 (data kept), launches clean, auto-rotate off. Not pushed, no GitHub Release.
+
 ## 8.0.14 (2026-10-25, VERSION_CODE 230): a dog in her photo; a smartphone frame
 
 - The user (screenshots): a dog in Ksyusha's photo, her denying the dog, a photo of her hugging no one, a smartphone frame for «Покажи попу» — «знайди причину і виправ». Backup `backups/2026-10-24-2358/` (`docs/AUDIT_2026-10-23.md` § 16).

@@ -1,5 +1,6 @@
 # FlaK development roadmap
 
+2026-10-25, **8.0.15/231** (block 1, a confirmed Character System defect found in the audit of the realistic type, `docs/AUDIT_2026-10-25.md` § 3, on the user's «Виправляй обидві вади»): a couple's label (partner, beloved, spouse) is a close couple from the start — the model hears the label alone until the conversation moves the relationship (CHR-16; Ksyusha «beloved» read «closeness: low» at 10:41 after a state reset); a restored backup keeps `readChat` (CTX-16). APK SHA-256 `06a77ef2926fd2e469ecd46365d42e197546fb5a379dc7fb623aeb0f7fc0920a` (GriM v2), `releases/FlaK-8.0.15/`; full suite 2218 (2 skipped), lint 0; on Pixel 10 over 8.0.14 (data kept). Not pushed.
 2026-10-25, **8.0.14/230** (block 8, frozen photo pipeline on the user's «знайди причину і виправ»): a brief that names someone nobody asked for in her pose is her alone (IMG-71: «holding Max» with an empty cast became a dog, 23:28); the natural style says «shot on a phone camera», never «phone snapshot» (IMG-72: Seedream drew a smartphone frame, 21:22, 23:31). APK SHA-256 `e9d62f184e1eb7fadf5c8a0a7f69a799b4c2c9d0207d62adb2333e68cf6c5e4e` (GriM v2), `releases/FlaK-8.0.14/`; full suite 2217, lint 0; on Pixel 10 over 8.0.12 (data kept); `main`, `v8.0.12`…`v8.0.14` and `photo-frozen-8.0.14` pushed on 2026-10-25 with the user's «залий 8.0.13–8.0.14 на гіт і в релізи».
 2026-10-24, **8.0.13/229** (block 8): OpenAI image models get references as JPEG (IMG-70: GPT Image 2 refused a PNG reference as «unsupported mimetype»). Live series of 24.10 21:22–21:33: Seedream 4.5, FLUX 3, Gemini 3 Pro delivered. APK `e0070745…8222`, not installed; released as `v8.0.13` on 2026-10-25.
 
@@ -68,7 +69,7 @@ Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word
 
 ## Open work (2026-10-25, checked after 8.0.14)
 
-State: `main` = `origin/main` = 8.0.14/230 + docs (`c0b66732`), GitHub Release `v8.0.14` (Latest), installed on Pixel 10; full suite 2217, lint 0. The list of 2026-10-23 below is done except where it says otherwise.
+State: `main` = `origin/main` = 8.0.14/230 + docs (`c0b66732`), GitHub Release `v8.0.14` (Latest); the branch has 8.0.15/231 on top (audit docs `7eb1e58d`, `5c5640d8`, fix `0a0351e1`), not pushed; 8.0.15 installed on Pixel 10; full suite 2218, lint 0. The list of 2026-10-23 below is done except where it says otherwise.
 - Not checked live: the IMG-71/72 fix (no unasked person, no smartphone frame) and GPT Image 2 with references (IMG-70) — one of the user's 5 paid test generations is left.
 - Needs the user: the Google Cloud Android client (`docs/AUDIT_2026-10-23.md` § 3); REP-06 live A/B (`tools/rep_ab.py`, his key); a screenshot when UI-30 or «only the model picker, no way to type» comes back; the launcher label «FlaK 8.0.x» vs «Flak»; Ksyusha's face reference.
 - Watch: at 23:38 on 24.10 «Альтернатива» turned the user's request into a chest frame (the helper's rewrite).
