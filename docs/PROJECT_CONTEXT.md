@@ -14,18 +14,20 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 - Model choice: `ModelResolver` (`domain/context/Scope.kt`) is the one owner; the chat screen and its requests use the same rules (MODEL-01).
 - Regression barrier: `docs/BEHAVIOR_CONTRACTS.md` (each contract names its test). The frozen photo pipeline: `docs/PHOTO_FREEZE.md` (`MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText`).
 
-## Where the work stands (2026-10-24)
+## Where the work stands (2026-10-25)
 
-- Released: 8.0.9/225 on `main` and `origin/main`, GitHub Release `v8.0.9`, installed on Pixel 10. Full suite 2210 (2 measurement tools skipped), lint 0 errors.
+- Released: 8.0.14/230 on `main` and `origin/main`, GitHub Release `v8.0.14` (Latest; `v8.0.12`, `v8.0.13` beside it), installed on Pixel 10. Full suite 2217 (2 measurement tools skipped), lint 0 errors.
+- 8.0.10–8.0.14 (2026-10-24/25): the character photo pipeline — the prompt half as long (IMG-66), one scene brief and «Модель для опису фото» (IMG-67), the alternative by dressed or not (IMG-68), FLUX without negations (IMG-69), JPEG references for OpenAI (IMG-70), nobody unasked in her pose (IMG-71: a dog), no «phone snapshot» (IMG-72: a smartphone frame). Frozen pipeline tag `photo-frozen-8.0.14`. `docs/AUDIT_2026-10-23.md` §§ 14–16.
 - 8.0.0–8.0.9 (2026-10-23/24): the new identity (BRAND-01), the user's video (VIDEO-01/02), voice messages (VOICE-01/02), the previous session's UI-28/PRO-01/IMG-61/UI-29 and AGT-06 brought into `main`, compact menus (UI-31), Google's «not registered» named (GOOGLE-01), her look with field names (IMG-63), standing requests every turn (MEM-16), swearing never a repeated word (REP-05), repeated phrases named whole and the language's words never (REP-06), the character list continues her chat (CHAT-03), the brief in the camera's words (IMG-64), «Альтернатива» rewrites the wardrobe line (IMG-65), cleanup warnings with counts (CLEAN-01), «так» to her photo question (ROUTE-18). Audits of the two days: `docs/AUDIT_2026-10-23.md` §§ 1–13.
 - Roadmap blocks: `DEVELOPMENT_PLAN.md`; release history: `HANDOFF.md`, `CHANGELOG.md`.
 
 ## Open work (confirmed in code or in the user's requests)
 
 1. Google: the Android OAuth client for `dev.flak.ai` with the release SHA-1 in Google Cloud — the user's setup (`docs/AUDIT_2026-10-23.md` § 3).
-2. REP-06 live A/B: prepared (`tools/rep_ab.py`, `app/build/rep-ab/`, ≤ $0.05), the user runs it with his key.
-3. UI-30 (a stored-whole character paragraph lost a line): not reproduced on the device; needs the time and a screenshot when it repeats.
-4. Photos of a bare bottom are refused by Seedream's image classifier (4.5 and 5.0 Pro) — the provider's rule; Venice needs its own provider and key (§ 13).
+2. One paid test generation left of the user's five: the IMG-71/72 fix and GPT Image 2 with references (IMG-70) are not checked live.
+3. REP-06 live A/B: prepared (`tools/rep_ab.py`, `app/build/rep-ab/`, ≤ $0.05), the user runs it with his key.
+4. UI-30 (a stored-whole character paragraph lost a line): not reproduced on the device; needs the time and a screenshot when it repeats.
+5. Photos of a bare bottom are refused by Seedream's image classifier (4.5 and 5.0 Pro) — the provider's rule; Venice needs its own provider and key (§ 13).
 6. Agents: block E (a Linux server for agents) and private Telegram (MTProto) are not built; live checks are open.
 7. Realtime voice calls are not built. GitHub Actions is blocked by billing.
 
@@ -37,5 +39,5 @@ Build: `JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 ## What could not be recovered
 
-- Exact live-model behaviour after 8.0.9, which needs paid requests.
+- Exact live-model behaviour after 8.0.14, which needs paid requests.
 - Why Ksyusha's stored memories emptied 21–22.10: three full cleanups in the backups (§ 10); which button was pressed is not recorded.

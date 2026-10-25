@@ -1,8 +1,22 @@
+## 8.0.14 (2026-10-25, VERSION_CODE 230): a dog in her photo; a smartphone frame
+
+- The user (screenshots): a dog in Ksyusha's photo, her denying the dog, a photo of her hugging no one, a smartphone frame for «Покажи попу» — «знайди причину і виправ». Backup `backups/2026-10-24-2358/` (`docs/AUDIT_2026-10-23.md` § 16).
+- IMG-71 (frozen): the 23:28 brief said «lying close to Max, holding him» in activity, posture and change with an empty `others_in_frame`; the others check read only that field, so the generator got «holding Max» and «Only Ксюша is in the photo» — a dog; 23:30 «her arm around him» — an empty hug. `PoseWords.namesSomeone`/`others` read names and «him/boyfriend…» in every value but the place; such clauses are dropped, «his t-shirt» → «a t-shirt»; an asked cast keeps them. Display words (`inCameraWords`) are rewritten before it, so «for him» never drops a frame. A name is a capitalised word with lowercase after its first letter («ZXQ-PHONE» is none).
+- IMG-72 (frozen): the natural style's «real phone snapshot» was the prompt's only phone word; Seedream drew a phone (21:22, 23:31). Now «shot on a phone camera, in the place's own light, no retouching or studio look.» Fingerprint `025003d4…`, tag `photo-frozen-8.0.14`.
+- Not changed: at 23:38 «Альтернатива» turned the user's request into a chest frame (the helper's rewrite) — to look at if it repeats.
+- 8.0.14/230 from `48ab0fd9`: APK SHA-256 `e9d62f184e1eb7fadf5c8a0a7f69a799b4c2c9d0207d62adb2333e68cf6c5e4e` (GriM v2), `releases/FlaK-8.0.14/`; full suite 2217 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.12 (data kept), launches clean, auto-rotate off. `main`, tags `v8.0.12`…`v8.0.14`, `photo-frozen-8.0.14` and GitHub Releases `v8.0.12`…`v8.0.14` (8.0.14 Latest) on 2026-10-25 with the user's «Залий 8.0.13–8.0.14 на гіт і в релізи». Not checked live: one of the user's 5 paid test generations is left (the dog/frame fix and GPT Image 2 with references).
+
+## 8.0.13 (2026-10-24, VERSION_CODE 229): OpenAI generators get references as JPEG
+
+- Live series 24.10 21:22–21:33 (4 of the user's 5 paid generations): Seedream 4.5, FLUX 3 Image and Gemini 3 Pro delivered; GPT Image 2 refused: «Invalid file 'image[1]': unsupported mimetype ('image\\/png')» for Ksyusha's look reference «5939.png» (a real PNG labelled `image/png`), the JPEG face crop beside it passed.
+- IMG-70: `ImageInput.jpegOnly(openai/*)` → `asJpeg` (PNG decoded, drawn on white, JPEG 92) for the images API and the chat image models; every other generator gets the bytes as they are. `ImageProviderResponseTest#anOpenAiImageModelGetsItsPngReferencesAsJpegOthersAsTheyAre`.
+- 8.0.13/229 from `29dede63`: APK SHA-256 `e00707457c6be396bb3d215353968d705dd0dda1d35fdf89a7a227f2c6ea8222` (GriM v2), `releases/FlaK-8.0.13/`; full suite green, lint 0. Not installed (the phone was off USB; 8.0.14 replaced it). Released as `v8.0.13` on 2026-10-25.
+
 ## 8.0.12 (2026-10-24, VERSION_CODE 228): the photo-description model from the card
 
 - The user: «Таймаут фото генерації. Не генерує» (12:04, 12:27, before 8.0.11): the chat's Aion 3.5 Mini (a multi-model storyteller) gave no scene brief in 45 s. A failure with `SCENE_NOT_PREPARED` offers «Модель опису фото» on its card (`pickModel("photo_brief")` → the `PHOTO_BRIEF` picker); after a pick, «Повторити» prepares the scene again with it. `FailureCardLayoutTest#aSceneNotDescribedInTimeOffersThePhotoDescriptionModel`.
 - «При генерації вилазе лиш вибір моделей … неможливо написати запит» — not reproduced (screenshots from before 8.0.11, the phone locked); ask the user for a screenshot and where the picker opened from.
-- 8.0.12/228 from `4212984b`: APK SHA-256 `ae0f8a7b5043321cfca559915b1cd810951a4dac8e6f344a16005b559f383dee` (GriM v2), `releases/FlaK-8.0.12/`; full suite 2215 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.11 by USB (data kept, auto-rotate untouched). Not pushed.
+- 8.0.12/228 from `4212984b`: APK SHA-256 `ae0f8a7b5043321cfca559915b1cd810951a4dac8e6f344a16005b559f383dee` (GriM v2), `releases/FlaK-8.0.12/`; full suite 2215 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.11 by USB (data kept, auto-rotate untouched). Pushed and released as `v8.0.12` on 2026-10-25 (with 8.0.13–8.0.14).
 
 ## 8.0.11 (2026-10-24, VERSION_CODE 227): the character photo pipeline refactor
 
