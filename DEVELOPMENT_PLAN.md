@@ -1,5 +1,7 @@
 # FlaK development roadmap
 
+2026-10-25, **8.1.2/235** (blocks 2, 8, 11): the done notice in the theme's colour (UI-38); a face reference gives no clothes (IMG-73) and the photo style names no phone (IMG-74), frozen pipeline with the user's «дозволяю». APK SHA-256 `f639c4458fb37c4c5e2a7257bdebb21e38e18f18e5dde22bdcdd824609e25540`, full suite 2225, lint 0; `main`, `v8.1.2` and GitHub Release `v8.1.2` (Latest) with the user's «і в реліз на гіт залий останню версію»; not installed yet (the phone left USB).
+
 2026-10-25, **8.1.1/234** (blocks 2, 11): Sea Green #00A9B5 on #003E4C, apart from Mint, with a dark arrow; Mint in English; the waiting mark in the chosen theme's colour (UI-37); the keyboard goes down after Send in projects and agents as in the main chat (UI-16). APK SHA-256 `a7c2bc90b17ac90b98f1b825a68e138f69654b1d26847dd425633f01cefe7766`, full suite 2224, lint 0; installed on Pixel 10 at 17:45; `main` pushed, no GitHub Release.
 
 2026-10-25, **8.1.0/233** (blocks 2, 11; main chat and themes on the user's ChatGPT screenshots): the page's text is ChatGPT's 17/24 sp with FlaK's smaller paragraph gaps (UI-32); built-in accent themes Blue, Orange, Purple, Sea Green — Mint with one accent (UI-34); the send button is the accent in every state (UI-35); the settings tiles are one colour, «Очищення» bright red (UI-36). Before it, **8.0.16/232**: Bold that stands out, a 52 dp arrow to the end (UI-20), Graphite removed (UI-33). APK SHA-256 `07f33244ba14c1c4a3d7d8ad8f418bad0eccf4a5d0aff6ad7a78805fcac0d64f` (GriM v2), `releases/FlaK-8.1.0/`; full suite 2220, lint 0; installed on Pixel 10 at 17:06 over 8.0.16 (data kept); `main` pushed on 2026-10-25 with the user's «все закоміть і залий на гіт», no GitHub Release.
@@ -70,18 +72,18 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
-## Open work (2026-10-25, after 8.1.1) — the list of what is not done
+## Open work (2026-10-25, after 8.1.2) — the list of what is not done
 
-State: `main` = `origin/main` = 8.1.1/234 + docs; GitHub Release `v8.0.15` is the latest (8.0.16–8.1.1 have none); Pixel 10 has 8.1.1.
+State: `main` = `origin/main` = 8.1.2/235 + docs; GitHub Release `v8.1.2` is the latest (8.0.16–8.1.1 have none of their own; their notes are in it); Pixel 10 has 8.1.1.
 
-0. **A «saved image» in Mint colours while Blue is chosen** (the user, 17:40) — waiting for his screenshot of which screen; no hard-coded Mint colour in `ui/`. **Orange's arrow stays white** (2.6:1), as in ChatGPT — the user's choice («Лиши в Orange білу стрілку, як у ChatGPT»).
-1. **Check 8.1.1 on Pixel 10** (installed 17:45; when the phone is on USB and idle): the waiting mark in the theme, Sea Green, the keyboard after Send in a project and an agent; 17/24 text and Bold in the main chat, the 52 dp arrow, Blue/Orange/Purple/Sea Green (send button idle and running, bubble, «Новий чат»), one tile colour in Settings, red «Очищення». The user deletes the imported «Flak Accent Blue».
-2. **The user's «проблема яка тягнеться весь проект»** is the many-coloured settings icons (the user, 17:07: «я вже говорив іконки в налаштуваннях різнокольорові»): fixed in 8.1.0 (UI-36, `SettingsIconTile` is used only on the settings home); the user confirms on the phone or sends a screenshot of any screen still many-coloured.
-3. **Waiting for the user's permission (frozen photo pipeline):** a non-mirror selfie without the word «phone» in Capture/Camera/Style; her pose from the scene when the brief left none.
-4. **Not checked live (paid, 1 of the user's 5 test generations left):** IMG-71/72 (nobody unasked, no smartphone frame), GPT Image 2 with references (IMG-70).
-5. **Needs the user:** Google Cloud Android client for Google sign-in (`docs/AUDIT_2026-10-23.md` § 3); REP-06 live A/B (`tools/rep_ab.py` with his key); Ksyusha's instruction edit on reply length and coffee (`docs/AUDIT_2026-10-25.md` §§ 1–2, proposed); Ksyusha's face reference; the launcher label «FlaK 8.0.x» vs «Flak»; a screenshot when UI-30 (a cut line) or «only the model picker, no way to type» comes back; GitHub Releases for 8.0.16/8.1.0 (only on his word).
+0. **When the phone is back on USB and idle:** install 8.1.2 over 8.1.1; remove «, інколи без крапки в кінці» from Ksyusha's instructions (the user: «зроби»; `backups/2026-10-25-tshirt/instructions-after.txt`, nothing else changes); check «Зображення збережено» in Blue. **Orange's arrow stays white** (2.6:1), the user's choice.
+1. **Check 8.1.1–8.1.2 on Pixel 10:** the waiting mark in the theme, Sea Green, the keyboard after Send in a project and an agent; 17/24 text and Bold, the 52 dp arrow, the four accent themes, one tile colour, red «Очищення». The user deletes the imported «Flak Accent Blue».
+2. **The many-coloured settings icons** (the user's «проблема яка тягнеться весь проект») fixed in 8.1.0 (UI-36); the user confirms on the phone.
+3. **Waiting for the user's permission (frozen photo pipeline):** a non-mirror selfie without the word «phone» in Capture/Camera (the style has none since IMG-74); her pose from the scene when the brief left none.
+4. **Not checked live (paid, 1 of the user's 5 test generations left):** IMG-73/74 (no clothes from the face reference, no phone frame), IMG-71 (nobody unasked), GPT Image 2 with references (IMG-70). Ksyusha's face reference 1 shows her in a camisole: a face-only crop would leave nothing to copy (the user's choice).
+5. **Needs the user:** Google Cloud Android client for Google sign-in (`docs/AUDIT_2026-10-23.md` § 3); REP-06 live A/B (`tools/rep_ab.py` with his key); Ksyusha's instruction edit on reply length and coffee (`docs/AUDIT_2026-10-25.md` §§ 1–2, proposed); the launcher label «FlaK 8.0.x» vs «Flak»; a screenshot when UI-30 (a cut line) or «only the model picker, no way to type» comes back.
 6. **Watch:** «Альтернатива» turned a request into a chest frame (24.10 23:38, the helper's rewrite).
-7. **Not started:** agent block E (Linux server with the security model), private Telegram (MTProto), realtime voice calls, the full main-chat device audit with a real provider (long reply with a table and code, Stop, reading while it grows, keyboard, attachments), CI (GitHub billing since 2026-10-13).
+7. **Not started:** agent block E (Linux server with the security model), private Telegram (MTProto), realtime voice calls, the full main-chat device audit with a real provider, CI (GitHub billing since 2026-10-13).
 
 ## Open work (2026-10-25, checked after 8.0.14)
 
