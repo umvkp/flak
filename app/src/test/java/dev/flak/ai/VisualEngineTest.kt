@@ -849,7 +849,7 @@ class VisualEngineTest {
         // pre-Natural-Photo-Mode "Ordinary smartphone photo, minimal processing" text this assertion
         // checked before that default changed. The RAW/ordinary-capture intent is still verified;
         // only the exact wording moved with the real, current default.
-        assertTrue("RAW is an ordinary, unposed capture style", prompt.contains("shot on a phone camera"))
+        assertTrue("RAW is an ordinary, unposed capture style", prompt.contains("a candid photo in the place"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
         assertEquals(listOf("ra"), JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } })
         // No text model answer pretending to send a photo.

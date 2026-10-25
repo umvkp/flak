@@ -68,9 +68,15 @@ private fun contrast(a: Color, b: Color): Float {
 /** All notice text/accent colors are resolved against the same neutral themed surface. */
 fun noticePalette(colors: ColorScheme, semantic: ThemeSemanticColors, tone: Notices.Tone): NoticePalette {
     val container = colors.surfaceContainerHigh
-    fun readable(preferred: Color): Color = if (contrast(preferred, container) >= 4.5f) preferred
-        else if (contrast(colors.onSurface, container) >= 4.5f) colors.onSurface
-        else if (contrast(Color.Black, container) > contrast(Color.White, container)) Color.Black else Color.White
+    // A colour short of 4.5:1 is drawn lighter (or darker) toward the text colour, so it keeps its hue: Blue's #3E6AF5 is 3.6:1
+    // on the notice and turned plain white before.
+    fun readable(preferred: Color): Color {
+        if (contrast(preferred, container) >= 4.5f) return preferred
+        val text = if (contrast(colors.onSurface, container) >= 4.5f) colors.onSurface
+            else if (contrast(Color.Black, container) > contrast(Color.White, container)) Color.Black else Color.White
+        return (1..9).map { androidx.compose.ui.graphics.lerp(preferred, text, it / 10f) }
+            .firstOrNull { contrast(it, container) >= 4.5f } ?: text
+    }
     val accent = when (tone) {
         Notices.Tone.INFO -> colors.primary
         Notices.Tone.SUCCESS -> semantic.success

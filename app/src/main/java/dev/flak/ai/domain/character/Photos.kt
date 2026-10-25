@@ -434,6 +434,9 @@ object CharacterImagePromptCompiler {
      */
     const val ANATOMY = "two arms, two hands of five fingers and two legs per person; no extra or merged limbs."
 
+    /** The natural photo's style, with no word for a phone: a named phone was drawn as a frame round the photo (IMG-72, IMG-74). */
+    const val NATURAL_STYLE = "a candid photo in the place's own light, no retouching or studio look."
+
     fun style(preset: String, natural: Boolean = false): String =
         when (preset) {
             // An explicit style request always wins over Natural Photo Mode's own default below.
@@ -442,9 +445,10 @@ object CharacterImagePromptCompiler {
             // A style the user named: theirs alone, with no photographic default against it.
             else -> dev.flak.ai.domain.visual.RequestedStyle.words(preset)?.let { "as the user asked: $it." } ?:
                 // IMG-72: «real phone snapshot» (8.0.10) read as a snapshot OF a real phone — Seedream framed her inside a phone's
-                // screen (Pixel 10, 24.10 21:22 and 23:31). The phone is the camera that takes the photo.
+                // screen (Pixel 10, 24.10 21:22 and 23:31). IMG-74: «shot on a phone camera» still drew a phone's frame round her
+                // (25.10 17:39, 17:52), so the style names no phone at all (the user's permission, docs/PHOTO_FREEZE.md).
                 if (natural)
-                    "shot on a phone camera, in the place's own light, no retouching or studio look."
+                    NATURAL_STYLE
                 else
                     "RAW-like smartphone photo, minimal processing: natural exposure and white balance, real phone perspective, normal sharpness, realistic skin with natural texture, " +
                         "realistic hair and fabric, believable weight and contact points, logical shadows. No beauty filter, no plastic or waxy skin, no HDR look, no CGI look, no artificial bokeh, no posed model look."
@@ -619,9 +623,11 @@ object CharacterImagePromptCompiler {
             parts +=
                 "$n: " +
                     when {
-                        r == identity.primaryFace -> "$who's face — the identity to keep exactly"
-                        r in identity.secondaryFaces -> "$who's face from another angle — same identity"
-                        r in identity.body -> "$who's body proportions (identity)"
+                        // IMG-73: an identity reference gives who she is, never what she wears in it — the straps of a face
+                        // reference's top came into a photo the prompt said had «no top on» (Ksyusha, 25.10 17:52).
+                        r == identity.primaryFace -> "$who's face — the identity to keep exactly, not its clothes"
+                        r in identity.secondaryFaces -> "$who's face from another angle — same identity, not its clothes"
+                        r in identity.body -> "$who's body proportions (identity), not its clothes"
                         else -> "${r.tagList.filterNot { it.identity }.joinToString("/") { it.name.lowercase() }.ifBlank { "look" }} reference for $who — use only for ${r.tagList.filterNot { it.identity }.joinToString(", ") { it.name.lowercase() }.ifBlank { "the look" }}; never take the face from it"
                     }
             n++

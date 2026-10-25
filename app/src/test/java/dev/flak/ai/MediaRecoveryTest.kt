@@ -723,7 +723,11 @@ class MediaRecoveryTest {
         assertTrue(prompt, prompt.contains("Only Ксюша is in the photo"))
         // IMG-72: the phone is the camera, never a thing in the photo (Seedream framed her inside a phone's screen).
         val style = prompt.lines().single { it.startsWith("Style: ") }
-        assertEquals("Style: shot on a phone camera, in the place's own light, no retouching or studio look.", style)
+        assertEquals("Style: a candid photo in the place's own light, no retouching or studio look.", style)
+        // IMG-74: «shot on a phone camera» still drew a phone's frame round her (25.10 17:39, 17:52): the style names no phone.
+        assertFalse(style, Regex("(?i)phone").containsMatchIn(style))
+        // IMG-73: the face reference gives her face, never the top she wears in it (25.10 17:52: «no top on» came in its grey top).
+        assertTrue(prompt, prompt.contains("face — the identity to keep exactly, not its clothes"))
         // His shirt she wears is her clothes, not him.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","activity":"curled up next to him","posture":"lying on her side","clothing":"his oversized grey t-shirt","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
         assertEquals("Completed", send(c, "Покажи ще").status)
@@ -894,7 +898,7 @@ class MediaRecoveryTest {
         val auto = photo("Ксюнь скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("shot on a phone camera"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("a candid photo in the place"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a true-to-life photograph as her phone's front camera records it") && !style(real).contains("RAW-like"))
@@ -1139,4 +1143,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "025003d45f75be129c598dae7154fafabf11547fd09e4e9fb251856aeb888c03"
+private const val FROZEN_PHOTO_FINGERPRINT = "0c8facee0dd98a7de9a0d8a3148249c0bc452c05323aa010d3dee41b10b6b6e9"

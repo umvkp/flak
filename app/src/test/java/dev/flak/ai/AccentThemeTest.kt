@@ -3,6 +3,8 @@ package dev.flak.ai
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.flak.ai.domain.theme.BuiltinThemes
 import dev.flak.ai.ui.settings.sectionTileColors
@@ -31,7 +33,8 @@ class AccentThemeTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private class Seen(var primary: Color = Color.Unspecified, var background: Color = Color.Unspecified, var bubble: ChatBubbleColors? = null,
-        var reference: Boolean = false, var tiles: Map<String, Color> = emptyMap(), var activity: Color = Color.Unspecified)
+        var reference: Boolean = false, var tiles: Map<String, Color> = emptyMap(), var activity: Color = Color.Unspecified,
+        var notice: dev.flak.ai.ui.components.NoticePalette? = null)
 
     private val params = androidx.compose.runtime.mutableStateOf(BuiltinThemes.DEFAULT to "Dark")
     private val s = Seen()
@@ -48,11 +51,13 @@ class AccentThemeTest {
                     s.primary = MaterialTheme.colorScheme.primary; s.background = MaterialTheme.colorScheme.background
                     s.bubble = LocalUserBubbleColors.current; s.reference = LocalReferenceChatPalette.current
                     s.tiles = sectionTileColors(); s.activity = dev.flak.ai.ui.theme.LocalThemeVisualColors.current.activity
+                    s.notice = dev.flak.ai.ui.components.noticePalette(MaterialTheme.colorScheme,
+                        dev.flak.ai.ui.theme.LocalThemeSemanticColors.current, dev.flak.ai.data.Notices.Tone.SUCCESS)
                 }
             }
         }
         compose.waitForIdle()
-        return Seen(s.primary, s.background, s.bubble, s.reference, s.tiles, s.activity)
+        return Seen(s.primary, s.background, s.bubble, s.reference, s.tiles, s.activity, s.notice)
     }
 
     private fun hex(c: String) = Color((c.substring(1).toLong(16) or 0xFF000000L).toInt())
@@ -93,6 +98,22 @@ class AccentThemeTest {
         AccentTheme.entries.forEach { assertEquals(it.name, hex(it.accent), seen(it.palette).activity) }
         assertEquals(hex("#4FB393"), seen(BuiltinThemes.MINT).activity)
         assertEquals(dev.flak.ai.ui.theme.Brand.Teal, seen(BuiltinThemes.DEFAULT).activity)
+    }
+
+    /**
+     * «Зображення збережено · Відкрити» is the theme's colour (the user: «повідомлення кольорами мінт хоча стоїть синя»): the accent, or
+     * the accent drawn lighter where it is short of 4.5:1 on the notice (Blue, Purple), never Mint's green.
+     */
+    @Test fun aDoneNoticeIsTheThemesColour() {
+        fun contrast(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+        fun hue(c: Color): Float { val hsv = FloatArray(3); android.graphics.Color.colorToHSV(c.toArgb(), hsv); return hsv[0] }
+        AccentTheme.entries.forEach { theme ->
+            val n = seen(theme.palette).notice!!
+            assertEquals(theme.name, n.icon, n.action)
+            assertTrue("${theme.name}: ${contrast(n.action, n.container)}", contrast(n.action, n.container) >= 4.5f)
+            assertEquals("${theme.name}'s notice keeps its hue", hue(hex(theme.accent)), hue(n.action), 12f)
+        }
+        assertEquals(hex("#FF7A59"), seen(BuiltinThemes.ORANGE).notice!!.action)
     }
 
     @Test fun onlyTheAccentDiffersFromMint() {

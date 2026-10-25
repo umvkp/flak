@@ -131,6 +131,8 @@ internal fun accentTheme(theme: AccentTheme): ThemeSpec = BuiltinMint.copy(
     colors = BuiltinMint.colors + mapOf(
         "primary" to theme.accent, "onPrimary" to theme.onAccent, "primaryContainer" to theme.bubble, "onPrimaryContainer" to theme.tint,
         "userMessage" to theme.bubble, "selected" to theme.accent, "generationAccent" to theme.accent,
+        // A done notice («Зображення збережено · Відкрити») is the theme's accent, never Mint's green under Blue (the user, 8.1.1).
+        "success" to theme.accent,
     ),
 )
 

@@ -30,7 +30,7 @@ class CharacterEngineTest {
         listOf("sheer", "lingerie", "bralette", "panties", "window", "smartphone", "studio light", "medium-format").forEach {
             assertFalse("stale detail: $it", prompt.contains(it, ignoreCase = true))
         }
-        assertTrue(prompt.contains("shot on a phone camera"))
+        assertTrue(prompt.contains("a candid photo in the place"))
         val continued = CharacterImagePromptCompiler.compile(identity, previous, StateSnapshot(), request, emptyList(), "",
             continuingShot = true).first
         assertTrue(continued.contains("Clothing: sheer lingerie"))

@@ -179,7 +179,7 @@ class ReferenceFidelityTest {
 
         // Nothing named: the character's own photo style applies as before.
         send(chat(), "скинь своє селфі", attach = false)
-        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("shot on a phone camera"))
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("a candid photo in the place"))
     }
 
     /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */
@@ -226,7 +226,7 @@ class ReferenceFidelityTest {
         assertTrue("strict with a reference", prompt.contains("Follow this description and the reference images literally"))
         assertTrue("mood colours only the expression", prompt.contains("Expression: tired (expression only"))
         // Identity from the character's own reference, look from the user's photo; both are sent.
-        assertTrue(prompt.contains("Reference images, in order: 1: Mira's face — the identity to keep exactly"))
+        assertTrue(prompt.contains("Reference images, in order: 1: Mira's face — the identity to keep exactly, not its clothes"))
         assertTrue(prompt.contains("2: the user's reference photo — match its outfit, setting, lighting and time of day, framing, pose, props; not the face unless stated"))
         assertEquals(2, Regex("name=\"image\\[\\]\"").findAll(prompt).count())
         val v = inspector(answer)
