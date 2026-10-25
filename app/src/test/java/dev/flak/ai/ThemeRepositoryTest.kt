@@ -69,6 +69,16 @@ class ThemeRepositoryTest {
         assertEquals("Mint", prefs.values.first()["palette"])
     }
 
+    /** «Flak G» (Graphite) was removed on 2026-10-25 (the user: «видали тему графіт взагалі»): a phone that had it opens on Default. */
+    @Test fun theRemovedGraphiteThemeRecoversToDefault() = runBlocking {
+        val repo = ThemeRepository(context, prefs)
+        prefs.set("palette", "Graphite")
+        assertFalse(dev.flak.ai.domain.theme.BuiltinThemes.isBuiltin("Graphite"))
+        assertFalse(repo.select("Graphite"))
+        assertEquals("Default", repo.recoverSelection(prefs.values.first()["palette"]!!))
+        assertEquals("Default", prefs.values.first()["palette"])
+    }
+
     @Test fun corruptInstalledThemeRecoversToDefault() = runBlocking {
         val repo = ThemeRepository(context, prefs)
         repo.import(ByteArrayInputStream(packageBytes()), "sample.flaktheme")

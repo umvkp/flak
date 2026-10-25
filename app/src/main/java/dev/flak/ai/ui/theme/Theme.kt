@@ -126,38 +126,8 @@ private val BuiltinMint = ThemeSpec(
 )
 
 /**
- * FlaK Graphite (rebuilt 2026-10-19 at the user's word: «візьми за основу тему мінт … графіт зроби як в додатку джеміні»).
- * Built exactly as [BuiltinMint] — colours only, FlaK's own layout, shapes, type and composer — because Mint is the theme
- * that works well; the old Graphite's own metrics (a one-row composer, no assistant bubble, divided rows, its own type
- * sizes) were where it broke. The colours are Gemini's dark palette, read from the Gemini app the user gave
- * (com.google.android.apps.bard 1.0.995038376, `aapt2 dump resources`): the page `assistant_gem_sys_color_surface`
- * #1B1C1D, raised surfaces `…surface_container` #282A2C, the accent `bard_button_tint_color` #A8C7FA, the green tertiary
- * #0F5223/#C4EED0, errors from its Material palette. The user's bubble is Gemini's query bubble one tone up, #37393B (#333537 stood out from the page by only 1.39:1, under
- * the filled bubble the user asked for on 2026-10-16), and the text
- * Gemini's #E3E3E3 on the page (Google Material 3 dark tones, which the app's surfaces follow).
- */
-private val BuiltinGraphite = ThemeSpec(
-    // Shown as «FlaK G» (the user, 2026-10-19: «де тема джеміні? … назви її flak g»); the id and the stored palette key stay
-    // «Graphite», so a chosen theme is kept.
-    id = "flak.graphite", name = "Flak G", author = "FlaK", version = "2", description = "",
-    themeMode = "dark", capabilities = setOf("colors"),
-    colors = mapOf(
-        "primary" to "#A8C7FA", "onPrimary" to "#062E6F", "primaryContainer" to "#0842A0", "onPrimaryContainer" to "#D3E3FD",
-        "secondary" to "#C4C7C5", "onSecondary" to "#2D312F", "secondaryContainer" to "#333537", "onSecondaryContainer" to "#E3E3E3",
-        "tertiary" to "#6DD58C", "onTertiary" to "#0A3818", "tertiaryContainer" to "#0F5223", "onTertiaryContainer" to "#C4EED0",
-        "background" to "#1B1C1D", "onBackground" to "#E3E3E3", "surface" to "#1B1C1D", "onSurface" to "#E3E3E3",
-        "surfaceVariant" to "#282A2C", "textSecondary" to "#C4C7C5", "surfaceLowest" to "#131314",
-        "surfaceLow" to "#1E1F20", "surfaceContainer" to "#282A2C", "surfaceElevated" to "#333537", "surfaceHighest" to "#37393B",
-        "border" to "#8E918F", "borderSubtle" to "#444746", "destructive" to "#F2B8B5", "errorContainer" to "#8C1D18",
-        "onErrorContainer" to "#F9DEDC", "userMessage" to "#37393B", "assistantMessage" to "#282A2C",
-        "selected" to "#A8C7FA", "generationAccent" to "#A8C7FA",
-    ), typography = emptyMap(), shapes = emptyMap(),
-    metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
-)
-
-/**
- * How a theme lays out the chat and the settings. FlaK's palettes keep the assistant's bubble and labelled cards; FlaK
- * Graphite writes the reply on the page at the chat's side margin and divides settings rows by hairlines.
+ * How a theme lays out the chat and the settings. FlaK's palettes keep the assistant's bubble and labelled cards; an imported
+ * theme may write the reply on the page at the chat's side margin and divide settings rows by hairlines (its metrics).
  */
 @Immutable
 data class ThemeLayout(
@@ -316,7 +286,6 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         }
     val active = imported?.takeIf { it.id == palette } ?: when (palette) {
         dev.flak.ai.domain.theme.BuiltinThemes.MINT -> BuiltinMint
-        dev.flak.ai.domain.theme.BuiltinThemes.GRAPHITE -> BuiltinGraphite
         else -> null
     }
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }

@@ -109,13 +109,13 @@ fun SettingsGroup(
             confirmButton = { TextButton({ explain = false }) { Text(stringResource(R.string.about_got_it)) } })
 }
 
-/** A group's title: the theme's accent, or muted like the rows' secondary text (FlaK Graphite). */
+/** A group's title: the theme's accent, or muted like the rows' secondary text (a theme's metrics). */
 @Composable
 private fun groupTitleColor(): Color =
     if (LocalThemeLayout.current.mutedGroupTitles) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
 
 /**
- * The rows of a group stacked like a Column, with a hairline between two rows at the rows' text edge (FlaK Graphite, after
+ * The rows of a group stacked like a Column, with a hairline between two rows at the rows' text edge (a theme's metrics, after
  * the Kimi settings the user gave). The edges are recorded where the rows are placed and drawn behind them, so no screen
  * adds dividers itself. A row of no height (a hidden one) gets no line.
  */

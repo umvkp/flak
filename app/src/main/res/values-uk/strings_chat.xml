@@ -11,7 +11,6 @@
 
     <!-- ChatScreen.kt -->
     <string name="chat_scroll_to_latest">До останнього повідомлення</string>
-    <string name="chat_new_messages">Нові повідомлення</string>
     <string name="chat_edit_message">Редагувати повідомлення</string>
     <string name="chat_open_menu">Відкрити меню</string>
     <string name="chat_temporary_chat">Тимчасовий чат</string>

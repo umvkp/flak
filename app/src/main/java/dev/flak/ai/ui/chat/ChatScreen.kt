@@ -419,21 +419,17 @@ fun ChatScreen(
                     .then(if (keyboard != null) Modifier.graphicsLayer { translationY = -keyboard.now().toFloat() } else Modifier)
                     .padding(end = 16.dp, bottom = composerDp + ChatSurfaceTokens.jumpButtonGap),
             ) {
+                // Only the arrow, a size up (the user, 2026-10-25: «конопка нові повідомлення зміни на просто стрілочку в низ і
+                // збільши її»); the widened «Нові повідомлення» of 7.0 is gone.
                 SmallFloatingActionButton(
                     { scope.launch { scroll.jumpToLatest() } },
-                    modifier = Modifier.testTag("chat-jump-to-latest")
-                        .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false)
-                        .animateContentSize(LocalMotion.current.spring()),
+                    modifier = Modifier.testTag("chat-jump-to-latest").size(ChatSurfaceTokens.jumpButtonSize)
+                        .shadow(dev.flak.ai.ui.theme.LocalThemeMetrics.current.elevation, CircleShape, clip = false),
                     shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp, pressedElevation = 8.dp),
                 ) {
-                    // After ChatGPT's «New messages»: the same button, widened with words when something came below.
-                    Row(Modifier.padding(horizontal = if (scroll.newMessages) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (scroll.newMessages) Text(stringResource(R.string.chat_new_messages), Modifier.padding(end = 4.dp).testTag("chat-new-messages"),
-                            style = MaterialTheme.typography.labelLarge)
-                        Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest))
-                    }
+                    Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.chat_scroll_to_latest), Modifier.size(ChatSurfaceTokens.jumpArrowSize))
                 }
             }
 
@@ -723,7 +719,7 @@ private fun MessageList(
     // The keyboard and the composer change the visible end: following carries the thread's end with it (followEnd).
     // Full-width list (scrollable everywhere) whose content sits in a readable centered column.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // The theme's side margin (ThemeLayout): 16dp for FlaK's palettes and FlaK Graphite; a narrow phone never gets more.
+    // The theme's side margin (ThemeLayout): 16dp for FlaK's palettes; a narrow phone never gets more.
     val themeSide = dev.flak.ai.ui.theme.LocalThemeLayout.current.chatSideInset
     val side = ((maxWidth - ContentWidth.Chat) / 2).coerceAtLeast(if (maxWidth < 360.dp) minOf(ChatSurfaceTokens.compactSideInset, themeSide) else themeSide)
     LazyColumn(

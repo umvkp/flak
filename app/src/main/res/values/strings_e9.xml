@@ -435,7 +435,6 @@
     <string name="settings_check_failed">no</string>
     <string name="settings_check_skipped">not checked: no model</string>
     <string name="settings_check_add_manually">The model list is not available for this key: add one with «Add a model manually».</string>
-    <string name="settings_theme_graphite_hint">Flak G has a dark palette only, after Gemini: deep graphite surfaces and a soft blue accent. In the light theme or with dynamic colors the default palette is used.</string>
     <string name="e9_character_dialogue_examples">Dialogue examples</string>
     <string name="e9_character_dialogue_examples_hint">Two or three short exchanges in the character\'s own voice (You: … / Name: …). They show how the character speaks; they are not events that happened.</string>
     <string name="e9_character_superseded">replaced</string>

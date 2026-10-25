@@ -157,16 +157,6 @@ class SendScrollUiTest {
 
     @Test fun theNewMessageNeverAppearsUnderTheEndAndTheFieldKeepsFocus() = sends()
 
-    /**
-     * FlaK Graphite (the user, 2026-10-16: «анімації смикаються, особливо коли надсилаєш повідомлення»): its one-row composer
-     * widened the field and moved the list frame after frame once the microphone came back after Send. Graphite has Mint's
-     * composer now, and every send moves the same way as in Mint.
-     */
-    @Test fun inFlakGraphiteTheSameAsInMint() {
-        runBlocking { prefs.set("theme", "Dark"); prefs.set("palette", "Graphite") }
-        sends()
-    }
-
     private fun sends() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(15_000) { idle(); compose.onAllNodesWithTag("app-starting").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithTag("composer").fetchSemanticsNodes().isNotEmpty() }

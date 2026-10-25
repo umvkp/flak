@@ -307,7 +307,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
                     if (state.running && !sendsCancellation && !writesInRoom) actions.onStop() else sendKeepingFocus()
                 }
             }
-            // FlaK Graphite (after the Kimi composer the user gave): one capsule row — attach, the field, tools, voice, send — not
+            // A theme's single-row composer (after the Kimi composer the user gave): one capsule row — attach, the field, tools, voice, send — not
             // a field above a row of buttons; the same controls, the same field and focus, about one row less of height.
             if (recordingMs != null) VoiceRecordingRow(recordingMs, actions)
             else if (dev.flak.ai.ui.theme.LocalThemeLayout.current.singleRowComposer) {

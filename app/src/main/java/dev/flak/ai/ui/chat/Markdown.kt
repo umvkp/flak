@@ -199,7 +199,7 @@ val LocalMarkdown = staticCompositionLocalOf<MarkdownRenderer?> { null }
 fun rememberMarkdownRenderer(): MarkdownRenderer {
     val context = LocalContext.current
     val dark = LocalDarkTheme.current
-    val bodySize = MaterialTheme.typography.bodyLarge.fontSize
+    val bodySize = ChatSurfaceTokens.proseStyle().fontSize
     val size = with(LocalDensity.current) { bodySize.toPx() }
     return remember(dark, size) { MarkdownRenderer(context, dark, size) }
 }
@@ -490,7 +490,7 @@ private fun MarkdownText(markdown: String, onCitation: (Int) -> Unit, selectionK
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
     val color = LocalContentColor.current
     val link = MaterialTheme.colorScheme.primary
-    val bodyStyle = MaterialTheme.typography.bodyLarge
+    val bodyStyle = ChatSurfaceTokens.proseStyle()
     val sizeSp = textSizeSp ?: bodyStyle.fontSize.value
     val lineHeightSp = if (textSizeSp == null) bodyStyle.lineHeight.value else textSizeSp * 1.5f
     val letterSpacingEm = if (textSizeSp == null && bodyStyle.fontSize.value > 0f)

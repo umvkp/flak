@@ -22,6 +22,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import dev.flak.ai.ui.chat.ChatSurfaceTokens
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,8 +33,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The user's theme report of 2026-10-16 on the real screen: FlaK Graphite's reply must never lose letters to its surface's
- * corner (on every width and a large font), and the drawer's icons have one colour in Mint (and every theme). Screenshots of
+ * The user's theme report of 2026-10-16 on the real screen: a reply written on the page must never lose letters to its
+ * surface's corner (on every width and a large font; found in FlaK Graphite, removed on 2026-10-25, checked in Mint since), and
+ * the drawer's icons have one colour in Mint (and every theme). Screenshots of
  * both themes: build/theme-fixes/ (record with -Proborazzi.test.record=true).
  */
 @HiltAndroidTest
@@ -98,12 +100,18 @@ class ThemeSurfaceFixesUiTest {
 
     /** The first line of the reply is drawn from its very first letter: text pixels at the reply's left edge, top line. */
     private fun assertFirstLetterWhole(label: String) {
+        // The thread's start in view, so the reply's first line is on screen: at 18 sp (2026-10-25) the reply is taller, and at
+        // the end of the thread a narrow phone showed its second line at the top.
+        compose.onNodeWithTag("chat-list").performScrollToIndex(0)
+        idle()
         val reply = compose.onAllNodesWithTag("assistant-bubble", useUnmergedTree = true).fetchSemanticsNodes().minBy { it.boundsInRoot.top }.boundsInWindow
         val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
         val bitmap = screen()
         val x0 = reply.left.toInt(); val y0 = reply.top.toInt()
-        // The area a 22dp rounded corner cuts away (2.5dp from the edge, the top 14dp): «К»'s stem sits in it.
-        val band = (2.5f * density).toInt(); val rows = (14 * density).toInt()
+        // The area a 22dp rounded corner cuts away (2.5dp from the edge), down the first line: «К»'s stem sits in it. The first
+        // line is the page's text line (ChatSurfaceTokens.proseStyle, 26 sp × 1.125), scaled by the user's font size.
+        val fontScale = compose.onRoot().fetchSemanticsNode().layoutInfo.density.fontScale
+        val band = (2.5f * density).toInt(); val rows = (26f * ChatSurfaceTokens.PAGE_TEXT_SCALE * fontScale * density).toInt()
         var text = 0
         for (x in x0 until (x0 + band).coerceAtMost(bitmap.width)) for (y in y0 until (y0 + rows).coerceAtMost(bitmap.height))
             if (lum(bitmap.getPixel(x, y)) > 150) text++
@@ -120,21 +128,20 @@ class ThemeSurfaceFixesUiTest {
         assertTrue("$label: the reply's first letter is whole at its left edge ($text bright px in ${band}x$rows)", text >= 15)
     }
 
-    @Test fun graphitesReplyKeepsItsFirstLetter() {
-        open("Graphite")
+    @Test fun aReplyOnThePageKeepsItsFirstLetter() {
+        open("Mint")
         assertFirstLetterWhole("411dp")
-        compose.onRoot().captureRoboImage("build/theme-fixes/graphite-chat.png")
     }
 
     @Config(qualifiers = "uk-w320dp-h700dp-xhdpi")
-    @Test fun graphitesReplyKeepsItsFirstLetterOnANarrowPhone() { open("Graphite"); assertFirstLetterWhole("320dp") }
+    @Test fun aReplyOnThePageKeepsItsFirstLetterOnANarrowPhone() { open("Mint"); assertFirstLetterWhole("320dp") }
 
     @Config(qualifiers = "uk-w600dp-h960dp-xhdpi")
-    @Test fun graphitesReplyKeepsItsFirstLetterOnATablet() { open("Graphite"); assertFirstLetterWhole("600dp") }
+    @Test fun aReplyOnThePageKeepsItsFirstLetterOnATablet() { open("Mint"); assertFirstLetterWhole("600dp") }
 
-    @Test fun graphitesReplyKeepsItsFirstLetterAtALargeFont() {
+    @Test fun aReplyOnThePageKeepsItsFirstLetterAtALargeFont() {
         RuntimeEnvironment.setFontScale(1.3f)
-        try { open("Graphite"); compose.onRoot().captureRoboImage("build/theme-fixes/graphite-chat-large-font.png"); assertFirstLetterWhole("411dp ×1.3") } finally { RuntimeEnvironment.setFontScale(1f) }
+        try { open("Mint"); assertFirstLetterWhole("411dp ×1.3") } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     /** The colour an icon is drawn with: the brightest pixel left of its row's label. */
@@ -162,12 +169,5 @@ class ThemeSurfaceFixesUiTest {
                 android.graphics.Color.blue(c) - android.graphics.Color.blue(reference)).maxOf { kotlin.math.abs(it) }
             assertTrue("«$label»'s icon has the drawer's one colour: ${Integer.toHexString(c)} vs ${Integer.toHexString(reference)}", d <= 24)
         }
-    }
-
-    @Test fun graphiteScreenshots() {
-        open("Graphite")
-        compose.onNodeWithContentDescription("Відкрити меню").performClick()
-        idle()
-        compose.onRoot().captureRoboImage("build/theme-fixes/graphite-drawer.png")
     }
 }

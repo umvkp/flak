@@ -130,12 +130,6 @@ class ChatScrollController(
 
     val atEnd get() = below() <= nearEndPx
 
-    /** Something came under the end while the user read above it (after ChatGPT's «New messages»); cleared once the jump is gone. */
-    private var newBelow by mutableStateOf(false)
-
-    /** «До останнього» says «Нові повідомлення»: a reply (or anything) arrived below while the user reads above. */
-    val newMessages by derivedStateOf { newBelow && showJump }
-
     /**
      * Called during composition with the thread. The user's own message just sent starts a turn: anchored, or, in a messenger
      * chat, followed to the end — pinned at once when the user was reading above (an effect landed a frame late and the thread
@@ -177,8 +171,6 @@ class ChatScrollController(
         // Opened (or loaded) while following: at the end in the first layout, not a frame later. A restored reading position
         // is left where it is (ChatScreen restores it).
         if (loaded && follow) list.requestScrollToItem(lastIndex, END)
-        // Added under the newest seen while the user reads above: the jump button says so.
-        if (!loaded && !follow) return { newBelow = true }
         return null
     }
 
@@ -204,7 +196,6 @@ class ChatScrollController(
     /** The user's drag: off at once, decided again on the settled layout (after the fling's last frame). */
     suspend fun trackUser() = coroutineScope {
         var dragged = false
-        launch { snapshotFlow { showJump }.collect { if (!it) newBelow = false } }
         launch { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) { diag("drag"); dragged = true; follow = false; anchor = null } } }
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && dragged) {

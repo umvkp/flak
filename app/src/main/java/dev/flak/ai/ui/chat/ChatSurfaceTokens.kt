@@ -3,6 +3,7 @@ package dev.flak.ai.ui.chat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 /**
@@ -25,6 +26,9 @@ internal object ChatSurfaceTokens {
     val listEndGap = 8.dp
     /** «До останнього» button: its gap above the composer, inside the composer's opaque backdrop. */
     val jumpButtonGap = 12.dp
+    /** «До останнього»: a disc with only the arrow, larger than a small FAB's 40 dp. */
+    val jumpButtonSize = 52.dp
+    val jumpArrowSize = 32.dp
     /** The composer backdrop's top clearance: a transparent-to-opaque fade; everything below is opaque. */
     val composerFade = 12.dp
     /** The list's top edge under the top bar: opaque-to-transparent, as the composer's fade at its bottom (UI-29). */
@@ -76,4 +80,19 @@ internal object ChatSurfaceTokens {
      */
     @Composable
     fun nestedSurface(): Color = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    /**
+     * The words of a chat written on the page (main, project and agent chats: the reply and the user's bubble) are a size above
+     * the app's body, 18 sp on the default theme (the user, 2026-10-25, Pixel 10: «головний чат замалий шрифт»). A chat whose
+     * reply is a bubble (character, room) keeps the body size. Scaled from the theme's body, so a theme's own font keeps its
+     * proportions.
+     */
+    const val PAGE_TEXT_SCALE = 1.125f
+
+    @Composable
+    fun proseStyle(): TextStyle {
+        val body = MaterialTheme.typography.bodyLarge
+        return if (LocalReplyBubble.current) body
+        else body.copy(fontSize = body.fontSize * PAGE_TEXT_SCALE, lineHeight = body.lineHeight * PAGE_TEXT_SCALE)
+    }
 }

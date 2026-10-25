@@ -161,7 +161,9 @@ private class Builder(
             is SoftLineBreak -> append(' ')
             is HardLineBreak -> append('\n')
             is Emphasis -> styled(SpanStyle(fontStyle = FontStyle.Italic)) { inlines(node) }
-            is StrongEmphasis -> styled(SpanStyle(fontWeight = FontWeight.SemiBold)) { inlines(node) }
+            // Bold, as Markwon's StyleSpan(BOLD): SemiBold in the reply's own colour barely stood out from the text on Pixel 10
+            // (the user, 2026-10-25: «виділення ключових пунктів майже не видно»).
+            is StrongEmphasis -> styled(SpanStyle(fontWeight = FontWeight.Bold)) { inlines(node) }
             is Strikethrough -> styled(SpanStyle(textDecoration = TextDecoration.LineThrough)) { inlines(node) }
             // Its padding is a narrow NO-BREAK space: a thin space (U+2009) is a break opportunity, so a code span that began a line
             // left its padding at the end of the line before and its background started at its first letter (Pixel 10 rc.20, main
@@ -215,7 +217,7 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
     val elements = remember(markdown, styles) {
         proseElements(markdown, styles, onCitation = { citation.value(it) }, openUrl = { runCatching { uri.openUri(it) } })
     }
-    val base = MaterialTheme.typography.bodyLarge
+    val base = ChatSurfaceTokens.proseStyle()
     val quote = kind == ProseKind.BLOCK_QUOTE
     val style: TextStyle = base.copy(color = if (quote) color.copy(alpha = 0.85f) else color, lineBreak = if (wasLive) LineBreak.Simple else LineBreak.Paragraph)
     val bar = scheme.outlineVariant
@@ -225,7 +227,7 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
         elements.forEachIndexed { i, e ->
-            val textStyle = if (e.heading > 0) style.copy(fontWeight = FontWeight.SemiBold, fontSize = base.fontSize * when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }) else style
+            val textStyle = if (e.heading > 0) style.copy(fontWeight = FontWeight.Bold, fontSize = base.fontSize * when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }) else style
             // Each element keeps its own fade by its place: a new element that comes while the reply streams fades in from its first word.
             androidx.compose.runtime.key(i) {
                 val text = fadedIn(e.text, live, textStyle.color)

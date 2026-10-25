@@ -125,6 +125,11 @@ class JumpToLatestClearanceUiTest {
             settle()
             assertTrue("the button appears once the end is left (ime=$ime)", jumpShown())
             assertJumpButtonAboveTheComposer()
+            // Only a larger arrow (the user, 2026-10-25): a 52 dp disc, no words beside it.
+            val jump = bounds("chat-jump-to-latest")
+            val dp = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+            assertEquals("a disc 52 dp wide (ime=$ime)", 52 * dp, jump.width, 1.5f)
+            assertEquals("as tall as it is wide (ime=$ime)", jump.width, jump.height, 1.5f)
             compose.onRoot().captureRoboImage("build/outputs/jump-to-latest-ime$ime.png")
             // Negative: no opaque strip hides the reply above the composer while the button shows.
             assertNoStrip()

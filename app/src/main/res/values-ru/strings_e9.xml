@@ -435,7 +435,6 @@
     <string name="settings_check_failed">нет</string>
     <string name="settings_check_skipped">не проверено: нет модели</string>
     <string name="settings_check_add_manually">Список моделей для этого ключа недоступен: добавьте модель кнопкой «Добавить модель вручную».</string>
-    <string name="settings_theme_graphite_hint">У Flak G только тёмная палитра, как в Gemini: глубокие графитовые поверхности и мягкий синий акцент. В светлой теме или с динамическими цветами действует стандартная палитра.</string>
     <string name="e9_character_dialogue_examples">Примеры диалогов</string>
     <string name="e9_character_dialogue_examples_hint">Два-три коротких обмена репликами голосом персонажа (Ты: … / Имя: …). Они показывают, как персонаж говорит, но не являются событиями, которые произошли.</string>
     <string name="e9_character_superseded">заменено</string>

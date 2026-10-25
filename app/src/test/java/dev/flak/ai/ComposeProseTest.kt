@@ -33,7 +33,7 @@ class ComposeProseTest {
     @Test fun markdownBecomesStyledTextWithoutItsSyntax() {
         val t = proseAnnotated("Це **жирний**, *курсив*, `код`, ~~закреслене~~ і [посилання](https://example.com).", styles)
         assertEquals("Це жирний, курсив, ${CODE_PAD}код${CODE_PAD}, закреслене і посилання.", t.text)
-        assertTrue(t.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold && t.text.substring(it.start, it.end) == "жирний" })
+        assertTrue(t.spanStyles.any { it.item.fontWeight == FontWeight.Bold && t.text.substring(it.start, it.end) == "жирний" })
         assertTrue(t.spanStyles.any { it.item.textDecoration == TextDecoration.LineThrough })
         assertEquals(1, t.getLinkAnnotations(0, t.length).size)
     }
@@ -117,5 +117,27 @@ class ComposeProseTest {
         val gap = second.boundsInRoot.top - first.boundsInRoot.bottom
         assertTrue("items are next to each other (gap $gap px)", gap < 20f)
         assertEquals("both items' text starts at one line", first.boundsInRoot.left, second.boundsInRoot.left, 0.5f)
+    }
+
+    /**
+     * The user, 2026-10-25 (Pixel 10, main chat): «замалий шрифт та виділення ключових пунктів майже не видно». A chat written on the
+     * page draws its words a size above the body (18 sp on the default theme), and bold is Bold; a reply in a bubble keeps the body.
+     */
+    @Test fun aChatOnThePageWritesLargerTextAndBoldThatStandsOut() {
+        var page: androidx.compose.ui.text.TextStyle? = null
+        var bubble: androidx.compose.ui.text.TextStyle? = null
+        compose.setContent {
+            FlakTheme {
+                CompositionLocalProvider(LocalReplyBubble provides false) { page = ChatSurfaceTokens.proseStyle() }
+                CompositionLocalProvider(LocalReplyBubble provides true) { bubble = ChatSurfaceTokens.proseStyle() }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(18f, page!!.fontSize.value, 0.01f)
+        assertEquals(16f, bubble!!.fontSize.value, 0.01f)
+        assertTrue("its lines grow with it", page!!.lineHeight.value > bubble!!.lineHeight.value)
+        val t = proseAnnotated("**Практичний висновок**: звичайний текст.", styles)
+        assertTrue(t.spanStyles.any { it.item.fontWeight == FontWeight.Bold && t.text.substring(it.start, it.end) == "Практичний висновок" })
+        assertFalse(t.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })
     }
 }

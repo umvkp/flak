@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The user's theme report of 2026-10-16: FlaK Graphite's blue, its user bubble, and the Clear icon in every theme. */
+/** The user's theme report of 2026-10-16: the Clear icon in every theme (FlaK Graphite's own checks went with it on 2026-10-25). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,45 +48,6 @@ class ThemeColorFixesTest {
     }
     private fun hsv(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
 
-    private class Graphite(val primary: Color, val onPrimary: Color, val container: Color, val onContainer: Color, val surface: Color, val bubble: Color, val onBubble: Color)
-
-    private fun graphite(): Graphite {
-        var g: Graphite? = null
-        compose.setContent {
-            FlakTheme(mode = "Dark", palette = "Graphite") {
-                val c = MaterialTheme.colorScheme
-                val b = LocalUserBubbleColors.current
-                g = Graphite(c.primary, c.onPrimary, c.primaryContainer, c.onPrimaryContainer, c.surface, b.background, b.content)
-            }
-        }
-        compose.waitForIdle()
-        return g!!
-    }
-
-    /**
-     * «Сині кольори занадто яскраві» (2026-10-16): far less saturated than the old #1A88FF. Since 2026-10-19 Graphite is Gemini's
-     * (the user: «графіт тему зроби як в додатку джеміні»): its soft pastel blue #A8C7FA is light rather than dark, so only the
-     * saturation is held. Text on and with it stays readable.
-     */
-    @Test fun graphitesBlueIsMutedAndItsTextStaysReadable() {
-        val g = graphite()
-        val old = hsv(Color(0xFF1A88FF))
-        val now = hsv(g.primary)
-        assertTrue("saturation ${now[1]} well under ${old[1]}", now[1] <= old[1] - 0.5f)
-        assertEquals("Gemini's accent", Color(0xFFA8C7FA), g.primary)
-        for (bg in listOf(g.surface, Color(0xFF1F1F1F), Color(0xFF292929)))
-            assertTrue("the accent reads on $bg: ${contrast(g.primary, bg)}", contrast(g.primary, bg) >= 4.5f)
-        assertTrue("text on the accent: ${contrast(g.onPrimary, g.primary)}", contrast(g.onPrimary, g.primary) >= 4.5f)
-        assertTrue("text on its container: ${contrast(g.onContainer, g.container)}", contrast(g.onContainer, g.container) >= 4.5f)
-    }
-
-    /** «Бульбашка користувача без заливки»: a fill that stands out from the page, like Mint's, with readable text. */
-    @Test fun graphitesUserBubbleIsFilled() {
-        val g = graphite()
-        assertTrue("the bubble stands out from the page: ${contrast(g.bubble, g.surface)}", contrast(g.bubble, g.surface) >= 1.4f)
-        assertTrue("its text reads: ${contrast(g.onBubble, g.bubble)}", contrast(g.onBubble, g.bubble) >= 7f)
-    }
-
     /** The Clear icon is bright red in every theme and state, the disabled one too. */
     @Test fun theClearIconIsBrightRedInEveryThemeEvenDisabled() {
         var palette by androidx.compose.runtime.mutableStateOf("Default")
@@ -97,7 +58,7 @@ class ThemeColorFixesTest {
                 Box(Modifier.testTag("clear")) { SettingsAction("Очистити", FlakIcons.close, enabled = enabled, iconTint = ClearIconColor) {} }
             }
         }
-        for (p in listOf("Default", "Mint", "Graphite")) for (m in listOf("Light", "Dark")) for (e in listOf(true, false)) {
+        for (p in listOf("Default", "Mint")) for (m in listOf("Light", "Dark")) for (e in listOf(true, false)) {
             palette = p; mode = m; enabled = e
             compose.waitForIdle()
             val pixels = pixelsOf("clear")

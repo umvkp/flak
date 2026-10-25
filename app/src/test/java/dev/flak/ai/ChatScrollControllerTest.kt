@@ -500,27 +500,6 @@ class ChatScrollControllerTest {
         assertFalse(scroll.keyboardRides)
     }
 
-    /** After ChatGPT's «New messages»: a reply arriving below while the user reads above is said on the jump button. */
-    @Test fun aReplyBelowWhileReadingIsSaidOnTheJumpButton() {
-        show(anchorTurns = false)
-        readOlder()
-        assertTrue(scroll.showJump)
-        assertFalse("nothing new yet", scroll.newMessages)
-        items += assistant()
-        compose.waitForIdle()
-        assertTrue(scroll.newMessages)
-        compose.runOnIdle { scope.launch { scroll.jumpToLatest() } }
-        compose.waitForIdle()
-        assertFalse("seen", scroll.newMessages)
-    }
-
-    @Test fun aReplyAtTheEndIsNoNews() {
-        show(anchorTurns = false)
-        items += assistant()
-        compose.waitForIdle()
-        assertFalse(scroll.newMessages)
-    }
-
     /** «До останнього» during an anchored turn goes to the reply's end and follows it. */
     @Test fun theJumpButtonEndsTheAnchorAndFollowsTheEnd() {
         show()

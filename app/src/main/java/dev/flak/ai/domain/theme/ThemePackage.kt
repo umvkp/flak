@@ -16,8 +16,9 @@ data class ThemeTextToken(val sizeSp: Float, val lineHeightSp: Float, val weight
 object BuiltinThemes {
     const val DEFAULT = "Default"
     const val MINT = "Mint"
-    const val GRAPHITE = "Graphite"
-    val ids = setOf(DEFAULT, MINT, GRAPHITE)
+    // «Flak G» (Graphite) was removed on 2026-10-25 (the user: «видали тему графіт взагалі. вона погана»). A stored «Graphite»
+    // is no theme any more: the app's recovery of a missing theme (Shell.appearance, ThemeRepository.recoverSelection) sets Default.
+    val ids = setOf(DEFAULT, MINT)
     fun isBuiltin(id: String) = id in ids
 }
 

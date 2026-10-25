@@ -462,7 +462,7 @@ fun UserBubble(
                         if (visibleText.isNotBlank()) Text(visibleText, Modifier.padding(start = 6.dp, top = 2.dp).testTag("user-voice-text"),
                             style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.copy(alpha = 0.85f))
                     }
-                    else Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = MaterialTheme.typography.bodyLarge)
+                    else Text(visibleText, Modifier.padding(horizontal = ChatSurfaceTokens.userBubbleHorizontalPadding, vertical = ChatSurfaceTokens.userBubbleVerticalPadding), style = ChatSurfaceTokens.proseStyle())
                 }
                 dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
                     val copyLabel = stringResource(R.string.chat_copy)
@@ -581,7 +581,7 @@ fun AssistantMessage(
         Box(modifier.fillMaxWidth()) { LocalResearchCard.current?.invoke(meta.researchId) }
         return
     }
-    // FlaK Graphite writes the reply on the page (ThemeLayout.assistantBubble off); a character chat keeps its bubble.
+    // The main, project and agent chats (and a theme without the assistant bubble) write the reply on the page; a character chat keeps its bubble.
     val bubbled = dev.flak.ai.ui.theme.LocalThemeLayout.current.assistantBubble && LocalReplyBubble.current
     // A bubbled reply's label is never wider than its bubble (the user, 2026-10-22: «міркування вийшло за бульбашку»): the width the
     // bubble was laid out with; it changes no height, so nothing in the list moves.
@@ -618,7 +618,7 @@ fun AssistantMessage(
                 // Same rules as the user bubble: content-sized up to the token fraction, the theme's
                 // message radius and the theme's assistant colour (imported themes set both).
                 val assistantBubble = dev.flak.ai.ui.theme.LocalAssistantBubbleColors.current
-                // Without the bubble (FlaK Graphite, the main chats) the same surface and the same measured bounds, without its
+                // Without the bubble (the main chats) the same surface and the same measured bounds, without its
                 // colour and inner padding, so the text starts at the chat column's edge.
                 Surface(
                     modifier = Modifier.testTag("assistant-bubble").assistantBubbleWidth().wrapContentHeight().then(wholeReplyGrowth)
