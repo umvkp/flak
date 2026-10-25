@@ -59,6 +59,10 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Wanting to see her reaches the decision (8.1.3, 2026-10-25)
+- ROUTE-19: while the chat's active photo is hers, «бачити/подивитись/вдягни/зніми» reach the decision after a line of words too («Я хочу бачити тебе всю. У весь ріст.», 18:18: she described a photo that never came); later or in person stays talk. A test `RouterContext` copy that drops `hasActiveImage` keeps `activeImageIsCharacter`: check both.
+- 8.1.3/236 from `2fe9d04b`: APK SHA-256 `73b102327200057b732e507ef23d7765c706e282ce39aa1faf3c089fd2cd93ce` (GriM v2), `releases/FlaK-8.1.3/`; installed on Pixel 10 over 8.1.2; not pushed.
+
 ### The done notice in the theme; a face reference gives no clothes; no phone in the photo style (8.1.2, 2026-10-25)
 - UI-38: a done notice («Зображення збережено · Відкрити») is the theme's colour: an accent theme sets `success` to its accent (`accentTheme()`), and `noticePalette` draws a colour short of 4.5:1 lighter toward the text colour, keeping its hue. A theme colour that has no key falls back to FlaK's default: check every semantic colour a new theme leaves unset.
 - IMG-73/74 (frozen, the user's «дозволяю»): an identity reference's legend says «…, not its clothes» (Seedream drew face reference 1's camisole into «no top on», Ksyusha 17:52); the natural style is `CharacterImagePromptCompiler.NATURAL_STYLE` with no phone word (IMG-72's «shot on a phone camera» still drew a phone's frame). Fingerprint `0c8facee…`, tag `photo-frozen-8.1.2`. A character told what her photo shows (the prompt) answers from it, not from the picture: a mismatch with her words is the generator's.

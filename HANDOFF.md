@@ -1,3 +1,8 @@
+## 8.1.3 (2026-10-25, VERSION_CODE 236): wanting to see her reaches the decision
+
+- ROUTE-19 (`CharacterIntentDecisionPolicy.needsModel`): with her photo active (`hasActiveImage && activeImageIsCharacter`), `afterPhotoCue` reaches the decision after a line of words too; `laterOrInPerson` stays talk. Test `seeingHerWhileHerPhotoIsActiveReachesTheDecision`.
+- APK `73b102327200057b732e507ef23d7765c706e282ce39aa1faf3c089fd2cd93ce`, installed on Pixel 10, not pushed. Not checked live (a paid photo).
+
 ## 8.1.2 (2026-10-25, VERSION_CODE 235): the done notice in the theme; a face reference gives no clothes; no phone in the photo style
 
 - UI-38 (the user, Pixel 10, Blue, screenshot of the image viewer: «зображення коли зберігаю там повідомлення кольорами мінт хоча стоїть синя»): «Зображення збережено · Відкрити» took `ThemeSemanticColors.success` (#2E9E5B), which no accent theme set. `accentTheme()` sets `success` to the accent; `noticePalette` draws a colour short of 4.5:1 lighter toward the text colour (Blue 3.6:1, Purple 4.2:1 on the notice), keeping its hue, never plain white. Mint and Default keep the green; the model picker's «available» mark follows the same colour.
