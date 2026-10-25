@@ -1,3 +1,16 @@
+## 8.1.0 (2026-10-25, VERSION_CODE 233): ChatGPT's text size; accent themes; one tile colour
+
+- The user (ChatGPT screenshots on the same Pixel 10): the page's text is 17/24 sp (UI-32; 8.0.16's 18/29 was larger than ChatGPT; measured 63 px a line at 420 dpi); FlaK's paragraph gaps stay smaller than ChatGPT's («в чат гпт їх забагато»).
+- UI-34: built-in themes Blue, Orange, Purple, Sea Green (`AccentTheme`, palettes `Blue`/`Orange`/`Purple`/`SeaGreen`; Sea Green is the user's #20B2AA) — Mint with the accent as the primary (send button, «Новий чат», switches) and its deep shade as the user's bubble. The theme (`FlakTheme`) is now the one owner of the user's bubble; `ChatSurfaceTokens.darkUserBubble` is gone (Default dark and Mint keep #032B23). Theme names: «Типова», «Мінт», Blue, Orange, Purple, Sea Green (colours in English, `translatable="false"`); stored ids unchanged. An accent picker inside one theme was built and replaced by separate themes on the user's «додай ще тему…».
+- UI-35: the send disc is the accent in every state (idle: `SEND_IDLE_ALPHA` 0.45). UI-36: every settings-home tile is the theme's primary (they were primary/secondary/tertiary); «Очищення», its rows and its dialog icon are `ClearIconColor` with a white glyph.
+- The importable test theme `FlaK-Accent-Blue.flaktheme` (pushed to the phone's Download, imported by the user) stays in the phone's theme list until the user deletes it; the built-in Blue replaces it.
+- 8.1.0/233 from `5fc29455`: APK SHA-256 `07f33244ba14c1c4a3d7d8ad8f418bad0eccf4a5d0aff6ad7a78805fcac0d64f` (GriM v2), `releases/FlaK-8.1.0/`; full suite 2220 (2 skipped; the one failure was `ProductFeaturesTest` comparing 8.0.17 built code with 8.1.0 notes after a mid-run rename — green on 8.1.0), lint 0 errors. Not installed: the Pixel 10 was off USB. `main` pushed with the user's «все закоміть і залий на гіт»; no GitHub Release (not asked).
+
+## 8.0.16 (2026-10-25, VERSION_CODE 232): larger page text, Bold, an arrow to the end; Graphite removed
+
+- UI-32 (first step, superseded by 8.1.0's 17/24): page text 18/29, `**bold**` and headings Bold instead of SemiBold. UI-20: «До останнього» is a 52 dp arrow, «Нові повідомлення» removed (`ChatScrollController.newMessages` gone). UI-33: «Flak G» (Graphite) removed; a stored «Graphite» opens on Default through the existing missing-theme recovery (`ThemeRepositoryTest#theRemovedGraphiteThemeRecoversToDefault`).
+- 8.0.16/232 from `0b4d6674`: APK SHA-256 `3c166d769d1322d59cdbf305d5d302ea6ccda5a1e6a6d0656838d35c1ff0d7b9` (GriM v2), `releases/FlaK-8.0.16/`; full suite 2214 (2 skipped), lint 0. Installed on Pixel 10 over 8.0.15 (data kept), auto-rotate off. Pushed with 8.1.0, no GitHub Release.
+
 ## 8.0.15 (2026-10-25, VERSION_CODE 231): a couple is close from the start; restore keeps readChat
 
 - Audit of the realistic type (`docs/AUDIT_2026-10-25.md` § 3, backup `backups/2026-10-25-1222/`). Two FlaK defects, fixed on the user's «Виправляй обидві вади: стосунки не суперечать мітці й інструкціям, відновлення переносить readChat».
