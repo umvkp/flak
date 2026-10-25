@@ -1625,9 +1625,10 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             SettingsGroup(stringResource(R.string.e9_character_relationships)) {
                 if (relationship.label.isNotBlank()) SettingsValue(stringResource(R.string.char_rel_kind), relationshipUa(relationship.label))
                 SettingsValue(stringResource(R.string.char_rel_familiarity), levelUa(relationship.familiarity))
-                SettingsValue(stringResource(R.string.char_rel_trust), levelUa(relationship.trust))
+                // Where it stands, as the model is told (Relationship.standing): a couple the user named is close by its label.
+                SettingsValue(stringResource(R.string.char_rel_trust), levelUa(relationship.standing().trust))
                 if (relationship.tension > 0.3) SettingsValue(stringResource(R.string.char_rel_tension), levelUa(relationship.tension))
-                SettingsValue(stringResource(R.string.char_rel_closeness), levelUa(relationship.closeness))
+                SettingsValue(stringResource(R.string.char_rel_closeness), levelUa(relationship.standing().closeness))
             }
         }
         item {

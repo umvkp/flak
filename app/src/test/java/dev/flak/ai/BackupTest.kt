@@ -238,7 +238,10 @@ class BackupTest {
         assertEquals("a role model naming a provider that is not in the archive falls back to the research's own", "", config.getString("fallbackModel"))
     }
 
-    /** A position and the scene's focus name their chat: restored, they name the restored chat (before, every position vanished). */
+    /**
+     * A position, the scene's focus and the chat the mood was read from name their chat: restored, they name the restored chat
+     * (before, every position vanished; a stale readChat sent the mood next to the turns it was read from, the rc.7 loop).
+     */
     @Test
     fun restoreRemapsTheChatOfEachPositionAndOfTheFocus() = runBlocking {
         val ch = Character(id = "state-owner", name = "Ліра", instructions = "")
@@ -246,7 +249,7 @@ class BackupTest {
         val chat = Conversation.character(ch).copy(id = "scene-chat")
         dao.save(chat)
         dao.save(Message(id = "s1", conversationId = chat.id, role = "user", text = "привіт", created = 1))
-        val state = JSONObject().put("mood", "calm").put("focusChat", chat.id)
+        val state = JSONObject().put("mood", "calm").put("focusChat", chat.id).put("readChat", chat.id).put("readAt", 1L)
             .put("stances", JSONArray()
                 .put(JSONObject().put("kind", "DESIRE").put("topic", "в цьому чаті").put("position", "x").put("conversationId", chat.id))
                 .put(JSONObject().put("kind", "OPINION").put("topic", "своя").put("position", "y").put("conversationId", ""))
@@ -259,6 +262,7 @@ class BackupTest {
         val restoredChat = dao.conversations().first().single { it.ownerId == restoredCharacter.id }
         val snap = StateSnapshot.parse(characters.state(restoredCharacter.id)!!.state)
         assertEquals(restoredChat.id, snap.focusChat)
+        assertEquals("the mood is read from the restored chat", restoredChat.id, snap.readChat)
         assertEquals(restoredChat.id, snap.stances.single { it.topic == "в цьому чаті" }.conversationId)
         assertEquals("the character's own stays its own", "", snap.stances.single { it.topic == "своя" }.conversationId)
         assertEquals("a chat not in the archive is not made the character's own", "deleted-chat", snap.stances.single { it.topic == "з видаленого чату" }.conversationId)

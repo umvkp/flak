@@ -23,7 +23,8 @@ object PhotoOffers {
     fun closeEnough(character: Character, state: CharacterState?, now: Long = System.currentTimeMillis()): Boolean {
         if (!character.relationshipEnabled) return false
         val label = CharacterProfile.parse(character.profile).effective().relationshipLabel
-        val r = Relationship.parse(state?.relationship ?: "{}", label).decay(now - (state?.lastInteractionAt ?: now))
+        // Where the relationship stands (Relationship.standing): a couple the user named is close by its label.
+        val r = Relationship.parse(state?.relationship ?: "{}", label).decay(now - (state?.lastInteractionAt ?: now)).standing()
         return r.closeness >= CLOSENESS && r.trust >= TRUST && r.tension <= TENSION
     }
 }

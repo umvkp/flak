@@ -121,8 +121,12 @@ constructor(@ApplicationContext private val context: Context, private val databa
                             if (id.isNotEmpty()) st.put("conversationId", ref("Conversation", id) ?: id)
                         }
                     }
-                    val focus = o.optString("focusChat")
-                    if (focus.isNotEmpty()) o.put("focusChat", ref("Conversation", focus) ?: focus)
+                    // The chat the mood was read from (StateSnapshot.readChat) too: left stale, the mood travelled next
+                    // to the turns it was read from after a restore (the rc.7 «louder and longer» loop).
+                    for (key in listOf("focusChat", "readChat")) {
+                        val chat = o.optString(key)
+                        if (chat.isNotEmpty()) o.put(key, ref("Conversation", chat) ?: chat)
+                    }
                     row.put("state", o.toString())
                 }
                 fun remapNestedText(row: JSONObject, field: String) {

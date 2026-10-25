@@ -633,6 +633,28 @@ class CharacterBehaviorRegressionTest {
         assertEquals(0.32, JSONObject(runBlocking { characters.state(ch.id)!!.relationship }).getDouble("tension"), 0.011)
     }
 
+    /**
+     * A couple the user named stands where the label puts it (the user, 2026-10-25: «стосунки не суперечать мітці й інструкціям»).
+     * Ksyusha («beloved», «найближча людина») after a state reset: closeness 0.2 → 0.25, told «closeness: low» (Pixel 10, 10:41).
+     */
+    @Test fun aCoupleIsAsCloseAsItsLabelSaysUntilAQuarrel() {
+        val reset = Relationship.parse(JSONObject().put("label", "beloved").put("familiarity", 0.15).put("trust", 0.4).put("tension", 0.1)
+            .put("closeness", 0.25).put("strain", 0.0).toString())
+        assertEquals("relationship: in love with each other", reset.describe())
+        assertTrue(reset.standing().closeness >= 0.8 && reset.standing().trust >= 0.7)
+        // A quarrel moves it: the trust it took is told, and tension.
+        val quarrel = reset.nudge(JSONObject().put("trust", -0.1).put("tension", 0.1)).nudge(JSONObject().put("trust", -0.1).put("tension", 0.1))
+            .nudge(JSONObject().put("trust", -0.1).put("tension", 0.1))
+        assertTrue(quarrel.describe(), quarrel.describe().contains("trust:") && quarrel.describe().contains("tension:"))
+        assertFalse(quarrel.describe().contains("closeness:"))
+        // Closer than the label: told, as before.
+        assertTrue(reset.copy(closeness = 1.0).describe().contains("closeness: very high"))
+        // An acquaintance stands where the conversation brought it: unchanged.
+        val acquaintance = Relationship(label = "acquaintance", closeness = 0.25 + 0.1)
+        assertTrue(acquaintance.describe().contains("closeness: low") || acquaintance.describe().contains("closeness: moderate"))
+        assertEquals(acquaintance, acquaintance.standing())
+    }
+
     /** Trust a quarrel cost comes back when they make up; trust built before it is untouched. */
     @Test fun trustLostInAQuarrelComesBackWhenItSettles() {
         fun d(trust: Double = 0.0, tension: Double = 0.0) = JSONObject().put("trust", trust).put("tension", tension)
@@ -647,7 +669,13 @@ class CharacterBehaviorRegressionTest {
         // Time does the rest.
         val day = r.decay(24 * 3_600_000L)
         assertTrue(day.trust > 0.68)
-        assertTrue(day.describe().contains("trust: high"))
+        // A couple trusts as its label says once they made up: nothing about trust is told (2026-10-25); in the quarrel it was.
+        assertTrue(r.describe().contains("trust:"))
+        assertFalse(day.describe().contains("trust:"))
+        // A friend's trust stands where the conversation brought it, and its return is told.
+        var f = Relationship(label = "friend", trust = 0.7, tension = 0.1, closeness = 0.7)
+        repeat(3) { f = f.nudge(d(trust = -0.1, tension = 0.1)) }
+        assertTrue(f.nudge(d(tension = -0.1)).decay(24 * 3_600_000L).describe().contains("trust: high"))
         // Stored and read back with what the conflict took.
         assertEquals(r.strain!!, Relationship.parse(r.toJson().toString()).strain!!, 1e-9)
         // A drop in calm times is a real loss, not a conflict's: it does not come back by itself.
@@ -804,11 +832,13 @@ class CharacterBehaviorRegressionTest {
         assertFalse("the present scene is the instructions' and the user's", sys.contains("real-world meeting or contact"))
         assertFalse(sys, sys.contains("familiarity:"))
         assertFalse("a default never inferred is not told as the relationship: $sys", sys.contains("trust: moderate") || sys.contains("closeness: low"))
-        // A relationship the conversation actually built is still told.
-        val built = chat(character("built"))
+        // A relationship the conversation actually built is still told. (A couple's 0.7 is where its label already
+        // stands, Relationship.standing, 2026-10-25: a friend's is what the conversation built.)
+        val built = chat(character("built", profile = JSONObject().put("relationshipLabel", "friend"),
+            relationship = """{"label":"friend","closeness":0.7,"trust":0.7,"tension":0.1,"familiarity":0.7}"""))
         send(built, "Привіт")
         val sys2 = system(requests.last())
-        assertTrue(sys2, sys2.contains("relationship: partner") && sys2.contains("trust: high") && sys2.contains("closeness: high"))
+        assertTrue(sys2, sys2.contains("relationship: friend") && sys2.contains("trust: high") && sys2.contains("closeness: high"))
         assertFalse(sys2.contains("familiarity:"))
     }
 

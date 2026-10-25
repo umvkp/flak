@@ -312,6 +312,13 @@ class CharacterImmersionContextTest {
         assertFalse("no photo model, no offer", system(photo = false).contains(offer))
         characters.save(state(tension = 0.7))
         assertFalse("not in the middle of a quarrel", system().contains(offer))
+        // A couple the user named is close by its label, also right after a reset (Ksyusha, 2026-10-25: 0.25 / 0.4).
+        fun reset(tension: Double) = CharacterState(characterId = c.id, lastInteractionAt = System.currentTimeMillis(),
+            relationship = Relationship(label = "beloved", trust = 0.4, tension = tension, closeness = 0.25).toJson().toString())
+        characters.save(reset(tension = 0.1))
+        assertTrue("«beloved» after a reset", system().contains(offer))
+        characters.save(reset(tension = 0.7))
+        assertFalse("«beloved» in a quarrel", system().contains(offer))
     }
 
     /** P1-2 negative path: with no image or video model, only the negative line is present. */

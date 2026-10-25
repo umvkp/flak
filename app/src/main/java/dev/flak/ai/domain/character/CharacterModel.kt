@@ -6,6 +6,7 @@ import dev.flak.ai.data.MemoryRecord
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -673,6 +674,9 @@ fun CharacterProfile.effective(): CharacterProfile =
 object RelationshipLabels {
     val keys = listOf("", "acquaintance", "friend", "partner", "beloved", "spouse", "colleague", "mentor", "rival")
 
+    /** The labels that name a couple: the user set how close they are and how much they trust each other. */
+    val couple = setOf("partner", "beloved", "spouse")
+
     fun forModel(label: String): String = when (label) {
         "partner" -> "partners (a couple)"
         "beloved" -> "in love with each other"
@@ -703,18 +707,35 @@ data class Relationship(
     private fun strainNow(): Double = strain ?: if (tension > BASE_TENSION) (BASE_TRUST - trust).coerceAtLeast(0.0) else 0.0
 
     /**
+     * Closeness and trust as they stand, the one reading for the model ([describe]) and for her photo offers (PhotoOffers).
+     * A couple the user named («кохана», «дружина», partners) is as close and trusting as the label says: FlaK's starting
+     * values (0.2, 0.4) are no reading of them, and only a conflict takes trust away ([strain]). Told from the stored
+     * numbers after a reset, a «beloved» whose instructions say «найближча людина» read «closeness: low» (Ksyusha, Pixel 10,
+     * 2026-10-25 10:41) — the 2026-10-11 «ми ще майже одне одного не знаємо» again — and could not offer a photo. Any other
+     * label stands where the conversation brought it.
+     */
+    fun standing(): Relationship =
+        if (label !in RelationshipLabels.couple) this
+        else strainNow().let { held -> copy(closeness = max(closeness, COUPLE_CLOSENESS), trust = (max(trust + held, COUPLE_TRUST) - held).coerceIn(0.0, 1.0)) }
+
+    /**
      * What the model is told: the label the user set and only what the conversation actually moved.
      * A new relationship's trust and closeness are FlaK's starting values, not something inferred, and
      * familiarity only counts exchanges in this app: told as «familiarity: very low; closeness: low»
      * they contradicted a backstory in the saved instructions («знайомі 5 років», «його дівчина»), and
-     * the character said «ми ще майже одне одного не знаємо» (Pixel 10, 2026-10-11).
+     * the character said «ми ще майже одне одного не знаємо» (Pixel 10, 2026-10-11). A couple's closeness
+     * and trust start where the label puts them ([standing]): told only when the conversation moved them from there.
      */
     fun describe(): String =
         buildList {
+            val now = standing()
+            val couple = label in RelationshipLabels.couple
+            val startTrust = if (couple) COUPLE_TRUST else BASE_TRUST
+            val startCloseness = if (couple) COUPLE_CLOSENESS else BASE_CLOSENESS
             if (label.isNotBlank()) add("relationship: ${RelationshipLabels.forModel(label)}")
-            if (trust != BASE_TRUST) add("trust: ${StateSnapshot.level(trust)}")
+            if (abs(now.trust - startTrust) > MOVED) add("trust: ${StateSnapshot.level(now.trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
-            if (closeness != BASE_CLOSENESS) add("closeness: ${StateSnapshot.level(closeness)}")
+            if (abs(now.closeness - startCloseness) > MOVED) add("closeness: ${StateSnapshot.level(now.closeness)}")
         }.joinToString("; ")
 
     fun nudge(o: JSONObject?, maxStep: Double = 0.1): Relationship {
@@ -763,6 +784,13 @@ data class Relationship(
 
         /** A new relationship's closeness. */
         const val BASE_CLOSENESS = 0.2
+
+        /** Where a couple the user named stands ([standing]). */
+        const val COUPLE_CLOSENESS = 0.8
+        const val COUPLE_TRUST = 0.7
+
+        /** Less than this is no move of the conversation's: one exchange nudges a dimension by up to 0.1. */
+        const val MOVED = 0.05
 
         fun parse(raw: String, label: String = ""): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
