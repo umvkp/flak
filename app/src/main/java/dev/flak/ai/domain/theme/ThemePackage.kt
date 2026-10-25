@@ -18,7 +18,12 @@ object BuiltinThemes {
     const val MINT = "Mint"
     // «Flak G» (Graphite) was removed on 2026-10-25 (the user: «видали тему графіт взагалі. вона погана»). A stored «Graphite»
     // is no theme any more: the app's recovery of a missing theme (Shell.appearance, ThemeRepository.recoverSelection) sets Default.
-    val ids = setOf(DEFAULT, MINT)
+    /** Accent themes: Mint with one accent colour (`ui.theme.AccentTheme`). */
+    const val BLUE = "Blue"
+    const val ORANGE = "Orange"
+    const val PURPLE = "Purple"
+    const val SEA_GREEN = "SeaGreen"
+    val ids = setOf(DEFAULT, MINT, BLUE, ORANGE, PURPLE, SEA_GREEN)
     fun isBuiltin(id: String) = id in ids
 }
 

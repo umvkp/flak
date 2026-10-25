@@ -64,11 +64,12 @@
     <string name="e9_settings_dynamic_colors">Динамические цвета</string>
     <string name="e9_settings_dynamic_colors_hint">Цвета из обоев (Android 12+). Выключено — фирменная палитра FlaK.</string>
     <string name="e9_settings_animations_hint">Анимации автоматически отключаются, если в системе включено «Убрать анимацию» (Специальные возможности).</string>
-    <string name="e9_settings_theme_default_name">Стандартная Flak</string>
+    <string name="e9_settings_theme_default_name">Стандартная</string>
+    <string name="e9_settings_theme_mint_name">Минт</string>
     <string name="e9_settings_theme_builtin">Встроенная</string>
     <string name="e9_settings_theme_builtin_dark">Встроенная · тёмная</string>
     <string name="e9_settings_theme_imported_label">Импортированная</string>
-    <string name="e9_settings_theme_mint_hint">У Flak Mint только тёмная палитра; в светлой теме или с динамическими цветами действует стандартная палитра.</string>
+    <string name="e9_settings_theme_mint_hint">У Минт только тёмная палитра; в светлой теме или с динамическими цветами действует стандартная палитра.</string>
     <string name="e9_settings_theme_schema">Схема</string>
     <string name="e9_settings_model_not_in_catalog">%1$s (нет в каталоге)</string>
     <string name="e9_settings_embeddings_hint">Эмбеддинги необязательны: без них поиск по файлам проектов работает полнотекстово (FTS).</string>

@@ -227,7 +227,9 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
         elements.forEachIndexed { i, e ->
-            val textStyle = if (e.heading > 0) style.copy(fontWeight = FontWeight.Bold, fontSize = base.fontSize * when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }) else style
+            // A heading's line grows with its letters: on the page's 24 sp line a 22 sp heading's wrapped lines touched.
+            val textStyle = if (e.heading > 0) (when (e.heading) { 1 -> 1.3f; 2 -> 1.2f; 3 -> 1.1f; else -> 1f }).let { k ->
+                style.copy(fontWeight = FontWeight.Bold, fontSize = base.fontSize * k, lineHeight = base.lineHeight * k) } else style
             // Each element keeps its own fade by its place: a new element that comes while the reply streams fades in from its first word.
             androidx.compose.runtime.key(i) {
                 val text = fadedIn(e.text, live, textStyle.color)

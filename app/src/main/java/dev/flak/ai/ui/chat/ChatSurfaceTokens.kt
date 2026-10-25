@@ -66,7 +66,6 @@ internal object ChatSurfaceTokens {
     val darkBackground = Color.Black
     val darkControl = Color(0xFF303030)
     val darkControlInk = Color(0xFFF7F7F7)
-    val darkUserBubble = Color(0xFF032B23)
     val darkAssistantBubble = Color(0xFF1B2120)
     val codeRadius = 22.dp
     val codeHeaderHeight = 42.dp
@@ -82,17 +81,20 @@ internal object ChatSurfaceTokens {
     fun nestedSurface(): Color = MaterialTheme.colorScheme.surfaceContainerLowest
 
     /**
-     * The words of a chat written on the page (main, project and agent chats: the reply and the user's bubble) are a size above
-     * the app's body, 18 sp on the default theme (the user, 2026-10-25, Pixel 10: «головний чат замалий шрифт»). A chat whose
-     * reply is a bubble (character, room) keeps the body size. Scaled from the theme's body, so a theme's own font keeps its
-     * proportions.
+     * The words of a chat written on the page (main, project and agent chats: the reply and the user's bubble) are 17/24 sp on the
+     * default theme, ChatGPT's size and line on the same Pixel 10 (measured from the user's screenshots, 63 px a line at 420 dpi;
+     * the user, 2026-10-25: «головний чат замалий шрифт», then of 8.0.16's 18/29: «розмір шрифту … менший ніж той шо ти зараз
+     * зробив»). The gaps between paragraphs stay FlaK's, smaller than ChatGPT's («в чат гпт їх забагато»). A chat whose reply is
+     * a bubble (character, room) keeps the body size. Scaled from the theme's body, so a theme's own font keeps its proportions.
      */
-    const val PAGE_TEXT_SCALE = 1.125f
+    const val PAGE_TEXT_SCALE = 17f / 16f
+    /** The page's line height to its font size (24 sp to 17 sp). */
+    const val PAGE_LINE_RATIO = 24f / 17f
 
     @Composable
     fun proseStyle(): TextStyle {
         val body = MaterialTheme.typography.bodyLarge
         return if (LocalReplyBubble.current) body
-        else body.copy(fontSize = body.fontSize * PAGE_TEXT_SCALE, lineHeight = body.lineHeight * PAGE_TEXT_SCALE)
+        else (body.fontSize * PAGE_TEXT_SCALE).let { size -> body.copy(fontSize = size, lineHeight = size * PAGE_LINE_RATIO) }
     }
 }

@@ -382,6 +382,9 @@ private fun ActiveChip(icon: ImageVector, label: String, onClose: () -> Unit) {
     )
 }
 
+/** How strong the accent of a send disc with nothing to send is. */
+internal const val SEND_IDLE_ALPHA = 0.45f
+
 /** Send ↔ stop morph: the container keeps its place, the glyph cross-fades with a spring. */
 @Composable
 private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, onClick: () -> Unit) {
@@ -390,11 +393,18 @@ private fun SendButton(running: Boolean, enabled: Boolean, mode: ComposerMode, o
     val scale by animateFloatAsState(if (active) 1f else 0.92f, motion.spring(stiffness = 700f), label = "scale")
     // Reference: a 32dp disc flush with the action row; the platform minimum touch target still
     // wraps it, so the visual size shrinks without shrinking the tap area.
+    // The send disc is the theme's accent in every state (the user, 2026-10-25: «зроби кнопку відправки теж в акцентному
+    // кольорі»); with nothing to send it is the accent dimmed, never the grey of a disabled Material button.
+    val scheme = MaterialTheme.colorScheme
     FilledIconButton(
         onClick,
         enabled = active,
         modifier = Modifier.size(ChatSurfaceTokens.composerSendSize).focusProperties { canFocus = false },
         shape = CircleShape,
+        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+            containerColor = scheme.primary, contentColor = scheme.onPrimary,
+            disabledContainerColor = scheme.primary.copy(alpha = SEND_IDLE_ALPHA), disabledContentColor = scheme.onPrimary.copy(alpha = 0.7f),
+        ),
     ) {
         AnimatedContent(
             running,

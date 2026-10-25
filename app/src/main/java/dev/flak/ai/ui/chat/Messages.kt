@@ -441,8 +441,8 @@ fun UserBubble(
                 val bubbleShape = RoundedCornerShape(bubbleRadius)
                 Surface(
                     shape = bubbleShape,
-                    color = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) ChatSurfaceTokens.darkUserBubble else bubble.background,
-                    contentColor = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) Color.White else bubble.content,
+                    color = bubble.background,
+                    contentColor = bubble.content,
                     modifier =
                         Modifier.userBubbleWidth()
                             .testTag("user-bubble")
@@ -458,7 +458,7 @@ fun UserBubble(
                 ) {
                     if (voice) Column(Modifier.width(260.dp).testTag("user-voice")
                         .padding(start = 8.dp, end = ChatSurfaceTokens.userBubbleHorizontalPadding, top = 6.dp, bottom = 10.dp)) {
-                        VoiceSection(message, outgoing = if (dev.flak.ai.ui.theme.LocalReferenceChatPalette.current) ChatSurfaceTokens.darkUserBubble else bubble.background) {}
+                        VoiceSection(message, outgoing = bubble.background) {}
                         if (visibleText.isNotBlank()) Text(visibleText, Modifier.padding(start = 6.dp, top = 2.dp).testTag("user-voice-text"),
                             style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current.copy(alpha = 0.85f))
                     }

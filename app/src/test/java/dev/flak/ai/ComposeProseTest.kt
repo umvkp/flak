@@ -121,7 +121,8 @@ class ComposeProseTest {
 
     /**
      * The user, 2026-10-25 (Pixel 10, main chat): «замалий шрифт та виділення ключових пунктів майже не видно». A chat written on the
-     * page draws its words a size above the body (18 sp on the default theme), and bold is Bold; a reply in a bubble keeps the body.
+     * page draws its words a size above the body, 17/24 sp on the default theme as ChatGPT on the same phone (8.0.16's 18/29 was
+     * larger than it: «розмір шрифту … менший ніж той шо ти зараз зробив»), and bold is Bold; a reply in a bubble keeps the body.
      */
     @Test fun aChatOnThePageWritesLargerTextAndBoldThatStandsOut() {
         var page: androidx.compose.ui.text.TextStyle? = null
@@ -133,9 +134,10 @@ class ComposeProseTest {
             }
         }
         compose.waitForIdle()
-        assertEquals(18f, page!!.fontSize.value, 0.01f)
+        assertEquals(17f, page!!.fontSize.value, 0.01f)
+        assertEquals(24f, page!!.lineHeight.value, 0.01f)
         assertEquals(16f, bubble!!.fontSize.value, 0.01f)
-        assertTrue("its lines grow with it", page!!.lineHeight.value > bubble!!.lineHeight.value)
+        assertEquals(26f, bubble!!.lineHeight.value, 0.01f)
         val t = proseAnnotated("**Практичний висновок**: звичайний текст.", styles)
         assertTrue(t.spanStyles.any { it.item.fontWeight == FontWeight.Bold && t.text.substring(it.start, it.end) == "Практичний висновок" })
         assertFalse(t.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })

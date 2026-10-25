@@ -20,6 +20,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import dev.flak.ai.ui.chat.ChatSurfaceTokens
@@ -109,9 +110,9 @@ class ThemeSurfaceFixesUiTest {
         val bitmap = screen()
         val x0 = reply.left.toInt(); val y0 = reply.top.toInt()
         // The area a 22dp rounded corner cuts away (2.5dp from the edge), down the first line: «К»'s stem sits in it. The first
-        // line is the page's text line (ChatSurfaceTokens.proseStyle, 26 sp × 1.125), scaled by the user's font size.
+        // line is the page's text line (ChatSurfaceTokens.proseStyle, 17 sp × 24/17), scaled by the user's font size.
         val fontScale = compose.onRoot().fetchSemanticsNode().layoutInfo.density.fontScale
-        val band = (2.5f * density).toInt(); val rows = (26f * ChatSurfaceTokens.PAGE_TEXT_SCALE * fontScale * density).toInt()
+        val band = (2.5f * density).toInt(); val rows = (16f * ChatSurfaceTokens.PAGE_TEXT_SCALE * ChatSurfaceTokens.PAGE_LINE_RATIO * fontScale * density).toInt()
         var text = 0
         for (x in x0 until (x0 + band).coerceAtMost(bitmap.width)) for (y in y0 until (y0 + rows).coerceAtMost(bitmap.height))
             if (lum(bitmap.getPixel(x, y)) > 150) text++
@@ -142,6 +143,26 @@ class ThemeSurfaceFixesUiTest {
     @Test fun aReplyOnThePageKeepsItsFirstLetterAtALargeFont() {
         RuntimeEnvironment.setFontScale(1.3f)
         try { open("Mint"); assertFirstLetterWhole("411dp ×1.3") } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    /**
+     * The user, 2026-10-25 (Pixel 10, the composer with nothing typed): «зроби кнопку відправки теж в акцентному кольорі». In an
+     * accent theme (Sea Green, the user's #20B2AA) the send disc is the accent with nothing to send too (dimmed, never a disabled
+     * button's grey), and the user's bubble is the accent's deep shade.
+     */
+    @Test fun anAccentThemeDrawsTheSendButtonAndTheUsersBubbleInItsAccent() {
+        open("SeaGreen")
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val bitmap = screen()
+        compose.onRoot().captureRoboImage("build/theme-fixes/sea-green-chat.png")
+        val send = compose.onNodeWithContentDescription("Надіслати", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+        // Inside the disc, beside its glyph.
+        val disc = bitmap.getPixel((send.center.x - 11 * density).toInt(), send.center.y.toInt())
+        val r = android.graphics.Color.red(disc); val g = android.graphics.Color.green(disc); val b = android.graphics.Color.blue(disc)
+        assertTrue("the idle send disc is the sea green accent, not grey: ${Integer.toHexString(disc)}", g - r > 40 && b - r > 40)
+        val bubble = compose.onAllNodesWithTag("user-bubble", useUnmergedTree = true).fetchSemanticsNodes().first().boundsInWindow
+        val shade = bitmap.getPixel((bubble.left + 4 * density).toInt(), bubble.center.y.toInt())
+        assertEquals("the user's bubble is the accent's deep shade", 0xFF04403D.toInt(), shade)
     }
 
     /** The colour an icon is drawn with: the brightest pixel left of its row's label. */

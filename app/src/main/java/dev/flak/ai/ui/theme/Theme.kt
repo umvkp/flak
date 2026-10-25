@@ -125,6 +125,15 @@ private val BuiltinMint = ThemeSpec(
     metrics = emptyMap(), icons = emptyMap(), preview = emptyMap(),
 )
 
+/** An [AccentTheme]: Mint's surfaces, text, shapes and motion, its accent as the primary and the user's bubble its deep shade. */
+internal fun accentTheme(theme: AccentTheme): ThemeSpec = BuiltinMint.copy(
+    id = theme.id, name = theme.name,
+    colors = BuiltinMint.colors + mapOf(
+        "primary" to theme.accent, "onPrimary" to theme.onAccent, "primaryContainer" to theme.bubble, "onPrimaryContainer" to theme.tint,
+        "userMessage" to theme.bubble, "selected" to theme.accent, "generationAccent" to theme.accent,
+    ),
+)
+
 /**
  * How a theme lays out the chat and the settings. FlaK's palettes keep the assistant's bubble and labelled cards; an imported
  * theme may write the reply on the page at the chat's side margin and divide settings rows by hairlines (its metrics).
@@ -224,6 +233,9 @@ val LocalThemeCodeText = staticCompositionLocalOf<ThemeTextToken?> { null }
 /** Built-in dark chat palettes use the measured reference geometry/colors; imported themes keep their own colors. */
 val LocalReferenceChatPalette = staticCompositionLocalOf { false }
 
+/** The user's bubble in the reference chat (Default's dark palette); Mint names the same green as its own `userMessage`. */
+private val ReferenceUserBubble = Color(0xFF032B23)
+
 /** The «Очистити»/Clear icon: always this bright red, in every theme and state, disabled too (the user, 2026-10-16). */
 val ClearIconColor = Color(0xFFFF3B30)
 
@@ -286,7 +298,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         }
     val active = imported?.takeIf { it.id == palette } ?: when (palette) {
         dev.flak.ai.domain.theme.BuiltinThemes.MINT -> BuiltinMint
-        else -> null
+        else -> AccentTheme.of(palette)?.let(::accentTheme)
     }
     val dark = when (active?.themeMode) { "dark" -> true; "light" -> false; else -> systemDark }
     // What Android draws before FlaK (the splash screen) follows the app's own mode: the theme FlaK forces, or the phone's.
@@ -314,8 +326,12 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else if (dark) DarkColors else LightColors
     val colors = active?.let { importedColors(baseColors, it) } ?: baseColors
+    // The built-in dark palettes draw the chat after the reference (ChatGPT's black page and graphite controls).
+    val referenceChat = dark && !useDynamic && (active == null || active.id == "flak.mint" || AccentTheme.isAccent(active.id))
+    // The one owner of the user's bubble: a theme's own, else the reference chat's mint green (Default's dark chat), else graphite.
     val bubble = when {
         active?.colors?.containsKey("userMessage") == true -> active.colors.getValue("userMessage").asThemeColor().let { ChatBubbleColors(it, readableOn(it)) }
+        referenceChat -> ChatBubbleColors(ReferenceUserBubble, Color.White)
         else -> ChatBubbleColors(colors.surfaceContainerHigh, colors.onSurface)
     }
     // Built-in palettes keep the assistant bubble on surfaceContainerHigh, as it has always been drawn.
@@ -371,7 +387,7 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         LocalThemeSemanticColors provides semanticColors, LocalThemeIconNames provides (active?.icons ?: emptyMap()),
         LocalThemeVisualColors provides visuals,
         LocalThemeCodeText provides active?.typography?.get("code"),
-        LocalReferenceChatPalette provides (dark && !useDynamic && (active == null || active.id == "flak.mint")),
+        LocalReferenceChatPalette provides referenceChat,
         LocalDesignTokens provides DesignTokens(),
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)

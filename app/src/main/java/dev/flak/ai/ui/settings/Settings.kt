@@ -82,32 +82,36 @@ private data class Section(val id: String, @androidx.annotation.StringRes val ti
 
 private val sections =
     listOf(
-        Section("general", R.string.settings_section_general, R.string.settings_section_general_subtitle, FlakIcons.tools, "secondary", R.string.settings_group_basic),
+        Section("general", R.string.settings_section_general, R.string.settings_section_general_subtitle, FlakIcons.tools, "primary", R.string.settings_group_basic),
         Section("appearance", R.string.settings_section_appearance, R.string.settings_section_appearance_subtitle, FlakIcons.palette, "primary", R.string.settings_group_basic),
-        Section("providers", R.string.settings_section_providers, R.string.settings_section_providers_subtitle, FlakIcons.key, "tertiary", R.string.settings_group_ai),
-        Section("models", R.string.settings_section_models, R.string.settings_section_models_subtitle, FlakIcons.model, "secondary", R.string.settings_group_ai),
+        Section("providers", R.string.settings_section_providers, R.string.settings_section_providers_subtitle, FlakIcons.key, "primary", R.string.settings_group_ai),
+        Section("models", R.string.settings_section_models, R.string.settings_section_models_subtitle, FlakIcons.model, "primary", R.string.settings_group_ai),
         Section("modules", R.string.settings_section_modules, R.string.settings_section_modules_subtitle, FlakIcons.modules, "primary", R.string.settings_group_ai),
         Section("chat", R.string.settings_section_chat, R.string.settings_section_chat_subtitle, FlakIcons.chat, "primary", R.string.settings_group_ai),
-        Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, FlakIcons.image, "tertiary", R.string.settings_group_ai),
-        Section("web", R.string.settings_section_web, R.string.settings_section_web_subtitle, FlakIcons.web, "secondary", R.string.settings_group_ai),
+        Section("images", R.string.settings_section_images, R.string.settings_section_images_subtitle, FlakIcons.image, "primary", R.string.settings_group_ai),
+        Section("web", R.string.settings_section_web, R.string.settings_section_web_subtitle, FlakIcons.web, "primary", R.string.settings_group_ai),
         Section("research", R.string.settings_section_research, R.string.settings_section_research_subtitle, FlakIcons.research, "primary", R.string.settings_group_ai),
-        Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, FlakIcons.connectors, "secondary", R.string.settings_group_ai),
-        Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, FlakIcons.storage, "secondary", R.string.settings_group_data),
+        Section("connectors", R.string.settings_section_connectors, R.string.settings_section_connectors_subtitle, FlakIcons.connectors, "primary", R.string.settings_group_ai),
+        Section("storage", R.string.settings_section_storage, R.string.settings_section_storage_subtitle, FlakIcons.storage, "primary", R.string.settings_group_data),
         Section("privacy", R.string.settings_section_privacy, R.string.settings_section_privacy_subtitle, FlakIcons.shield, "primary", R.string.settings_group_data),
         Section("cleanup", R.string.settings_section_cleanup, R.string.settings_section_cleanup_subtitle, FlakIcons.trash, "error", R.string.settings_group_data),
-        Section("experimental", R.string.exp_section, R.string.exp_section_subtitle, FlakIcons.flask, "tertiary", R.string.settings_group_system),
+        Section("experimental", R.string.exp_section, R.string.exp_section_subtitle, FlakIcons.flask, "primary", R.string.settings_group_system),
         Section("actions", R.string.settings_section_actions, R.string.settings_section_actions_subtitle, FlakIcons.phone, "primary", R.string.settings_group_system),
-        Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, FlakIcons.code, "secondary", R.string.settings_group_system),
+        Section("developer", R.string.settings_section_developer, R.string.settings_section_developer_subtitle, FlakIcons.code, "primary", R.string.settings_group_system),
         Section("about", R.string.settings_section_about, R.string.settings_section_about_subtitle, FlakIcons.about, "primary", R.string.settings_group_system),
     )
 
+/**
+ * Every section's tile is the theme's accent, one colour (the user, 2026-10-25: «іконки в головному меню налаштувань
+ * різнокольорові не залежно від теми … вигляд розбитий»: primary, secondary and tertiary were three tones); «Очищення» and its
+ * rows are always the Clear red, bright («нехай буде завжди червоним просто зроби яскравішим більш червоним»).
+ */
 @Composable
-private fun sectionAccent(role: String): Color = when (role) {
-    "secondary" -> MaterialTheme.colorScheme.secondary
-    "tertiary" -> MaterialTheme.colorScheme.tertiary
-    "error" -> MaterialTheme.colorScheme.error
-    else -> MaterialTheme.colorScheme.primary
-}
+private fun sectionAccent(role: String): Color = if (role == "error") dev.flak.ai.ui.theme.ClearIconColor else MaterialTheme.colorScheme.primary
+
+/** Each section's tile colour by its id, as the settings home draws it. */
+@Composable
+internal fun sectionTileColors(): Map<String, Color> = sections.associate { it.id to sectionAccent(it.accent) }
 
 /** Colored icon tile: a gentle diagonal tone shift, a faint top highlight and a small shadow — subtle depth, not 3D. */
 @Composable
@@ -123,7 +127,9 @@ fun SettingsIconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = if (color.luminance() > 0.179f) Color.Black else Color.White, modifier = Modifier.size(LocalThemeMetrics.current.iconSize))
+        // White on the Clear red, as every red action button; on another colour the more readable of black and white.
+        Icon(icon, null, tint = if (color == dev.flak.ai.ui.theme.ClearIconColor || color.luminance() <= 0.179f) Color.White else Color.Black,
+            modifier = Modifier.size(LocalThemeMetrics.current.iconSize))
     }
 }
 
@@ -587,7 +593,10 @@ private fun AppearanceThemes(selected: String, vm: SettingsViewModel) {
     val footer = listOfNotNull(stringResource(R.string.e9_settings_theme_mint_hint).takeIf { selected == "Mint" }, stringResource(R.string.e9_settings_animations_hint)).joinToString("\n\n")
     SettingsGroup(stringResource(R.string.settings_themes_label), Modifier.testTag("theme-list"), footer = footer) {
         ThemeListRow("Default", stringResource(R.string.e9_settings_theme_default_name), stringResource(R.string.e9_settings_theme_builtin), Color(0xFF006A60), selected == "Default", false, { vm.selectTheme("Default") }, {}, {})
-        ThemeListRow("Mint", "Flak Mint", stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+        ThemeListRow("Mint", stringResource(R.string.e9_settings_theme_mint_name), stringResource(R.string.e9_settings_theme_builtin_dark), Color(0xFF4FB393), selected == "Mint", false, { vm.selectTheme("Mint") }, {}, {})
+        dev.flak.ai.ui.theme.AccentTheme.entries.forEach { theme ->
+            ThemeListRow(theme.palette, stringResource(theme.label), stringResource(R.string.e9_settings_theme_builtin_dark), theme.color, selected == theme.palette, false, { vm.selectTheme(theme.palette) }, {}, {})
+        }
         installed.values.sortedWith(compareBy<ThemeSpec> { it.name.lowercase() }.thenBy { it.id }).forEach { theme ->
             key(theme.id) {
                 val swatch = theme.preview["primary"] ?: theme.colors["primary"] ?: "#82D5C8"
@@ -1197,7 +1206,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
     Column {
         SettingsGroup(footer = stringResource(R.string.e9_settings_cleanup_hint)) {
             cleanupItems.forEach { item ->
-                SettingsTileRow(stringResource(item.titleRes), cleanupSubtitle(item.action, counts), item.icon, MaterialTheme.colorScheme.error, enabled = !busy) { pending = item }
+                SettingsTileRow(stringResource(item.titleRes), cleanupSubtitle(item.action, counts), item.icon, sectionAccent("error"), enabled = !busy) { pending = item }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -1207,7 +1216,7 @@ private fun CleanupSection(vm: SettingsViewModel) {
         val (what, kept) = cleanupDetails(item.action, counts, withChats)
         AlertDialog(
             onDismissRequest = { pending = null },
-            icon = { Icon(item.icon, null, tint = MaterialTheme.colorScheme.error) },
+            icon = { Icon(item.icon, null, tint = sectionAccent("error")) },
             title = { Text(stringResource(item.titleRes) + "?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
