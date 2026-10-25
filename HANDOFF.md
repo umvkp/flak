@@ -1,7 +1,7 @@
 ## 8.1.3 (2026-10-25, VERSION_CODE 236): wanting to see her reaches the decision
 
 - ROUTE-19 (`CharacterIntentDecisionPolicy.needsModel`): with her photo active (`hasActiveImage && activeImageIsCharacter`), `afterPhotoCue` reaches the decision after a line of words too; `laterOrInPerson` stays talk. Test `seeingHerWhileHerPhotoIsActiveReachesTheDecision`.
-- APK `73b102327200057b732e507ef23d7765c706e282ce39aa1faf3c089fd2cd93ce`, installed on Pixel 10, not pushed. Not checked live (a paid photo).
+- APK `73b102327200057b732e507ef23d7765c706e282ce39aa1faf3c089fd2cd93ce`, installed on Pixel 10; pushed with GitHub Release `v8.1.3` (Latest). Not checked live (a paid photo).
 
 ## 8.1.2 (2026-10-25, VERSION_CODE 235): the done notice in the theme; a face reference gives no clothes; no phone in the photo style
 
