@@ -74,7 +74,7 @@ Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word
 
 State: `main` = `origin/main` = 8.1.1/234 + docs; GitHub Release `v8.0.15` is the latest (8.0.16–8.1.1 have none); Pixel 10 has 8.1.1.
 
-0. **A «saved image» in Mint colours while Blue is chosen** (the user, 17:40) — waiting for his screenshot of which screen; no hard-coded Mint colour in `ui/`. **Orange's arrow:** white on #FF7A59 is 2.6:1 — the user decides whether it goes dark like Sea Green's.
+0. **A «saved image» in Mint colours while Blue is chosen** (the user, 17:40) — waiting for his screenshot of which screen; no hard-coded Mint colour in `ui/`. **Orange's arrow stays white** (2.6:1), as in ChatGPT — the user's choice («Лиши в Orange білу стрілку, як у ChatGPT»).
 1. **Check 8.1.1 on Pixel 10** (installed 17:45; when the phone is on USB and idle): the waiting mark in the theme, Sea Green, the keyboard after Send in a project and an agent; 17/24 text and Bold in the main chat, the 52 dp arrow, Blue/Orange/Purple/Sea Green (send button idle and running, bubble, «Новий чат»), one tile colour in Settings, red «Очищення». The user deletes the imported «Flak Accent Blue».
 2. **The user's «проблема яка тягнеться весь проект»** is the many-coloured settings icons (the user, 17:07: «я вже говорив іконки в налаштуваннях різнокольорові»): fixed in 8.1.0 (UI-36, `SettingsIconTile` is used only on the settings home); the user confirms on the phone or sends a screenshot of any screen still many-coloured.
 3. **Waiting for the user's permission (frozen photo pipeline):** a non-mirror selfie without the word «phone» in Capture/Camera/Style; her pose from the scene when the brief left none.
