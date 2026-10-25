@@ -5,7 +5,7 @@
 - CTX-16: `BackupRestore.remapCharacterState` remaps `readChat` with `focusChat`.
 - Model-side, not changed: «Сам же вчора казав…» in a new chat with empty memory (the realistic line is in the request); reply length (§ 1) and coffee (§ 2) — the user decides on the proposed instruction edit.
 - Waiting for the user's permission (frozen pipeline): a non-mirror selfie without the word «phone» in Capture/Camera/Style, and her pose from the scene when the brief left none.
-- 8.0.15/231 from `0a0351e1`: APK SHA-256 `06a77ef2926fd2e469ecd46365d42e197546fb5a379dc7fb623aeb0f7fc0920a` (GriM v2), `releases/FlaK-8.0.15/`; full suite 2218 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.14 (data kept), launches clean, auto-rotate off. Not pushed, no GitHub Release.
+- 8.0.15/231 from `0a0351e1`: APK SHA-256 `06a77ef2926fd2e469ecd46365d42e197546fb5a379dc7fb623aeb0f7fc0920a` (GriM v2), `releases/FlaK-8.0.15/`; full suite 2218 (2 skipped), 0 failed; lint 0 errors. Installed on Pixel 10 over 8.0.14 (data kept), launches clean, auto-rotate off. `main`, tag `v8.0.15` and GitHub Release `v8.0.15` (Latest) on 2026-10-25 with the user's «Залий 8.0.15 на гіт (main) і в релізи».
 
 ## 8.0.14 (2026-10-25, VERSION_CODE 230): a dog in her photo; a smartphone frame
 
