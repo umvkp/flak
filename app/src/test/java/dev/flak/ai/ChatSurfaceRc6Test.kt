@@ -46,6 +46,17 @@ class ChatSurfaceRc6Test {
             if (index < 9) field.performTextInput("next $index")
         }
     }
+    /**
+     * A project or an agent chat lets the keyboard go after Send, as the main chat does (UI-16, the user: «щоб всюди однотипно було»);
+     * a character chat and a room keep it. How the main chat lets it go is checked on the whole screen (`SendScrollUiTest`): a bare
+     * composer has nothing else to give the focus to.
+     */
+    @Test fun aProjectAndAnAgentChatLetTheKeyboardGoAfterSend() {
+        listOf(null, dev.flak.ai.data.ConversationType.MAIN, dev.flak.ai.data.ConversationType.PROJECT, dev.flak.ai.data.ConversationType.AGENT)
+            .forEach { assertTrue("$it", letsKeyboardGoAfterSend(it)) }
+        listOf(dev.flak.ai.data.ConversationType.CHARACTER, dev.flak.ai.data.ConversationType.ROOM)
+            .forEach { assertFalse("$it", letsKeyboardGoAfterSend(it)) }
+    }
     /** Web is switched in the chat settings sheet only; the composer shows no "Web ×" chip in any chat type. */
     @Test fun composerHasNoWebChipWhileWebIsOn() {
         val actions = ComposerActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {})

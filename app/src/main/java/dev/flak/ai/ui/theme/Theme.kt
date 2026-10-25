@@ -222,6 +222,9 @@ data class ThemeVisualColors(
     val noticeText: Color = Color.White,
     val selected: Color = Color(0xFF82D5C8),
     val disabled: Color = Color(0xFF899391),
+    /** The waiting mark's two tones ([dev.flak.ai.ui.components.FlakActivityIndicator]): FlaK's teal and emerald on Default, a theme's accent otherwise. */
+    val activity: Color = Brand.Teal,
+    val activitySecond: Color = Brand.Emerald,
 )
 
 val LocalThemeShapes = staticCompositionLocalOf { ThemeShapes() }
@@ -379,6 +382,11 @@ fun FlakTheme(mode: String = "System", dynamic: Boolean = false, palette: String
         noticeBackground = visual("noticeBackground", if (active == null) Color(0xFF303134) else colors.surfaceContainerHigh),
         noticeText = visual("noticeText", if (active == null) Color.White else colors.onSurface),
         selected = visual("selected", colors.primary), disabled = visual("disabled", colors.onSurfaceVariant),
+        // The waiting mark is the chosen theme's colour (the user, 2026-10-25: «треба щоб вона була кольору вибраної теми»); Default's
+        // primary is grey, so it keeps FlaK's own teal and emerald (Pixel 10 rc.11: a grey ring).
+        activity = if (active == null) (if (dark) Brand.Teal else Color(0xFF0D9488)) else visual("generationAccent", colors.primary),
+        activitySecond = if (active == null) (if (dark) Brand.Emerald else Color(0xFF059669))
+            else androidx.compose.ui.graphics.lerp(visual("generationAccent", colors.primary), colors.onSurface, 0.35f),
     )
     CompositionLocalProvider(
         LocalMotion provides Motion(rememberReducedMotion() || active?.motionPreset == "none", active?.motionPreset ?: "standard"),

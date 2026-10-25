@@ -65,7 +65,7 @@
     <string name="e9_settings_dynamic_colors_hint">Colors from your wallpaper (Android 12+). Off — the FlaK brand palette.</string>
     <string name="e9_settings_animations_hint">Animations turn off automatically if “Remove animations” is enabled in the system (Accessibility).</string>
     <string name="e9_settings_theme_default_name">Default</string>
-    <string name="e9_settings_theme_mint_name">Mint</string>
+    <string name="e9_settings_theme_mint_name" translatable="false">Mint</string>
     <string name="e9_settings_theme_blue_name" translatable="false">Blue</string>
     <string name="e9_settings_theme_sea_green_name" translatable="false">Sea Green</string>
     <string name="e9_settings_theme_orange_name" translatable="false">Orange</string>

@@ -65,11 +65,10 @@
     <string name="e9_settings_dynamic_colors_hint">Кольори з шпалер (Android 12+). Вимкнено — фірмова палітра FlaK.</string>
     <string name="e9_settings_animations_hint">Анімації автоматично вимикаються, якщо в системі ввімкнено «Вимкнути анімації» (Спеціальні можливості).</string>
     <string name="e9_settings_theme_default_name">Типова</string>
-    <string name="e9_settings_theme_mint_name">Мінт</string>
     <string name="e9_settings_theme_builtin">Вбудована</string>
     <string name="e9_settings_theme_builtin_dark">Вбудована · темна</string>
     <string name="e9_settings_theme_imported_label">Імпортована</string>
-    <string name="e9_settings_theme_mint_hint">Мінт має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.</string>
+    <string name="e9_settings_theme_mint_hint">Mint має лише темну палітру; у світлій темі або з динамічними кольорами діє типова палітра.</string>
     <string name="e9_settings_theme_schema">Схема</string>
     <string name="e9_settings_model_not_in_catalog">%1$s (немає в каталозі)</string>
     <string name="e9_settings_embeddings_hint">Ембединги необов’язкові: без них пошук у файлах проєктів працює повнотекстово (FTS).</string>

@@ -31,7 +31,7 @@ class AccentThemeTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private class Seen(var primary: Color = Color.Unspecified, var background: Color = Color.Unspecified, var bubble: ChatBubbleColors? = null,
-        var reference: Boolean = false, var tiles: Map<String, Color> = emptyMap())
+        var reference: Boolean = false, var tiles: Map<String, Color> = emptyMap(), var activity: Color = Color.Unspecified)
 
     private val params = androidx.compose.runtime.mutableStateOf(BuiltinThemes.DEFAULT to "Dark")
     private val s = Seen()
@@ -47,12 +47,12 @@ class AccentThemeTest {
                 FlakTheme(mode = m, palette = p) {
                     s.primary = MaterialTheme.colorScheme.primary; s.background = MaterialTheme.colorScheme.background
                     s.bubble = LocalUserBubbleColors.current; s.reference = LocalReferenceChatPalette.current
-                    s.tiles = sectionTileColors()
+                    s.tiles = sectionTileColors(); s.activity = dev.flak.ai.ui.theme.LocalThemeVisualColors.current.activity
                 }
             }
         }
         compose.waitForIdle()
-        return Seen(s.primary, s.background, s.bubble, s.reference, s.tiles)
+        return Seen(s.primary, s.background, s.bubble, s.reference, s.tiles, s.activity)
     }
 
     private fun hex(c: String) = Color((c.substring(1).toLong(16) or 0xFF000000L).toInt())
@@ -65,7 +65,34 @@ class AccentThemeTest {
             assertEquals(theme.name, Color.White, s.bubble!!.content)
             assertTrue("${theme.name} is drawn as the reference chat, as Mint", s.reference)
         }
-        assertEquals("Sea Green is the user's #20B2AA", hex("#20B2AA"), seen(BuiltinThemes.SEA_GREEN).primary)
+        assertEquals("Sea Green is #00A9B5, apart from Mint's #4FB393", hex("#00A9B5"), seen(BuiltinThemes.SEA_GREEN).primary)
+    }
+
+    /** Mint and the accent themes are dark palettes: the light mode does not make them light (the user: «перевір як виглядатимуть на світлій темі»). */
+    @Test fun theAccentThemesStayDarkInTheLightMode() {
+        val mint = seen(BuiltinThemes.MINT, "Dark")
+        AccentTheme.entries.forEach { theme ->
+            val light = seen(theme.palette, "Light")
+            assertEquals(theme.name, mint.background, light.background)
+            assertEquals(theme.name, hex(theme.accent), light.primary)
+        }
+    }
+
+    /** What is drawn on Sea Green's light accent is its dark shade, readable (≥ 4.5:1), as on Mint; white was 2.9:1. */
+    @Test fun seaGreensSendArrowIsReadable() {
+        fun lum(c: Color) = 0.2126 * lin(c.red) + 0.7152 * lin(c.green) + 0.0722 * lin(c.blue)
+        val accent = hex(AccentTheme.SEA_GREEN.accent); val on = hex(AccentTheme.SEA_GREEN.onAccent)
+        val ratio = (maxOf(lum(accent), lum(on)) + 0.05) / (minOf(lum(accent), lum(on)) + 0.05)
+        assertTrue("Sea Green's arrow on its accent: $ratio", ratio >= 4.5)
+    }
+
+    private fun lin(v: Float): Double = if (v <= 0.03928f) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+
+    /** The waiting mark («Міркую…») is the chosen theme's colour; Default keeps FlaK's teal (its primary is grey). */
+    @Test fun theWaitingMarkIsTheThemesColour() {
+        AccentTheme.entries.forEach { assertEquals(it.name, hex(it.accent), seen(it.palette).activity) }
+        assertEquals(hex("#4FB393"), seen(BuiltinThemes.MINT).activity)
+        assertEquals(dev.flak.ai.ui.theme.Brand.Teal, seen(BuiltinThemes.DEFAULT).activity)
     }
 
     @Test fun onlyTheAccentDiffersFromMint() {

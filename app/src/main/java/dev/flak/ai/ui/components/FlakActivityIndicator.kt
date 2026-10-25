@@ -9,27 +9,25 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.flak.ai.ui.theme.Brand
+import dev.flak.ai.ui.theme.LocalThemeVisualColors
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * FlaK's own waiting mark, from FlaK Desktop (`FlaKActivityIndicator`, the «orbit» style): twelve diamonds on a ring,
- * teal and emerald by turns, turning once in 7.2 s around a rounded core that breathes over 1.8 s.
+ * two tones by turns, turning once in 7.2 s around a rounded core that breathes over 1.8 s. The tones are the theme's
+ * ([dev.flak.ai.ui.theme.ThemeVisualColors.activity]): FlaK's teal and emerald on Default, the chosen theme's accent otherwise.
  *
  * The geometry is built once per size ([drawWithCache]); the motion is a layer rotation and a layer alpha read in the
  * draw phase, so a running indicator never recomposes or measures again. It keeps one fixed size: it stands where the
@@ -37,11 +35,9 @@ import kotlin.math.sin
  */
 @Composable
 fun FlakActivityIndicator(modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    // FlaK's own colours, as on the desktop, whatever the theme's primary is (Pixel 10 rc.11: the default palette's grey
-    // primary turned half the ring and the core grey).
-    val accent = if (dark) Brand.Teal else Color(0xFF0D9488)
-    val emerald = if (dark) Brand.Emerald else Color(0xFF059669)
+    val visuals = LocalThemeVisualColors.current
+    val accent = visuals.activity
+    val emerald = visuals.activitySecond
     val motion = rememberInfiniteTransition(label = "flak-activity")
     val turn = motion.animateFloat(0f, 360f, infiniteRepeatable(tween(7_200, easing = LinearEasing)), label = "orbit")
     val breath = motion.animateFloat(0.4f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "core")

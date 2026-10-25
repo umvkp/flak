@@ -147,7 +147,7 @@ class ThemeSurfaceFixesUiTest {
 
     /**
      * The user, 2026-10-25 (Pixel 10, the composer with nothing typed): «зроби кнопку відправки теж в акцентному кольорі». In an
-     * accent theme (Sea Green, the user's #20B2AA) the send disc is the accent with nothing to send too (dimmed, never a disabled
+     * accent theme (Sea Green, #00A9B5) the send disc is the accent with nothing to send too (dimmed, never a disabled
      * button's grey), and the user's bubble is the accent's deep shade.
      */
     @Test fun anAccentThemeDrawsTheSendButtonAndTheUsersBubbleInItsAccent() {
@@ -162,7 +162,7 @@ class ThemeSurfaceFixesUiTest {
         assertTrue("the idle send disc is the sea green accent, not grey: ${Integer.toHexString(disc)}", g - r > 40 && b - r > 40)
         val bubble = compose.onAllNodesWithTag("user-bubble", useUnmergedTree = true).fetchSemanticsNodes().first().boundsInWindow
         val shade = bitmap.getPixel((bubble.left + 4 * density).toInt(), bubble.center.y.toInt())
-        assertEquals("the user's bubble is the accent's deep shade", 0xFF04403D.toInt(), shade)
+        assertEquals("the user's bubble is the accent's deep shade", 0xFF003E4C.toInt(), shade)
     }
 
     /** The colour an icon is drawn with: the brightest pixel left of its row's label. */

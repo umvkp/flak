@@ -148,13 +148,13 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
     }
     val fieldText = if (stateField) textState.text.toString() else field.text
     val mentionSuggestions = remember(fieldText, state.mentionables) { dev.flak.ai.domain.Mentions.suggestions(fieldText, state.mentionables) }
-    // The main chat sends like ChatGPT (the user, 2026-10-17: «як у ChatGPT: після надсилання ховай клавіатуру в головному
-    // чаті»): the keyboard goes down and the screen is the reply's. Character, project and agent chats keep the field and the
-    // keyboard for the next line (RC6).
-    val mainChat = state.conversation?.kind?.let { it == dev.flak.ai.data.ConversationType.MAIN } ?: true
+    // The main, project and agent chats send like ChatGPT (the user, 2026-10-17: «як у ChatGPT: після надсилання ховай клавіатуру
+    // в головному чаті»; 2026-10-25: «зроби мабуть так само як у головному чаті щоб всюди однотипно було»): the keyboard goes down
+    // and the screen is the reply's. A character chat and a room are messengers: they keep the field and the keyboard (RC6).
+    val lettingGo = letsKeyboardGoAfterSend(state.conversation?.kind)
     fun sendKeepingFocus() {
         actions.onSend()
-        if (mainChat) { focusManager.clearFocus(); keyboard?.hide() }
+        if (lettingGo) { focusManager.clearFocus(); keyboard?.hide() }
     }
     val sendsCancellation = state.running && state.attachments.isEmpty() && MultimodalIntentRouter.cancelsImageAction(draft, hasPendingAction = true)
     // A shared chat is a group chat: the user writes while a member types, as in any messenger; Stop is there with an empty field (ROOM-10).
@@ -512,3 +512,7 @@ private fun AttachSheet(actions: ComposerActions, state: ChatUiState, dismiss: (
         }
     }
 }
+
+/** Whether Send lets the keyboard go (UI-16): the main, project and agent chats do, as ChatGPT; a character chat and a room keep it. */
+internal fun letsKeyboardGoAfterSend(kind: dev.flak.ai.data.ConversationType?): Boolean =
+    kind != dev.flak.ai.data.ConversationType.CHARACTER && kind != dev.flak.ai.data.ConversationType.ROOM
