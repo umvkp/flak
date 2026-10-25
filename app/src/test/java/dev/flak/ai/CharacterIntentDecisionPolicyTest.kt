@@ -45,6 +45,20 @@ class CharacterIntentDecisionPolicyTest {
     }
 
     /**
+     * ROUTE-19 (Pixel 10, 8.1.1, 2026-10-25 18:18, Ksyusha, DeepSeek V4.1 Flash): her photo, «Зай сому ти лежиш на кухні на столі?)»,
+     * her answer in words, then «Я хочу бачити тебе всю. У весь ріст.» — no decision because her last turn was words, and she
+     * described a photo («Встала, відійшла до вікна, вся в камеру…») that never came. While her photo is the chat's active one,
+     * wanting to see her reaches the decision; seeing her later or in person stays talk.
+     */
+    @Test fun seeingHerWhileHerPhotoIsActiveReachesTheDecision() {
+        val words = context.copy(lastTurnWasImage = false)
+        assertTrue(needs("Я хочу бачити тебе всю. У весь ріст.", words))
+        assertTrue(needs("Хочу видеть тебя всю, сними халат", words))
+        assertFalse(needs("Я так хочу бачити тебе завтра, сумую дуже сильно за тобою", words))
+        assertFalse("no fragment rule without a photo just before", needs("А зараз?", words))
+    }
+
+    /**
      * ROUTE-16 (Pixel 10, 7.0.4, Ksyusha, MiniMax M3; backup 2026-10-21 18:42): her photo asked for in the user's own words went
      * to words with no decision, and she answered «тримай» or «генератор не пускає» with no photo. The phrases as the user typed them.
      */

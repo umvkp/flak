@@ -144,7 +144,11 @@ object CharacterIntentDecisionPolicy {
         // («Увімкни в мене камеру», «А зараз?», «Ти маєш доступ до камери» bought a paid decision for up to
         // 16 messages after one photo, and the decision read the photo into them). The character's model
         // reads it with the whole conversation and has the photo tool (semantic audit, 2026-10-12).
-        if (!context.lastTurnWasImage) return false
+        // ROUTE-19: while her photo is the chat's active one, wanting to see her or her clothes on or off is about a photo even after
+        // a line of words: «Я хочу бачити тебе всю. У весь ріст.» after her answer about the last photo went to words, and she
+        // described a photo that never came (Pixel 10, 2026-10-25 18:18). Later or in person stays talk.
+        if (!context.lastTurnWasImage)
+            return context.hasActiveImage && context.activeImageIsCharacter && afterPhotoCue.containsMatchIn(text) && !laterOrInPerson.containsMatchIn(text)
         // Right after her photo, wanting to see more of her or asking her to put something on or take it off is about the
         // next photo: «Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)» and «Зай попи немає я хочу бачити
         // попу» went to words without a decision, she wrote «Ну добре, тримай» and no photo came (Pixel 10, 2026-10-14).
