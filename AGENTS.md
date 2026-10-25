@@ -59,6 +59,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Sea Green apart from Mint, the waiting mark in the theme, the keyboard after Send (8.1.1, 2026-10-25)
+- Sea Green is #00A9B5 on #003E4C with a dark arrow #00262E (white on a light accent is under 4.5:1 — Mint, Sea Green; Orange 2.6:1 is the user's open choice); Mint is «Mint» in every language. The accent themes are dark palettes: the light mode leaves them dark. Before proposing a colour, show it (the user chose from a preview) and check its contrast with what is drawn on it.
+- UI-37: the waiting mark is the chosen theme's colour (`ThemeVisualColors.activity`, one owner in `FlakTheme`); Default keeps FlaK's teal and emerald because its primary is grey. This replaces rc.11's «never the theme's primary» for every other theme.
+- UI-16: the main, project and agent chats let the keyboard go after Send (`letsKeyboardGoAfterSend`); a character chat and a room keep it. A bare `Composer` test cannot show focus leaving (nothing else takes it): the rule is tested by kind, the focus on the whole screen (`SendScrollUiTest`).
+- 8.1.1/234 from `458aea75`: APK SHA-256 `a7c2bc90b17ac90b98f1b825a68e138f69654b1d26847dd425633f01cefe7766` (GriM v2), `releases/FlaK-8.1.1/`; full suite 2224, lint 0; on Pixel 10 at 17:45 over 8.1.0 (data kept); `main` pushed on 2026-10-25 with the user's «оновиш … всю документацію та заллєш на гіт».
+
 ### ChatGPT's text size, accent themes, one tile colour (8.0.16–8.1.0, 2026-10-25)
 - UI-32: a chat written on the page draws 17/24 sp (`ChatSurfaceTokens.proseStyle`, ChatGPT's on the same Pixel 10; 8.0.16's 18/29 was too large); bold and headings are Bold; FlaK's paragraph gaps stay smaller than ChatGPT's («в чат гпт їх забагато»). Measure a reference screenshot (line pitch at the phone's density) before changing a size.
 - UI-34…36: built-in themes Blue, Orange, Purple, Sea Green (`AccentTheme`: Mint with the accent as the primary and its deep shade as the user's bubble); the theme is the one owner of the user's bubble — never colour it again in the chat. The send disc is the accent in every state; settings tiles are the primary, «Очищення» `ClearIconColor`. Theme names «Типова», «Мінт» and the colours in English; stored palette ids never change with a name. Graphite removed (UI-33): a missing theme recovers to Default through `Shell.appearance`, no new guard.
