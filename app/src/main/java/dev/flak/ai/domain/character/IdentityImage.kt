@@ -25,7 +25,29 @@ object IdentityImage {
     fun sourceName(path: String): String = File(path).name.let { if (it.contains(MARK)) it.substringBefore(MARK) else File(path).nameWithoutExtension }
 
     /** Finds the face; replaceable in tests (Robolectric has no face detector). */
-    @Volatile var detector: (Bitmap) -> Face? = ::detect
+    @Volatile var detector: (Bitmap) -> Face? = { anyTilt(it, ::detect) }
+
+    /**
+     * The turns a face is looked for at, upright first (IMG-78, the user's «дозволяю», docs/PHOTO_FREEZE.md): Android's detector
+     * finds only upright faces, and Ksyusha's «6153.jpg», her head tilted, read as «no face» — her photos went without it.
+     */
+    val TILTS = listOf(0f, 20f, -20f, 35f, -35f)
+
+    /** The face [find] sees in [bitmap] or in a copy turned by one of [TILTS], in [bitmap]'s own pixels. */
+    fun anyTilt(bitmap: Bitmap, find: (Bitmap) -> Face?): Face? {
+        for (angle in TILTS) {
+            if (angle == 0f) { find(bitmap)?.let { return it }; continue }
+            val turn = android.graphics.Matrix().apply { setRotate(angle, bitmap.width / 2f, bitmap.height / 2f) }
+            val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, turn, true)
+            val face = find(turned) ?: continue
+            // The turned copy starts at its bounds' corner; back through the inverse turn to the picture.
+            val bounds = android.graphics.RectF(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()).also { turn.mapRect(it) }
+            val back = android.graphics.Matrix().also { turn.invert(it) }
+            val point = floatArrayOf(face.midX + bounds.left, face.midY + bounds.top).also { back.mapPoints(it) }
+            return Face(point[0], point[1], face.eyesDistance)
+        }
+        return null
+    }
 
     /**
      * The face around [face] in a [width]×[height] picture — forehead to chin, cheek to cheek; null when that is most of the

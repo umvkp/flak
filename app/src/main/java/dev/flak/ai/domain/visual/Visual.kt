@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -120,15 +121,11 @@ object ImagePromptCompiler {
 
     fun compile(ctx: VisualContext, intent: ImageIntent, change: String): String =
         buildString {
+            // Each line whole: what fits a generator is its own limit's (ImagePromptBudget), decided once. A cap here of 200
+            // characters a line and 2 000 in all, a limit no generator declared, cut the model's description (IMG-76).
             fun line(label: String, v: String) {
-                // Cap each line at 200 chars to keep the overall prompt compact and within
-                // typical provider limits. Empty/blank lines are skipped.
                 val trimmed = v.trim().trimEnd('.')
-                if (trimmed.isNotBlank()) {
-                    val capped = if (trimmed.length > 200) trimmed.take(197) + "..." else trimmed
-                    val next = "$label: $capped. "
-                    if (length + next.length <= 2000) append(next)
-                }
+                if (trimmed.isNotBlank()) append("$label: $trimmed. ")
             }
             // Preserve edit constraints before optional scene detail consumes the budget.
             if (intent == ImageIntent.EDIT_IMAGE) {
@@ -399,11 +396,18 @@ constructor(
 
     private fun exists(value: String) = value.isNotBlank() && File(value.substringAfter('|')).exists()
 
+    /** One answer per user turn to «which upload does it mean» (IMG-76): every picture of the turn uses it. */
+    private val uploadDecisions = TurnDecisions()
+
     /** User uploads are conversation references, not generated-image history or Character canon. */
     private suspend fun conversationalUpload(
-        scope: ConversationScope, user: Message?, textTarget: Pair<ProviderEntity, ModelEntity>?, routed: RoutedIntent,
+        scope: ConversationScope, user: Message?, textTarget: Pair<ProviderEntity, ModelEntity>?, routed: RoutedIntent, toolArgs: JSONObject? = null,
     ): Pair<String, String>? {
         if (user == null || textTarget == null) return null
+        // IMG-76 (backup 2026-10-26, 20:19): the model drew four pictures for one «Так», each «the exact same young woman
+        // from the attached source photo», and FlaK asked four times, showing only «Так»: NONE, NONE, IDENTITY, AMBIGUOUS.
+        // The helper reads what is drawn and the message the turn answers; one turn has one answer.
+        val drawn = toolArgs?.let { a -> listOf("subject", "scene", "action", "prompt").mapNotNull { a.optString(it).ifBlank { null } }.joinToString("; ") }.orEmpty()
         val recent = dao.recentHistory(scope.conversation.id, 48)
         val sinceClear = recent.drop(recent.indexOfLast { it.role == Message.CONTEXT_RESET } + 1)
         val history = sinceClear
@@ -414,20 +418,21 @@ constructor(
         val lastDelivered = sinceClear.filter { it.role == "assistant" && it.created <= user.created && imagesOf(it).any(::exists) }
             .maxOfOrNull { it.created }
         if (history.isEmpty()) return null
-        if (!UploadCue.mayReferToUpload(user.text, routed.selfContained, history.map { it.first.text })) return null
+        if (!UploadCue.mayReferToUpload(listOf(user.text, drawn).filter { it.isNotBlank() }.joinToString("\n"), routed.selfContained, history.map { it.first.text })) return null
+        val previous = sinceClear.lastOrNull { it.role == "user" && it.id != user.id && it.created <= user.created && it.text.isNotBlank() }?.text
         val candidates = JSONArray().apply {
             history.forEachIndexed { index, (message, _) ->
                 put(JSONObject().put("index", index + 1).put("caption", message.text.take(350)))
             }
         }
-        val decision = json(complete(textTarget, """
+        val decision = uploadDecisions.of(user.id) { json(complete(textTarget, """
             CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION
             Decide whether the CURRENT image request refers to a photo previously uploaded by this user in this conversation.
             Choose NONE for an unrelated new subject or scene. Choose IDENTITY when the uploaded person's identity is needed in a new scene. Choose EDIT_BASE only when changing that very photo while retaining its composition. Choose AMBIGUOUS if several uploads match and the user did not distinguish them. Do not infer image contents from a caption.
-            Current request: ${user.text.take(600)}
+            Current request: ${user.text.take(600)}${previous?.let { "\n            The user's message before it: ${it.take(1200)}" }.orEmpty()}${drawn.takeIf { it.isNotBlank() }?.let { "\n            The picture being made: ${it.take(1200)}" }.orEmpty()}
             Earlier user uploads, oldest first: $candidates
             Return only JSON: {"kind":"NONE|IDENTITY|EDIT_BASE|AMBIGUOUS","index":1}
-        """.trimIndent(), character = scope is ConversationScope.CharacterChat)) ?: return null
+        """.trimIndent(), character = scope is ConversationScope.CharacterChat)) } ?: return null
         return when (decision.optString("kind")) {
             "NONE" -> null
             "AMBIGUOUS" -> throw ImageReferentMissing("Уточніть, яке із завантажених фото використати", ambiguous = true)
@@ -867,7 +872,7 @@ constructor(
         // «зображення не знайдено» whenever the chat had no generated image yet.
         val deicticAttachment = userAttachments.isNotEmpty() && ImageReferentResolver.pointsToAttachedImage(user?.text.orEmpty())
         val priorUpload = if (!intent.isCharacter && userAttachments.isEmpty() && replay == null &&
-            intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text, routed) else null
+            intent in setOf(ImageIntent.GENERATE_IMAGE, ImageIntent.EDIT_IMAGE)) conversationalUpload(scope, user, text, routed, toolArgs) else null
         // Section 2 (autonomous photo path): when the photo comes from the model's OWN tool call
         // during an ordinary text turn (no image intent routed, user did not ask), the user's
         // current conversational text is not an image-reference selector. Resolving it as one used
@@ -1061,7 +1066,8 @@ constructor(
         // Follow-ups preserve the current task and change only what was asked; a new request starts a new task.
         val next =
             if (frozenPrompt != null) brief
-            else if (conversationalIdentity || conversationalBase) VisualContext(subject = userText)
+            // IMG-76: an upload chosen for the user's words is drawn as they said it; for the model's own call, as it described it.
+            else if ((conversationalIdentity || conversationalBase) && toolArgs == null) VisualContext(subject = userText)
             else if (intent.isFollowUp) current.merge(brief).let { merged ->
                 // Never silently reuse an old object's identity when this turn did not resolve
                 // its target. The operation/destination may still carry over for "same way".
@@ -1069,7 +1075,7 @@ constructor(
             } else brief
         val constrained = if (frozenPrompt != null) next else TurnConstraints.from(userText).visual(next)
         val styled = if (frozenPrompt != null) constrained else routed.style?.let { constrained.copy(style = styleText(it)) } ?: constrained
-        val prompt = if (frozenPrompt != null) frozenPrompt else if (conversationalIdentity || conversationalBase) userText
+        val prompt = if (frozenPrompt != null) frozenPrompt else if ((conversationalIdentity || conversationalBase) && toolArgs == null) userText
             else literal ?: ImagePromptCompiler.compile(styled, intent, change).ifBlank { toolArgs?.optString("prompt").orEmpty().ifBlank { userText } }
         val attached = user?.let { imagesOf(it) }.orEmpty()
         // Whether this route can take an input image, from the model's published reference support.
@@ -1112,7 +1118,7 @@ constructor(
         val referenceBrief = if (frozenPrompt == null && userReferences.isNotEmpty() && intent != ImageIntent.EDIT_IMAGE && !conversationalIdentity) describeReference(userReferences, text) else null
         val lock =
             if (userReferences.isEmpty()) null
-            else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED)
+            else AttributeLock.build(ExplicitAttributes.extract(userText), referenceBrief, roles, StoredScene(styled.clothing, styled.environment, styled.lighting, styled.time), "", strict = fidelityMode == FidelityMode.STRICT || adaptationMode == AdaptationMode.ENHANCED, shown = prompt)
         val sourceGuide = if (conversationalIdentity) " Reference image 1 supplies the person's identity only; create the newly requested scene. "
         else if (conversationalBase) " Reference image 1 is the exact photo to edit; preserve its identity and scene except for the requested changes. "
         else if (selection.explicit && referent != null) selection.sources.joinToString(" ", prefix = " Reference image 1 is the primary edit base. ") { source ->
@@ -2279,5 +2285,17 @@ object PoseWords {
             if (t != v) o.put(key, t)
         }
         return o
+    }
+}
+
+/** A helper's answer for one user turn, asked once however many pictures the turn makes; a failed ask is asked again. */
+internal class TurnDecisions(private val keep: Int = 32) {
+    private val lock = kotlinx.coroutines.sync.Mutex()
+    private val answers = object : LinkedHashMap<String, JSONObject>(keep, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>?) = size > keep
+    }
+
+    suspend fun of(turn: String, ask: suspend () -> JSONObject?): JSONObject? = lock.withLock {
+        answers[turn] ?: ask()?.also { answers[turn] = it }
     }
 }

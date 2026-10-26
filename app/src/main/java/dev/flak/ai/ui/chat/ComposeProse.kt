@@ -69,7 +69,7 @@ internal fun drawsWithCompose(markdown: String) = !LATEX.containsMatchIn(markdow
 private val parser: Parser = Parser.builder().extensions(listOf(StrikethroughExtension.create())).build()
 
 /** `- [ ]` / `- [x]` before the parse: shown as the box it means (Markwon's task list). */
-private val TASK = Regex("""(?m)^(\s*[-*+]\s+)\[([ xX])\]\s""")
+private val TASK = Regex("""(?m)^(\s*(?:[-*+]|\d{1,9}[.)])\s+)\[([ xX])\]\s""")
 
 /** The styles a block's text uses; colours from the theme. */
 internal data class ProseStyles(val link: Color, val codeBackground: Color, val muted: Color)
@@ -82,7 +82,9 @@ internal const val CODE_PAD = '\u202F'
  * hang under its first word). Each is its own text: within one AnnotatedString a line break between two paragraph styles became
  * an empty paragraph, and a loose list showed an empty line or two between its items (Pixel 10 rc.53, 13:28).
  */
-internal data class ProseElement(val text: AnnotatedString, val marker: String? = null, val depth: Int = 0, val heading: Int = 0)
+internal data class ProseElement(val text: AnnotatedString, val marker: String? = null, val depth: Int = 0, val heading: Int = 0,
+    /** How many quotes it stands in: each has its own bar. */
+    val quote: Int = 0)
 
 internal fun proseElements(markdown: String, styles: ProseStyles, onCitation: (Int) -> Unit = {}, openUrl: (String) -> Unit = {}): List<ProseElement> {
     // MD-04: «[^1]» and its note are text here too, as on the Markwon view (footnotesAsText).
@@ -110,8 +112,11 @@ private class Builder(
     /** Inside a Markdown link: its text is that link's, never a second one (MD-06). */
     private var inLink = false
 
+    /** How many quotes the current block stands in. */
+    private var quote = 0
+
     private fun element(marker: String? = null, depth: Int = 0, heading: Int = 0, body: AnnotatedString.Builder.() -> Unit) {
-        out += ProseElement(buildAnnotatedString(body), marker, depth, heading)
+        out += ProseElement(buildAnnotatedString(body), marker, depth, heading, quote)
     }
 
     fun blocks(parent: Node, depth: Int) {
@@ -126,9 +131,9 @@ private class Builder(
         when (node) {
             is Paragraph -> element(depth = depth) { inlines(node) }
             is Heading -> element(heading = node.level) { inlines(node) }
-            is BulletList -> items(node, depth) { "•" }
+            is BulletList -> items(node, depth, bullet = true) { "•" }
             is OrderedList -> { var n = node.startNumber; items(node, depth) { "${n++}." } }
-            is BlockQuote -> blocks(node, depth)
+            is BlockQuote -> { quote++; blocks(node, depth); quote-- }
             // A link's definition (MD-05 puts it ahead of the block that names it) is no text: as an element it was an empty line.
             is org.commonmark.node.LinkReferenceDefinition -> Unit
             // A13/A16 (the fixture on Compose): these blocks hold their text as a literal, not as children — they were empty lines.
@@ -141,11 +146,15 @@ private class Builder(
         }
     }
 
-    private inline fun items(list: Node, depth: Int, marker: () -> String) {
+    private inline fun items(list: Node, depth: Int, bullet: Boolean = false, marker: () -> String) {
         var item = list.firstChild
         while (item != null) {
             if (item is ListItem) {
-                val prefix = marker()
+                var prefix = marker()
+                // A task's box is a bulleted item's marker, as ChatGPT draws it: «•» and «☐» together were two markers.
+                val first = (item.firstChild as? Paragraph)?.firstChild as? Text
+                val box = first?.literal?.take(2)?.takeIf { bullet && (it == "☐ " || it == "☑ ") }
+                if (box != null) { prefix = box.trim(); first.literal = first.literal.drop(2) }
                 var child = item.firstChild
                 var firstChild = true
                 while (child != null) {
@@ -262,7 +271,7 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
     val bar = scheme.outlineVariant
     androidx.compose.foundation.layout.Column(
         modifier.testTag("compose-prose")
-            .then(if (quote) Modifier.drawBehind { drawLine(bar, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) }.padding(start = 14.dp) else Modifier),
+            .then(if (quote) Modifier.drawBehind { drawLine(bar, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) }.padding(start = QUOTE_INSET) else Modifier),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
     ) {
         elements.forEachIndexed { i, e ->
@@ -272,15 +281,28 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
             // Each element keeps its own fade by its place: a new element that comes while the reply streams fades in from its first word.
             androidx.compose.runtime.key(i) {
                 val text = fadedIn(e.text, live, textStyle.color)
-                if (e.marker == null) BasicText(text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle)
-                else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
-                    BasicText(fadedIn(AnnotatedString(e.marker), live, styles.muted), Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
-                    BasicText(text, Modifier.weight(1f), style = textStyle)
+                // A quote inside the block's own has a bar of its own, joined to the one of the element above it at the same depth.
+                val inner = (e.quote - if (quote) 1 else 0).coerceAtLeast(0)
+                val joined = (elements.getOrNull(i - 1)?.quote ?: 0) - (if (quote) 1 else 0)
+                androidx.compose.foundation.layout.Box(if (inner == 0) Modifier else Modifier.drawBehind {
+                    for (level in 0 until inner) {
+                        val x = (1.5.dp + QUOTE_INSET * level).toPx()
+                        drawLine(bar, Offset(x, if (level < joined) -4.dp.toPx() else 0f), Offset(x, size.height), 3.dp.toPx())
+                    }
+                }.padding(start = QUOTE_INSET * inner)) {
+                    if (e.marker == null) BasicText(text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle)
+                    else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
+                        BasicText(fadedIn(AnnotatedString(e.marker), live, styles.muted), Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
+                        BasicText(text, Modifier.weight(1f), style = textStyle)
+                    }
                 }
             }
         }
     }
 }
+
+/** How far a quote's text stands from its bar's start. */
+private val QUOTE_INSET = 14.dp
 
 /** The column a list item's marker stands in («•», «12.»), and how much each nesting level moves in. */
 private val MARKER_WIDTH = 24.dp

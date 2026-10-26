@@ -83,6 +83,14 @@ class ToolUseSummaryUiTest {
         compose.onAllNodesWithText("Інструменти", substring = true).assertCountEquals(0)
     }
 
+    /** Pixel 10, 8.1.6: two files under one reply read «Файл створено». */
+    @Test fun twoFilesAreCounted() {
+        val files = listOf(tool("x", "create_file", "{\"format\":\"xlsx\"}", ""), tool("p", "create_file", "{\"format\":\"pdf\"}", ""))
+        compose.setContent { FlakTheme { AssistantMessage(ChatItem.Assistant(reply, files, true), false, {}, {}, {}, {}, {}) } }
+        compose.onNodeWithText("Створено 2 файли").assertIsDisplayed()
+        compose.onAllNodesWithText("Файл створено").assertCountEquals(0)
+    }
+
     @Test fun aCalculationReadsAsAPersonWritesIt() {
         assertEquals("3.5 × 16.5 + 1.8 × 4.3 = 65.49", readableCalculation("{\"expression\": \"3.5*16.5 + 1.8*4.3\"}", "65.49"))
         assertEquals("(350 ÷ 100) × 16.5 = 57.75", readableCalculation("{\"expression\":\"(350/100)*16.5\"}", "57.75"))

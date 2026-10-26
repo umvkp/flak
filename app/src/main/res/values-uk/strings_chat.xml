@@ -483,6 +483,12 @@
     <string name="voice_picker_language_unknown">Мову не вказано</string>
     <string name="voice_picker_providers">Провайдери</string>
     <string name="voice_picker_back">Назад до провайдерів</string>
+    <plurals name="chat_files_created">
+        <item quantity="one">Створено %d файл</item>
+        <item quantity="few">Створено %d файли</item>
+        <item quantity="many">Створено %d файлів</item>
+        <item quantity="other">Створено %d файлу</item>
+    </plurals>
     <plurals name="voice_picker_voices">
         <item quantity="one">%d голос</item>
         <item quantity="few">%d голоси</item>
@@ -511,7 +517,6 @@
     <string name="chat_alternative_reason">Причина відмови: %1$s</string>
     <string name="chat_alternative_unchanged">Відхилений запит не надіслано повторно: спершу змініть його</string>
     <string name="chat_file_open_with">Відкрити за допомогою</string>
-    <string name="chat_file_open">Відкрити файл</string>
     <string name="chat_file_no_app">На телефоні немає застосунку, що відкриває цей файл</string>
     <string name="chat_vm_video_too_large">Відео «%1$s» завелике (модель читає до %2$d МБ)</string>
     <string name="chat_vm_video_as_frames">Ця модель не читає відео: FlaK надішле кілька кадрів із таймкодами, без звуку.</string>

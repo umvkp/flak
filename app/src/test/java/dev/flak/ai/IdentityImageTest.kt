@@ -62,4 +62,34 @@ class IdentityImageTest {
         assertEquals("fd57a9bb-0cdd-4d30-932a-edc0263d0aaf", IdentityImage.sourceName("/c/identity/fd57a9bb-0cdd-4d30-932a-edc0263d0aaf${IdentityImage.MARK}2163356-1791950155057.jpg"))
         assertEquals("abc", IdentityImage.sourceName("/m/abc.png"))
     }
+
+    /**
+     * IMG-78 (the user, 2026-10-26: «зараз флак показує що обличчя ксюші вигадане»; «дозволяю»): Ksyusha's only reference,
+     * «6153.jpg», shows her face with her head tilted; Android's detector finds only upright faces, so it said «no face», and
+     * her photos went with her look and an invented face. A face is looked for on tilted copies too, and found where it is
+     * in the picture itself.
+     */
+    @Test fun aTiltedFaceIsFoundWhereItIs() {
+        val picture = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        val tried = mutableListOf<Pair<Int, Int>>()
+        // An upright-only detector that sees the face on a turned copy (bigger than the picture), at the copy's centre.
+        val center = IdentityImage.anyTilt(picture) { b ->
+            tried += b.width to b.height
+            if (b.width != picture.width) IdentityImage.Face(b.width / 2f, b.height / 2f, 40f) else null
+        }!!
+        assertEquals(200f, center.midX, 1.5f)
+        assertEquals(150f, center.midY, 1.5f)
+        assertEquals("upright first, then a turned copy", 400 to 300, tried.first())
+        // Off the centre: the point the turned copy shows is mapped back into the picture.
+        val m = android.graphics.Matrix().apply { setRotate(IdentityImage.TILTS[1], 200f, 150f) }
+        val bounds = android.graphics.RectF(0f, 0f, 400f, 300f).also { m.mapRect(it) }
+        val seen = floatArrayOf(100f, 80f).also { m.mapPoints(it) }
+        var calls = 0
+        val off = IdentityImage.anyTilt(picture) { if (calls++ == 1) IdentityImage.Face(seen[0] - bounds.left, seen[1] - bounds.top, 40f) else null }!!
+        assertEquals(100f, off.midX, 1.5f)
+        assertEquals(80f, off.midY, 1.5f)
+        // Upright stays upright: a face found as it is never goes through a turn.
+        assertEquals(IdentityImage.Face(10f, 20f, 30f), IdentityImage.anyTilt(picture) { IdentityImage.Face(10f, 20f, 30f) })
+        assertNull(IdentityImage.anyTilt(picture) { null })
+    }
 }

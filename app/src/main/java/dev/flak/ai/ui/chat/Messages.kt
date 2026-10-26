@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -417,21 +418,8 @@ fun UserBubble(
                 val openWith = stringResource(R.string.chat_file_open_with)
                 val unavailable = stringResource(R.string.lib_file_unavailable)
                 val noApp = stringResource(R.string.chat_file_no_app)
-                val openLabel = stringResource(R.string.chat_file_open)
                 meta.files.forEach { f ->
-                    Surface(shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.testTag("user-file").clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail))
-                            .clickable(onClickLabel = openLabel) { openAttachedFile(fileContext, f, openWith, unavailable, noApp) }) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 280.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (f.typeLabel() == "PDF") Icons.Outlined.PictureAsPdf else Icons.Outlined.Description, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(f.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val fileLabel = f.displayLabel()
-                                if (fileLabel.isNotBlank()) Text(fileLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    FileCard(f, Modifier.testTag("user-file").widthIn(max = 300.dp), onOpen = { openAttachedFile(fileContext, f, openWith, unavailable, noApp) })
                 }
             }
         // VOICE-01: the user's own voice message is one bubble, as in Telegram and WhatsApp — the player, then its words as recognised.
@@ -758,12 +746,8 @@ fun AssistantMessage(
             Text(stringResource(R.string.img_after_refusal), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp).testTag("image-after-refusal"))
-        // A character's photo made with no photo of her face says so (the user, 2026-10-19: «попереджай, якщо в персонажа немає
-        // увімкненого фото обличчя»): the face in it was invented by the image model.
-        if (images.isNotEmpty() && meta.visual?.optBoolean("noFaceReference") == true && meta.visual.optString("resolvedSubject").isNotBlank())
-            Text(stringResource(R.string.img_no_face_reference, meta.visual.optString("resolvedSubject")), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 6.dp).testTag("image-no-face-reference"))
+        // No caption for a photo made without her face (the user, 2026-10-26: «не потрібен той надпис взагалі»): it stays in
+        // `visual.noFaceReference` for diagnosis, and the profile says it where the references are set.
         if (generatingImage)
             ImageStageStatus(message.diagnostics.ifBlank { stringResource(R.string.chat_phase_generating) }, rawMeta.optString("imagePhase"), rawMeta.optLong("imagePhaseStartedAt", message.created))
         if (video.isNotBlank()) GeneratedVideo(video)
@@ -1014,6 +998,8 @@ private fun toolIcon(name: String) =
         "http_request" -> Icons.Outlined.Api
         "current_datetime" -> Icons.Outlined.Schedule
         "fallback" -> Icons.Outlined.SwapHoriz
+        dev.flak.ai.domain.files.FileTools.CREATE -> Icons.Outlined.NoteAdd
+        dev.flak.ai.domain.files.FileTools.EXPORT -> Icons.Outlined.FileDownload
         else -> Icons.Outlined.Build
     }
 
@@ -1148,7 +1134,8 @@ private fun ToolUseSummary(tools: List<Message>) {
         counts.keys.any { it !in dev.flak.ai.domain.files.FileTools.MAKES_FILES } -> stringResource(R.string.chat_tools_used, parts.joinToString(", "))
         running -> stringResource(R.string.chat_file_creating)
         statuses.all { it == "failed" } -> stringResource(R.string.chat_file_failed)
-        else -> stringResource(R.string.chat_file_created)
+        // ChatGPT's «Created file» says nothing of two: more than one is counted (the user's two files read «Файл створено»).
+        else -> statuses.count { it != "failed" }.let { made -> if (made > 1) pluralStringResource(R.plurals.chat_files_created, made, made) else stringResource(R.string.chat_file_created) }
     }
     val motion = LocalMotion.current
     Column(Modifier.fillMaxWidth().animateContentSize(motion.spring()).padding(bottom = 6.dp).testTag("tool-use-summary")) {

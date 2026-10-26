@@ -82,6 +82,10 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
+## 8.1.7 (2026-10-26)
+
+Done in source (branch `claude/flak-context-recovery-64b3a4`): FILE-08 file cards and icons, plural «Створено N файли», VIEW-01, IMG-76/77 (main-chat prompt), IMG-78 (tilted face, frozen pipeline with the user's permission), MD-10, the «Обличчя вигадане» caption removed. Drive's PDF viewer checked: fine. Not pushed without the user's «так». Not checked live: four pictures of one turn with an upload (paid), Ksyusha's photo with her tilted reference (paid).
+
 ## Open work (2026-10-25, after 8.1.2) — the list of what is not done
 
 State: `main` = `origin/main` = 8.1.2/235 + docs; GitHub Release `v8.1.2` is the latest (8.0.16–8.1.1 have none of their own; their notes are in it); Pixel 10 has 8.1.1.
