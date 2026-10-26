@@ -46,10 +46,12 @@ object Docx {
     fun write(title: String, blocks: List<Block>): ByteArray {
         val links = mutableListOf<String>()
         val body = StringBuilder()
-        var numbering = 0
-        var lastOrdered = false
+        val numbering = mutableListOf<Pair<Int, Int>>() // each numbered list: its level and its first number
+        // The list open at each depth (its numId): a nested list lives inside its item, so the list around it goes on
+        // (FILE-07); any other block ends every list.
+        val open = sortedMapOf<Int, Int>()
         blocks.forEach { b ->
-            if (b !is Block.Item || !b.ordered) lastOrdered = false
+            if (b !is Block.Item) open.clear()
             when (b) {
                 is Block.Heading -> body.append(para(b.text, links, style = "Heading${b.level}"))
                 is Block.Paragraph -> body.append(para(b.text, links))
@@ -59,12 +61,13 @@ object Docx {
                     body.append("<w:p><w:pPr><w:pStyle w:val=\"Code\"/></w:pPr><w:r><w:t xml:space=\"preserve\">${xml(line.replace("\t", "    "))}</w:t></w:r></w:p>")
                 }
                 is Block.Item -> {
-                    // Each run of numbered items starts again from its own number (a list of its own).
-                    if (b.ordered && !lastOrdered) numbering++
-                    lastOrdered = b.ordered
+                    // Each numbered list starts again from its own number (a list of its own).
+                    val level = b.depth.coerceIn(0, 8)
+                    open.keys.filter { it > level }.forEach { open.remove(it) }
+                    val same = open[level]?.let { (it != 1) == b.ordered } == true
+                    if (!same) open[level] = if (b.ordered) { numbering += level to b.number.coerceAtLeast(0); numbering.size + 1 } else 1
                     val prefix = if (b.checked != null) (if (b.checked) "☑ " else "☐ ") else ""
-                    val numId = if (b.ordered) numbering + 1 else 1
-                    body.append(para(listOf(Run(prefix)) + b.text, links, numId = numId, level = b.depth.coerceIn(0, 8)))
+                    body.append(para(listOf(Run(prefix)) + b.text, links, numId = open.getValue(level), level = level))
                 }
                 is Block.Table -> body.append(table(b, links))
             }
@@ -167,8 +170,8 @@ object Docx {
             "</w:styles>"
     }
 
-    /** numId 1: bullets; numId 2…: one decimal list per run of numbered items, each restarting at 1. */
-    private fun numbering(orderedLists: Int): String {
+    /** numId 1: bullets; numId 2…: one decimal list per numbered list, each starting at its own first number. */
+    private fun numbering(orderedLists: List<Pair<Int, Int>>): String {
         fun levels(ordered: Boolean) = (0..8).joinToString("") { l ->
             val indent = 720 + 360 * l
             if (ordered) "<w:lvl w:ilvl=\"$l\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%${l + 1}.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"$indent\" w:hanging=\"360\"/></w:pPr></w:lvl>"
@@ -178,7 +181,10 @@ object Docx {
             "<w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"hybridMultilevel\"/>${levels(false)}</w:abstractNum>" +
             "<w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType w:val=\"hybridMultilevel\"/>${levels(true)}</w:abstractNum>" +
             "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>" +
-            (1..orderedLists).joinToString("") { n -> "<w:num w:numId=\"${n + 1}\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>" } +
+            orderedLists.withIndex().joinToString("") { (n, list) ->
+                "<w:num w:numId=\"${n + 2}\"><w:abstractNumId w:val=\"1\"/>" +
+                    (0..8).joinToString("") { l -> "<w:lvlOverride w:ilvl=\"$l\"><w:startOverride w:val=\"${if (l == list.first) list.second else 1}\"/></w:lvlOverride>" } + "</w:num>"
+            } +
             "</w:numbering>"
     }
 }

@@ -131,9 +131,14 @@ object FileArtifacts {
     private val NUMBER = Regex("-?(0|[1-9]\\d*)(\\.\\d+)?")
     private fun typed(v: String): Any = if (NUMBER.matches(v)) StrictJson.Num(v) else v
 
+    private val DOCTYPE = Regex("<!(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
+
     private fun checkXml(text: String) {
+        // No DTD or entity declaration at all: a file a model wrote must not reach the device's files or the network, here
+        // or in the app that opens it. Read from the text, so it holds whatever parser the platform has: Android's ignores
+        // the Apache feature below, and «<!DOCTYPE x [<!ENTITY e SYSTEM "file:///…">]>» passed on the device (FILE-06).
+        require(!DOCTYPE.containsMatchIn(text)) { "XML with a DOCTYPE or ENTITY declaration is not written" }
         val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
-        // No DTD or external entity is read: a file a model wrote must not reach the device's files or the network.
         runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         factory.isExpandEntityReferences = false
         try {

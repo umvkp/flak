@@ -7,10 +7,13 @@ object Html {
         append(esc(title)).append("</title><style>body{font-family:sans-serif;max-width:48em;margin:2em auto;padding:0 1em;line-height:1.5}")
         append("pre{background:#f3f3f3;padding:.8em;overflow-x:auto}code{font-family:monospace}table{border-collapse:collapse}td,th{border:1px solid #999;padding:.3em .6em}")
         append("blockquote{border-left:3px solid #999;margin-left:0;padding-left:1em;color:#444}</style></head><body>\n")
-        var list: Boolean? = null
-        fun closeList() { list?.let { append(if (it) "</ol>\n" else "</ul>\n") }; list = null }
+        // The lists open now, outermost first (depth, numbered), each with its last item still open: a nested list goes
+        // inside that item, so the list around it goes on (FILE-07).
+        val lists = ArrayDeque<Pair<Int, Boolean>>()
+        fun closeList() { lists.removeLast().let { append(if (it.second) "</li>\n</ol>\n" else "</li>\n</ul>\n") } }
+        fun closeLists() { while (lists.isNotEmpty()) closeList() }
         blocks.forEach { b ->
-            if (b !is Block.Item) closeList()
+            if (b !is Block.Item) closeLists()
             when (b) {
                 is Block.Heading -> append("<h${b.level}>").append(runs(b.text)).append("</h${b.level}>\n")
                 is Block.Paragraph -> append("<p>").append(runs(b.text).replace("\n", "<br>")).append("</p>\n")
@@ -18,9 +21,16 @@ object Html {
                 is Block.Code -> append("<pre><code").append(if (b.language.isNotBlank()) " class=\"language-${esc(b.language)}\"" else "").append(">").append(esc(b.text)).append("</code></pre>\n")
                 Block.Rule -> append("<hr>\n")
                 is Block.Item -> {
-                    if (list != b.ordered) { closeList(); append(if (b.ordered) "<ol>\n" else "<ul>\n"); list = b.ordered }
+                    while (lists.isNotEmpty() && lists.last().first > b.depth) closeList()
+                    val top = lists.lastOrNull()
+                    if (top != null && top.first == b.depth && top.second == b.ordered) append("</li>\n")
+                    else {
+                        if (top != null && top.first == b.depth) closeList() else if (top != null) append("\n")
+                        append(if (!b.ordered) "<ul>\n" else if (b.number == 1) "<ol>\n" else "<ol start=\"${b.number}\">\n")
+                        lists.addLast(b.depth to b.ordered)
+                    }
                     val box = b.checked?.let { if (it) "☑ " else "☐ " }.orEmpty()
-                    append("<li style=\"margin-left:${b.depth * 1.5}em\">").append(box).append(runs(b.text)).append("</li>\n")
+                    append("<li>").append(box).append(runs(b.text))
                 }
                 is Block.Table -> {
                     append("<table><thead><tr>")
@@ -31,7 +41,7 @@ object Html {
                 }
             }
         }
-        closeList()
+        closeLists()
         append("</body></html>\n")
     }.toByteArray(Charsets.UTF_8)
 

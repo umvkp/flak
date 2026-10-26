@@ -122,6 +122,27 @@ class FileArtifactsTest {
         assertTrue(html.contains("&lt;script&gt;"))
     }
 
+    /**
+     * FILE-07 (emulator, 2026-10-26): «1. Перший / 2. Другий / - вкладений / 3. Третій» came out of DOCX and HTML as
+     * 1, 2, •, 1 — the nested bullet ended the numbered list. A nested list lives inside its item; the outer one goes on.
+     */
+    private val nested = "1. Перший\n2. Другий\n   - вкладений\n3. Третій\n\nАбзац\n\n1. Знову\n"
+
+    @Test fun aNestedListNeverRestartsTheNumberedListAroundIt() {
+        val body = zipEntries(FileArtifacts.render(FileFormat.DOCX, "x", nested)).getValue("word/document.xml")
+        fun numIdOf(text: String) = Regex("<w:numId w:val=\"(\\d+)\"/>(?:(?!</w:p>).)*$text").find(body)!!.groupValues[1]
+        assertEquals("«Третій» continues «Перший»", numIdOf("Перший"), numIdOf("Третій"))
+        assertEquals(numIdOf("Перший"), numIdOf("Другий"))
+        assertNotEquals("a list after a paragraph starts again", numIdOf("Перший"), numIdOf("Знову"))
+        assertNotEquals("the nested item is a bullet", numIdOf("Перший"), numIdOf("вкладений"))
+
+        val html = FileArtifacts.render(FileFormat.HTML, "x", nested).toString(Charsets.UTF_8)
+        val list = html.substringAfter("<body>").substringBefore("<p>")
+        assertEquals("<ol>\n<li>Перший</li>\n<li>Другий\n<ul>\n<li>вкладений</li>\n</ul>\n</li>\n<li>Третій</li>\n</ol>", list.trim())
+        assertTrue(html.contains("<ol>\n<li>Знову</li>\n</ol>"))
+        assertTrue("a list that starts at 4 says so", FileArtifacts.render(FileFormat.HTML, "x", "4. Четвертий\n5. П'ятий").toString(Charsets.UTF_8).contains("<ol start=\"4\">"))
+    }
+
     @Test fun xmlMustBeWellFormedAndReadsNoEntity() {
         assertTrue(FileArtifacts.render(FileFormat.XML, "x", "<a><b>Їжак &amp; ґанок</b></a>").toString(Charsets.UTF_8).contains("Їжак"))
         assertThrows(IllegalArgumentException::class.java) { FileArtifacts.render(FileFormat.XML, "x", "<a><b></a>") }
