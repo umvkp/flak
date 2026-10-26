@@ -168,6 +168,12 @@ class FormattingFixtureTest {
         assertEquals("a named link keeps its one destination", listOf("https://flak.dev"), named.getSpans(0, named.length, URLSpan::class.java).map { it.url })
     }
 
+    /** MD-09 (Pixel 10, 8.1.5, DeepSeek): «тут:\nhttps://uk.wikipedia.org/wiki/Головна_сторінка.» stayed text. */
+    @Test fun aBareAddressWithACyrillicPathIsALink() {
+        val s = renderer.parse("Головну сторінку Вікіпедії знайдете тут:\nhttps://uk.wikipedia.org/wiki/Головна_сторінка.")
+        assertEquals(listOf("https://uk.wikipedia.org/wiki/Головна_сторінка"), s.getSpans(0, s.length, URLSpan::class.java).map { it.url })
+    }
+
     /** MD-07 (emulator, fixture B04): «`x \| y`» in a table showed its backslash; «Рядок 1<br>Рядок 2» was «Рядок 1Рядок 2». */
     @Test fun aTableCellKeepsItsPipeAndItsLineBreak() {
         val table = blocks(section("B04")).filterIsInstance<MessageBlock.Table>().single()

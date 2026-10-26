@@ -134,4 +134,18 @@ class WordFadeTest {
         assertTrue("with nothing after it, a quarter of the time in it is not opaque: $early", early < 0.7f)
         assertTrue(fade.apply(text, white, 1_016 + WORD_FADE_MS).spanStyles.isEmpty())
     }
+
+    /**
+     * UI-39 (emulator, the formatting fixture streamed on Compose: the reply never went idle): the shown text was cut back past
+     * every fading portion (a pending line held back again), the portions went, and «fading» stayed on — its frame loop ran at
+     * the display's rate for as long as the chat was open. No portion left is no fade.
+     */
+    @Test fun aTextCutBackPastEveryFadingPortionEndsTheFade() {
+        val fade = WordFade(seen = 4)
+        fade.observe(10, live = true, now = 1_000)
+        assertTrue(fade.fading)
+        fade.observe(4, live = true, now = 1_016)
+        fade.apply(AnnotatedString("один"), white, 1_016)
+        assertFalse("nothing fades, the frame loop stops", fade.fading)
+    }
 }

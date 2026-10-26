@@ -70,6 +70,57 @@ class ComposeProseTest {
         assertEquals("•  ☑ готово\n•  ☐ ні", proseAnnotated("- [x] готово\n- [ ] ні", styles).text)
     }
 
+    private fun urls(t: androidx.compose.ui.text.AnnotatedString) =
+        t.getLinkAnnotations(0, t.length).map { t.text.substring(it.start, it.end) to (it.item as LinkAnnotation.Clickable).tag }
+
+    /**
+     * MD-09 (Pixel 10, 8.1.5, DeepSeek: «тут:\nhttps://uk.wikipedia.org/wiki/Головна_сторінка.», «www.google.com», an e-mail —
+     * no link): the main chat draws its prose on Compose, and MD-06 made bare addresses links only on the Markwon view. The same
+     * rule on both: web addresses and e-mail, the sentence's full stop outside, code and a Markdown link's own text untouched.
+     */
+    @Test fun aBareAddressIsALinkOnComposeToo() {
+        // The Cyrillic address ends its paragraph, as DeepSeek wrote it: Robolectric's Linkify cuts it at «_» when a Cyrillic word
+        // follows on the line; Pixel 10's (Android 17) takes it whole either way.
+        val t = proseAnnotated("Головну сторінку знайдете тут:\nhttps://uk.wikipedia.org/wiki/Головна\\_сторінка.\n\nАбо www.google.com, пишіть на user@example.org!", styles)
+        assertEquals(listOf("https://uk.wikipedia.org/wiki/Головна_сторінка" to "https://uk.wikipedia.org/wiki/Головна_сторінка",
+            "www.google.com" to "http://www.google.com", "user@example.org" to "mailto:user@example.org"), urls(t))
+        assertEquals("code stays code", emptyList<Any>(), urls(proseAnnotated("Код: `https://example.org` тут", styles)))
+        assertEquals("a named link keeps its one destination", listOf("https://flak.dev" to "https://flak.dev"),
+            urls(proseAnnotated("[https://flak.dev](https://flak.dev)", styles)))
+    }
+
+    /** MD-05 on Compose: the definition put ahead of the block that names it (MessageContent) draws nothing — no empty line above. */
+    @Test fun aReferenceDefinitionDrawsNoEmptyLine() {
+        val e = proseElements("[r]: https://spec.commonmark.org/ \"Довідник\"\n\n[Посилання через визначення][r]", styles)
+        assertEquals(listOf("Посилання через визначення"), e.map { it.text.text })
+    }
+
+    /**
+     * Emulator, the fixture on Compose (A13, A16): a code block indented by four spaces and an HTML block were empty lines — their
+     * text is the node's literal, not its children. The code keeps its lines in a monospace face; raw HTML stays text, as on the
+     * Markwon view; a comment is hidden.
+     */
+    @Test fun indentedCodeAndAnHtmlBlockKeepTheirText() {
+        val code = proseElements("Перед:\n\n    line_one = \"Їжак\"\n    if line_one:\n        print(line_one)\n\nПісля.", styles)
+        assertEquals(listOf("Перед:", "line_one = \"Їжак\"\nif line_one:\n    print(line_one)", "Після."), code.map { it.text.text })
+        assertTrue(code[1].text.spanStyles.any { it.item.fontFamily == androidx.compose.ui.text.font.FontFamily.Monospace })
+        val html = proseElements("<details>\n<summary>Приклад</summary>\n<p>Текст.</p>\n</details>\n\n<!-- коментар -->\n\nКінець.", styles)
+        assertEquals(listOf("<details>\n<summary>Приклад</summary>\n<p>Текст.</p>\n</details>", "Кінець."), html.map { it.text.text })
+    }
+
+    /** MD-02 on Compose: «javascript:», «data:», «file:» stay their text; web, mail and FlaK's sources open. */
+    @Test fun anUnsafeLinkIsTextOnCompose() {
+        val t = proseAnnotated("[a](javascript:alert(1)) [b](file:///sdcard/x) [c](data:text/html,x) [d](https://ok.org) [e](mailto:a@b.org)", styles)
+        assertEquals(listOf("d", "e"), urls(t).map { it.first })
+    }
+
+    /** MD-04 on Compose: «[^1]» and its note are text, never a link to «1». */
+    @Test fun aFootnoteIsTextOnCompose() {
+        val t = proseAnnotated("Твердження[^1].\n\n[^1]: Примітка.", styles)
+        assertTrue(t.text, t.text.contains("[^1]") && t.text.contains("Примітка"))
+        assertEquals(emptyList<Any>(), urls(t))
+    }
+
     @Test fun aSourceIsATapThatOpensIt() {
         var opened = -1
         val t = proseAnnotated("Див. [1](flak-source:0).", styles, onCitation = { opened = it })

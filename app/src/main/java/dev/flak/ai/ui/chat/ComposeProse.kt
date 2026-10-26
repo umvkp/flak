@@ -85,7 +85,8 @@ internal const val CODE_PAD = '\u202F'
 internal data class ProseElement(val text: AnnotatedString, val marker: String? = null, val depth: Int = 0, val heading: Int = 0)
 
 internal fun proseElements(markdown: String, styles: ProseStyles, onCitation: (Int) -> Unit = {}, openUrl: (String) -> Unit = {}): List<ProseElement> {
-    val source = TASK.replace(markdown) { m -> m.groupValues[1] + (if (m.groupValues[2].isBlank()) "☐ " else "☑ ") }
+    // MD-04: «[^1]» and its note are text here too, as on the Markwon view (footnotesAsText).
+    val source = footnotesAsText(TASK.replace(markdown) { m -> m.groupValues[1] + (if (m.groupValues[2].isBlank()) "☐ " else "☑ ") })
     return Builder(styles, onCitation, openUrl).apply { blocks(parser.parse(source), depth = 0) }.out
 }
 
@@ -106,6 +107,9 @@ private class Builder(
 ) {
     val out = mutableListOf<ProseElement>()
 
+    /** Inside a Markdown link: its text is that link's, never a second one (MD-06). */
+    private var inLink = false
+
     private fun element(marker: String? = null, depth: Int = 0, heading: Int = 0, body: AnnotatedString.Builder.() -> Unit) {
         out += ProseElement(buildAnnotatedString(body), marker, depth, heading)
     }
@@ -125,6 +129,14 @@ private class Builder(
             is BulletList -> items(node, depth) { "•" }
             is OrderedList -> { var n = node.startNumber; items(node, depth) { "${n++}." } }
             is BlockQuote -> blocks(node, depth)
+            // A link's definition (MD-05 puts it ahead of the block that names it) is no text: as an element it was an empty line.
+            is org.commonmark.node.LinkReferenceDefinition -> Unit
+            // A13/A16 (the fixture on Compose): these blocks hold their text as a literal, not as children — they were empty lines.
+            is org.commonmark.node.IndentedCodeBlock, is org.commonmark.node.FencedCodeBlock -> element(depth = depth) {
+                styled(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append(node.codeLiteral().trimEnd('\n')) }
+            }
+            // Raw HTML stays text, as on the Markwon view; a comment is the source's own note.
+            is org.commonmark.node.HtmlBlock -> node.literal.trimEnd().takeUnless { it.startsWith("<!--") && it.endsWith("-->") }?.let { element(depth = depth) { append(it) } }
             else -> element(depth = depth) { append(node.literalText()) }
         }
     }
@@ -148,11 +160,15 @@ private class Builder(
     }
 
     private fun AnnotatedString.Builder.inlines(parent: Node) {
+        // Adjacent text nodes are one text: an escape («Головна\\_сторінка») splits it, and an address read in parts broke there.
+        val run = StringBuilder()
+        fun flush() { if (run.isNotEmpty()) { if (inLink) append(run.toString()) else linkified(run.toString()); run.clear() } }
         var node = parent.firstChild
         while (node != null) {
-            inline(node)
+            if (node is Text) run.append(node.literal) else { flush(); inline(node) }
             node = node.next
         }
+        flush()
     }
 
     private fun AnnotatedString.Builder.inline(node: Node) {
@@ -171,10 +187,12 @@ private class Builder(
             is Code -> styled(SpanStyle(fontFamily = FontFamily.Monospace, background = styles.codeBackground, fontSize = 0.92.em)) { append(CODE_PAD); append(node.literal); append(CODE_PAD) }
             is Link -> {
                 val destination = node.destination.orEmpty()
+                // MD-02: a destination a tap may not open is its text, as on the Markwon view.
+                if (!MarkdownRenderer.opensSafely(destination)) { inlines(node); return }
                 val annotation = if (destination.startsWith("flak-source:"))
                     LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = styles.link))) { destination.substringAfter(':').toIntOrNull()?.let(onCitation) }
                 else LinkAnnotation.Clickable(destination, TextLinkStyles(SpanStyle(color = styles.link, textDecoration = TextDecoration.Underline))) { openUrl(destination) }
-                pushLink(annotation); inlines(node); pop()
+                pushLink(annotation); inLink = true; inlines(node); inLink = false; pop()
             }
             is Image -> append(node.title?.takeIf { it.isNotBlank() } ?: node.firstChild?.literalText().orEmpty())
             is HtmlInline -> append(node.literal)
@@ -182,9 +200,30 @@ private class Builder(
         }
     }
 
+    /**
+     * MD-06/MD-09: a bare address in the text is a link, as the Markwon view's Linkify makes it (Pixel 10, 8.1.5: the main chat
+     * draws on Compose and showed «https://…», «www.…» and an e-mail as plain text). One reading of what an address is for both.
+     */
+    private fun AnnotatedString.Builder.linkified(text: String) {
+        var at = 0
+        for ((range, url) in bareAddresses(text)) {
+            append(text.substring(at, range.first))
+            pushLink(LinkAnnotation.Clickable(url, TextLinkStyles(SpanStyle(color = styles.link, textDecoration = TextDecoration.Underline))) { openUrl(url) })
+            append(text.substring(range)); pop()
+            at = range.last + 1
+        }
+        append(text.substring(at))
+    }
+
     private inline fun AnnotatedString.Builder.styled(style: SpanStyle, body: AnnotatedString.Builder.() -> Unit) {
         pushStyle(style); body(); pop()
     }
+}
+
+private fun Node.codeLiteral(): String = when (this) {
+    is org.commonmark.node.IndentedCodeBlock -> literal
+    is org.commonmark.node.FencedCodeBlock -> literal
+    else -> ""
 }
 
 private fun Node.literalText(): String = buildString {
@@ -331,7 +370,9 @@ internal class WordFade(private var seen: Int) {
     }
 
     fun apply(text: AnnotatedString, color: Color, now: Long): AnnotatedString {
-        if (portions.isEmpty()) return text
+        // A text cut back past every fading portion (a streamed prefix rewritten shorter) leaves none: the fade ends here too,
+        // or the frame loop keyed on `fading` ran at the display rate for as long as the chat was open (UI-39).
+        if (portions.isEmpty()) { fading = false; return text }
         portions.forEach {
             if (it[2] == STARTED_AT_FIRST_FRAME && now != 0L && now != stoodAt) it[2] = now
             it[3] = maxOf(it[3], if (front >= 0 && it[4] >= 0) front - it[4] else text.length - it[1])

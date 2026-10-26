@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import dev.flak.ai.data.Message
 import dev.flak.ai.ui.chat.AssistantMessage
 import dev.flak.ai.ui.chat.ChatItem
+import dev.flak.ai.ui.chat.LocalComposeProse
 import dev.flak.ai.ui.chat.LocalSmoothStreaming
 import dev.flak.ai.ui.theme.FlakTheme
 import java.io.File
@@ -34,6 +35,9 @@ import org.junit.Test
  * same text streamed into the reply without a crash.
  */
 class FormattingDeviceTest {
+    /** MD-09: the main chat draws its prose on Compose (ExperimentalFeature.COMPOSE_TEXT, on by default); `-e compose false` draws the Markwon view. */
+    private val compose_ by lazy { androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("compose") != "false" }
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val fixture by lazy { File("/data/local/tmp/fixture.md").readText() }
@@ -48,7 +52,7 @@ class FormattingDeviceTest {
             scroll = rememberScrollState()
             FlakTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                    CompositionLocalProvider(LocalSmoothStreaming provides true, LocalComposeProse provides compose_) {
                         Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                             AssistantMessage(ChatItem.Assistant(reply(fixture, "Completed"), emptyList(), true), false, {}, {}, {}, {}, {})
                         }
@@ -78,7 +82,7 @@ class FormattingDeviceTest {
         compose.setContent {
             FlakTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalSmoothStreaming provides true) {
+                    CompositionLocalProvider(LocalSmoothStreaming provides true, LocalComposeProse provides compose_) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             AssistantMessage(ChatItem.Assistant(reply(text, status), emptyList(), true), status == "Streaming", {}, {}, {}, {}, {})
                         }
@@ -86,10 +90,12 @@ class FormattingDeviceTest {
                 }
             }
         }
+        // `-e limit N` streams only the first N characters.
+        val source = androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("limit")?.toInt()?.let { fixture.take(it) } ?: fixture
         var at = 0
-        while (at < fixture.length) {
-            at = minOf(fixture.length, at + 211)
-            compose.runOnIdle { text = fixture.substring(0, at) }
+        while (at < source.length) {
+            at = minOf(source.length, at + 211)
+            compose.runOnIdle { text = source.substring(0, at) }
             compose.mainClock.advanceTimeBy(48)
         }
         compose.runOnIdle { status = "Completed" }

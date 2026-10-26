@@ -179,6 +179,23 @@ internal fun Markwon.spanned(markdown: String): Spanned = toMarkdown(footnotesAs
 private const val SENTENCE_END = ".,;:!?"
 
 /**
+ * The bare addresses of [text] (web and e-mail, no phone numbers: a sum or a date read as one), each with the address it opens:
+ * LinkifyCompat, as Markwon's LinkifyPlugin (useCompat) reads them, with the punctuation that ends the sentence left out (fixture B06).
+ * Used by the Compose prose (MD-09); the Markwon view gets the same from its plugin and [withoutTrailingPunctuation].
+ */
+internal fun bareAddresses(text: String): List<Pair<IntRange, String>> {
+    val s = android.text.SpannableString(text)
+    if (!androidx.core.text.util.LinkifyCompat.addLinks(s, android.text.util.Linkify.WEB_URLS or android.text.util.Linkify.EMAIL_ADDRESSES)) return emptyList()
+    return s.getSpans(0, s.length, android.text.style.URLSpan::class.java).sortedBy { s.getSpanStart(it) }.mapNotNull { span ->
+        val start = s.getSpanStart(span)
+        var end = s.getSpanEnd(span)
+        var url = span.url
+        while (end > start + 1 && text[end - 1] in SENTENCE_END && url.endsWith(text[end - 1])) { end--; url = url.dropLast(1) }
+        if (MarkdownRenderer.opensSafely(url)) (start until end) to url else null
+    }
+}
+
+/**
  * Linkify also reads the text of a Markdown link: «<https://flak.dev>» or «[https://a.b](https://c.d)» got a second span
  * over the first. Where two links cover one place, the one Linkify read from the text goes; the Markdown one stays.
  */
