@@ -59,6 +59,30 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### File metadata (8.1.8, 2026-10-26, META-01, `docs/METADATA.md`)
+- `domain/privacy` is the one owner of a file's metadata.
+  - `MetadataSanitizer` cleans a copy and `MetadataVerifier` reads it again independently.
+  - `MetadataNotRemoved` is the only failure: the target copy is wiped and nothing is handed on.
+  - `MetadataPolicy` holds the six switches (Settings → Конфіденційність → Метадані файлів), synced in `LumaApplication`; everything is cleaned until they are read.
+  - Never add a second cleaner, a re-encode «to strip EXIF» or a channel around it.
+- Channels:
+  - a photo to a model goes through `ImageInput.prepare`: cleaned bytes, else a re-encode with the EXIF turn applied;
+  - a video goes through `VideoInput.dataUrl`: cleaned, else not sent (`FailureCategory.METADATA_NOT_REMOVED`, LOCAL);
+  - every share goes through `shareFile` → `ExportGate`, and «Зберегти як…» through `ExportGate.prepare`;
+  - an uncleanable file leaves only on the user's «Поділитися без очищення» (`MetadataExportHost` in `FlakApp`);
+  - documents reach a model only as their text.
+- Never claim cleaning for a format without a cleaner and verifier: unknown, CFB, TIFF, AVI and a plain ZIP are `UNSUPPORTED`, and a signed document is `SIGNED`.
+- Kept on purpose: orientation, ICC, timing, signatures.
+- Not covered on purpose:
+  - backups, which must restore exactly;
+  - the gallery save of a generated photo, which keeps the provider's bytes;
+  - an encoder's notes inside the media stream.
+- A test MP4 must be a real file (`fixtures/metadata/`). A header-only «MP4» is MALFORMED and is no longer sent.
+- 8.1.8/241 is built from the commit that adds this entry.
+  - APK SHA-256 `c57e73cfeb37ee0d592a6dfaec9f36adcdb195eaa4a782f082536602bae33269`, signed with GriM v2, in `releases/FlaK-8.1.8/`.
+  - Full suite 2304 (3 skipped), lint 0 errors.
+  - Not yet on Pixel 10: it was not on adb.
+
 ### Files as ChatGPT draws them; one upload per turn; a tilted face (8.1.7, 2026-10-26)
 - FILE-08 (the user, of ChatGPT's PDF card: «зроби так само», «іконки якісні кольорові на всі типи файлів», «врахуй … світла тема і темна»): every file card is `FileCard` (pill, outline border, `FileTypeIcon`, name, chevron); `FileKind` is the one owner of a file's look — 21 kinds by extension then MIME, each a light and a dark colour ≥ 4.5:1 on the theme's card (`FileCardUiTest`). The icon is a page's top with the format's name under it (any length cut to four: «swift» → «SWFT»). Save as / Share are the card's long-press menu. Several files: «Створено N файли» (`chat_files_created`).
 - VIEW-01: the viewer pages through every image of the chat, whatever the reply's status (`viewerPaths`).

@@ -82,6 +82,21 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
+## 8.1.8 (2026-10-26)
+
+META-01, the file-metadata sanitizer (`docs/METADATA.md`):
+- `domain/privacy`: cleaners, an independent verifier, `MetadataPolicy`, `ExportGate`.
+- Settings → Конфіденційність → Метадані файлів.
+- Photo/video to a model, share and «Зберегти як…» go through it; fail closed.
+- Tests: `MetadataSanitizerTest` (real fixtures), `MetadataWiringTest`, `VideoAttachmentTest` (a real recording).
+- External check: ffprobe/ffmpeg, sips, LibreOffice.
+
+8.1.8/241: APK SHA-256 `c57e73cfeb37ee0d592a6dfaec9f36adcdb195eaa4a782f082536602bae33269` (GriM v2), in `releases/FlaK-8.1.8/`. Full suite 2304 (3 skipped), lint 0 errors.
+
+Not done yet:
+- Pixel 10 install and check: the phone was not on adb at build time.
+- Not pushed without the user's «так».
+
 ## 8.1.7 (2026-10-26)
 
 Done in source (branch `claude/flak-context-recovery-64b3a4`): FILE-08 file cards and icons, plural «Створено N файли», VIEW-01, IMG-76/77 (main-chat prompt), IMG-78 (tilted face, frozen pipeline with the user's permission), MD-10, the «Обличчя вигадане» caption removed. Drive's PDF viewer checked: fine. Not pushed without the user's «так». Not checked live: four pictures of one turn with an upload (paid), Ksyusha's photo with her tilted reference (paid).
@@ -197,6 +212,7 @@ Historical audit baseline (2026-10-05, `1be333d`): the ten-block chat/image defe
 ## 2. Security & Privacy — IN PROGRESS
 
 - **Objective:** Protect credentials and user data at rest, in logs and at every outbound boundary.
+- **State (2026-10-26, 8.1.8):** file metadata (META-01, `docs/METADATA.md`). Photos and videos reach a model cleaned, and shared or saved files leave as cleaned copies. A file that cannot be cleaned leaves only by the user's decision, and a video that cannot be cleaned goes to no model. Documents reach a model only as text.
 - **State (2026-10-14, 4.2.0-rc.23):** rc.23 privacy pass: `JobLog` carries ids and metadata only, saved media names are a stamp or an id, result notifications are `VISIBILITY_SECRET`; the device-action tool list no longer opens the contacts and calendar providers without permission (U13: 40 denials in the rc.22 log, 0 after install; to be confirmed after the first request). Open: the inventory of every outbound request is not complete.
 - **Earlier state:** `Credentials`, `ConnectorCredentials`, app lock and notification-privacy code/tests exist. Character photo and video outbound bodies are now captured at the serialized HTTP boundary with privacy sentinels (`CharacterMediaOutboundTest`, `VideoGenerationTest`): bio/canon/profile/instructions/memory/history/design JSON never leave the device. The remaining routes (text chat, search, tools, Google connectors, attachments) still lack a complete inventory.
 - **Tasks:** Inventory **every external provider request** (LLM, image, video, search, tools, Google, attachments, telemetry/logs). For each, record endpoint, purpose, source fields, required fields, redaction, retention and consent. Enforce operation-specific data minimization; audit secrets/PII in logs and debug output, credential storage and network transport.

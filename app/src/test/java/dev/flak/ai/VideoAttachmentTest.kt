@@ -151,7 +151,8 @@ class VideoAttachmentTest {
     fun aPickedVideoReachesAModelThatReadsVideoAsAVideoPart() = runBlocking {
         prefs.set(ModelSlot.TEXT.key, gemini)
         withTimeout(5_000) { while (vm.state.value.model?.ref != gemini) delay(20) }
-        val bytes = mp4()
+        // A real recording (with the GPS, author and dates a phone writes): «Очищати відео» sends it without them (METADATA.md).
+        val bytes = javaClass.getResourceAsStream("/fixtures/metadata/video_gps.mp4")!!.readBytes()
         attach(File(inbox, "кіт.mp4").apply { writeBytes(bytes) })
         val stored = draft().single()
         assertEquals("video/mp4", stored.getString("value").substringBefore('|'))
@@ -164,8 +165,10 @@ class VideoAttachmentTest {
         val parts = messages.getJSONObject(messages.length() - 1).getJSONArray("content")
         val types = (0 until parts.length()).map { parts.getJSONObject(it).getString("type") }
         assertEquals(listOf("video_url", "text"), types)
-        assertEquals("data:video/mp4;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
-            parts.getJSONObject(0).getJSONObject("video_url").getString("url"))
+        val sent = android.util.Base64.decode(parts.getJSONObject(0).getJSONObject("video_url").getString("url").removePrefix("data:video/mp4;base64,"), android.util.Base64.DEFAULT)
+        assertArrayEquals("the whole video, without its metadata", dev.flak.ai.domain.privacy.MetadataSanitizer.cleanBytes(bytes, "кіт.mp4").bytes, sent)
+        assertEquals(bytes.size, sent.size)
+        assertFalse(String(sent, Charsets.ISO_8859_1).contains("Ivan Petrenko"))
         // The turn keeps it as a video of its own, never among the images the photo pipeline reads.
         val user = dao.history(chat.id).single { it.role == "user" }
         assertEquals("[]", user.images)

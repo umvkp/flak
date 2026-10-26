@@ -36,6 +36,14 @@ class LumaApplication : Application(), Configuration.Provider {
         super.onCreate()
         // After mobile data ↔ Wi-Fi, new requests open on the new network (NetworkSwitch).
         dev.flak.ai.network.NetworkSwitch.follow(this, http)
+        // «Метадані файлів»: the switches are read on every file, so a change applies at once. Until they are read, everything is
+        // cleaned (the default). Cleaned copies a share of an earlier process left behind are wiped.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            java.io.File(cacheDir, "exports/clean").listFiles()?.filter { it.lastModified() < startedAt }?.forEach { dir ->
+                dir.walkBottomUp().forEach { if (it.isFile) dev.flak.ai.domain.privacy.wipeFile(it) else it.delete() }
+            }
+            preferences.values.collect { dev.flak.ai.domain.privacy.MetadataPolicy.apply(it) }
+        }
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val enabled = preferences.values.first()["catalogAutoRefresh"] != "false"
             CatalogRefreshWorker.schedule(this@LumaApplication, enabled)

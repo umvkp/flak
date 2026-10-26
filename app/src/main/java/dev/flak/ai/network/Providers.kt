@@ -1127,7 +1127,11 @@ object VideoInput {
     fun dataUrl(mime: String, file: java.io.File): String {
         require(file.isFile) { "Video file is missing" }
         require(file.length() <= MAX_BYTES) { "Video is larger than ${MAX_BYTES / 1024 / 1024} MB" }
-        return "data:$mime;base64," + android.util.Base64.encodeToString(file.readBytes(), android.util.Base64.NO_WRAP)
+        val bytes = file.readBytes()
+        // «Очищати відео»: a copy without location, device, author and dates; one that cannot be cleaned is not sent (fail closed).
+        val sent = if (dev.flak.ai.domain.privacy.MetadataPolicy.forModel(dev.flak.ai.domain.privacy.MediaKind.VIDEO))
+            dev.flak.ai.domain.privacy.MetadataSanitizer.cleanBytes(bytes, file.name).bytes else bytes
+        return "data:$mime;base64," + android.util.Base64.encodeToString(sent, android.util.Base64.NO_WRAP)
     }
 }
 
@@ -1228,20 +1232,35 @@ object ImageInput {
         android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
         val w = bounds.outWidth
         val h = bounds.outHeight
-        // Standard formats within limits go as they are (bytes untouched, real MIME).
-        if (real in direct && file.length() <= MAX_BYTES && maxOf(w, h) <= MAX_SIDE) return Prepared(real, file.readBytes(), w, h, false)
-        // Re-encode: unsupported format for some providers, too large, or dimensions unknown.
+        // Standard formats within limits go as they are (pixels untouched, real MIME); with «Очищати фотографії» without their
+        // metadata. One the sanitizer cannot clean is re-encoded below, which writes none at all.
+        if (real in direct && file.length() <= MAX_BYTES && maxOf(w, h) <= MAX_SIDE) {
+            val bytes = file.readBytes()
+            if (!dev.flak.ai.domain.privacy.MetadataPolicy.forModel(dev.flak.ai.domain.privacy.MediaKind.PHOTO)) return Prepared(real, bytes, w, h, false)
+            runCatching { dev.flak.ai.domain.privacy.MetadataSanitizer.cleanBytes(bytes, file.name).bytes }.getOrNull()?.let { return Prepared(real, it, w, h, false) }
+        }
+        // Re-encode: unsupported format for some providers, too large, dimensions unknown, or metadata that could not be removed.
         var sample = 1
         while (maxOf(w, h) / (sample * 2) >= MAX_SIDE) sample *= 2
         val decoded =
             android.graphics.BitmapFactory.decodeFile(file.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: throw IllegalArgumentException("Не вдалося прочитати зображення «${file.name}» ($real)")
         val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
-        val bitmap = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true) else decoded
+        // A decoded bitmap ignores the EXIF orientation and the re-encoded file carries none: the turn is applied to the pixels.
+        val bitmap = upright(file, scaled)
         val png = bitmap.hasAlpha() && real == "image/png"
         val out = java.io.ByteArrayOutputStream()
         bitmap.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
         return Prepared(if (png) "image/png" else "image/jpeg", out.toByteArray(), bitmap.width, bitmap.height, true)
+    }
+
+    private fun upright(file: java.io.File, bitmap: android.graphics.Bitmap): android.graphics.Bitmap {
+        val exif = runCatching { androidx.exifinterface.media.ExifInterface(file.absolutePath) }.getOrNull() ?: return bitmap
+        val degrees = exif.rotationDegrees
+        if (degrees == 0 && !exif.isFlipped) return bitmap
+        val m = android.graphics.Matrix().apply { if (exif.isFlipped) postScale(-1f, 1f); postRotate(degrees.toFloat()) }
+        return android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
     }
 
     /**
@@ -1294,7 +1313,7 @@ object ImageInput {
         if (value.startsWith("data:") || value.startsWith("https://")) return value
         val file = java.io.File(value.substringAfter('|'))
         require(file.isFile) { "Файл вкладення відсутній" }
-        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}:${dev.flak.ai.domain.privacy.MetadataPolicy.forModel(dev.flak.ai.domain.privacy.MediaKind.PHOTO)}"
         synchronized(urls) { urls[key]?.let { return it } }
         val p = cached(file)
         val url = "data:${p.mime};base64," + android.util.Base64.encodeToString(p.bytes, android.util.Base64.NO_WRAP)

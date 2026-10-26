@@ -74,13 +74,15 @@ private fun GeneratedFileCard(f: FileRef) {
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
         // Cancelling the picker is no failure: nothing happens.
         if (uri != null) scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val source = File(f.path)
-                    require(source.isFile)
-                    context.contentResolver.openOutputStream(uri, "wt")!!.use { out -> source.inputStream().use { it.copyTo(out) } }
-                }.isSuccess
-            }
+            val ok = runCatching {
+                val source = dev.flak.ai.domain.privacy.ExportGate.prepare(context, File(f.path).also { require(it.isFile) }, f.name)
+                if (source == null) {
+                    // Declined to save a file that could not be cleaned: the empty document the picker made goes.
+                    withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) } }
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { out -> source.inputStream().use { it.copyTo(out) } } }
+            }.isSuccess
             android.widget.Toast.makeText(context, if (ok) saved else failed, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
