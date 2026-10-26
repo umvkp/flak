@@ -6,6 +6,10 @@ on:
   push:
     branches: [ "claude/**", "main" ]
     paths-ignore: [ "**/*.md" ]
+  # Every pull request to main is checked before review, whatever its branch is called.
+  pull_request:
+    branches: [ "main" ]
+    paths-ignore: [ "**/*.md" ]
   workflow_dispatch:
     inputs:
       tests:
@@ -16,6 +20,10 @@ on:
         description: "Also check the R8 release build (assembleRelease; debug-signed here, never published)"
         required: false
         default: "false"
+
+# The workflow only reads the repository; it never needs write access.
+permissions:
+  contents: read
 
 concurrency:
   group: ci-v2-${{ github.ref }}
@@ -49,8 +57,10 @@ jobs:
         id: compile
         run: ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugUnitTestKotlin
       - name: Unit tests
+        env:
+          # Passed through the environment, never pasted into the script.
+          FILTER: ${{ github.event.inputs.tests }}
         run: |
-          FILTER="${{ github.event.inputs.tests }}"
           if [ -n "$FILTER" ]; then ARGS="--tests $FILTER"; else ARGS=""; fi
           ./gradlew --no-daemon :app:testDebugUnitTest --continue $ARGS
       - name: Test summary

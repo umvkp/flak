@@ -1,0 +1,33 @@
+name: PR checks
+
+# Light checks of a pull request: Conventional Commit titles and internal Markdown links.
+# No dependencies beyond the runner's bash, git and python3.
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-titles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Conventional Commit titles
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: bash tools/check_commit_titles.sh "$BASE" "$HEAD" "$TITLE"
+
+  markdown-links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Internal links
+        run: python3 -I tools/check_md_links.py
