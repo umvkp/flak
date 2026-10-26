@@ -59,6 +59,11 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Files and formatting checked on Android (source after 8.1.4, 2026-10-26, `docs/AUDIT_2026-10-26_FULL.md`)
+- FILE-06: an XML with `<!DOCTYPE`/`<!ENTITY` is never written — Android's parser ignores the Apache feature; the check reads the text. FILE-07: a nested list lives inside its item (DOCX: a list per depth, each with its first number; HTML: nested `<ol start>`/`<ul>`), so «3.» after a nested bullet stays 3. Every `create_file` format is made on the emulator (`FileFormatsDeviceTest`) and opened in LibreOffice/textutil/Python.
+- MD-05…08 (the formatting fixture drawn on the emulator, `FormattingDeviceTest`, 48 screens): a reference definition reaches the block that names it, ahead of its text (`withReferenceDefinitions`); bare addresses are links (Markwon `linkify` 4.6.2, web and e-mail, no phones; the sentence's full stop stays out, one link per place — `Markwon.spanned`); in a table cell `\|` inside code is a pipe and `<br>` a line break; `\( … \)` and `\[ … \]` are math when their content reads as LaTeX (`latexDelimiters`). Single `$…$` stays text (MD-03).
+- The old `androidTest` sources still do not compile: build a device test alone (delete the others, build, `git checkout -- app/src/androidTest`).
+
 ### A negated kind of photo is no cancel; an edit is of the last picture; a failed retry keeps what came; tools folded above the reply (source after 8.1.3, 2026-10-26, `docs/BACKUP_AUDIT_2026-10-26.md`)
 - CANCEL-01: «NOT a professional photoshoot» in the user's 4 105-character photo request was read as «do not make a photo» and the engine's gate refused all eight image calls. A negation cancels only the photo ACTION: between it and the noun only an action/need word, a pronoun or a particle (`MultimodalIntentRouter.ACTION_GAP`); a message that still asks for a picture without its negated parts («Зроби фото, але не селфі») is a request; «фотошоп» is no photo word. Keep the user's whole prompt in the test (`fixtures/routing/`), never a shorter phrase.
 - EDIT-01: «Зроби фото чітким» right after a generated picture returned the user's own upload: the upload helper's EDIT_BASE won over the newest delivered picture. An upload older than a delivered picture is the base only when the words name it (`UploadCue.namesUpload`).
