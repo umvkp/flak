@@ -93,6 +93,57 @@ private class InlineMath : io.noties.markwon.inlineparser.InlineProcessor() {
     }
 }
 
+private val LATEX_SIGN = Regex("[\\\\^_{}=+<>]|\\d")
+private val INLINE_LATEX = Regex("\\\\\\((.+?)\\\\\\)")
+
+/**
+ * MD-08: LaTeX's own delimiters, as DeepSeek and ChatGPT write them — «\(a^2\)» inline, «\[» … «\]» as a block — are the
+ * `$$` math FlaK draws. Only what reads as math is: «\[не посилання\]» is an escaped bracket of words, and code spans keep
+ * their text (fences never reach here).
+ */
+internal fun latexDelimiters(prose: String): String {
+    if (!prose.contains("\\(") && !prose.contains("\\[")) return prose
+    val lines = prose.split('\n').toMutableList()
+    var open = -1
+    for (i in lines.indices) {
+        val line = lines[i]
+        val t = line.trim()
+        val indent = line.takeWhile { it == ' ' }
+        when {
+            open < 0 && t == "\\[" -> open = i
+            open >= 0 && t == "\\]" -> {
+                if ((open + 1 until i).any { LATEX_SIGN.containsMatchIn(lines[it]) }) { lines[open] = "$indent$$"; lines[i] = "$indent$$" }
+                open = -1
+            }
+            open < 0 && t.length > 4 && t.startsWith("\\[") && t.endsWith("\\]") && LATEX_SIGN.containsMatchIn(t.substring(2, t.length - 2)) ->
+                lines[i] = "$indent$$\n$indent" + t.substring(2, t.length - 2).trim() + "\n$indent$$"
+            else -> lines[i] = inlineLatex(line)
+        }
+    }
+    return lines.joinToString("\n")
+}
+
+/** «\(…\)» outside code spans on one line. */
+private fun inlineLatex(line: String): String {
+    if (!line.contains("\\(")) return line
+    // Code spans keep their text: only the parts between backtick runs are read.
+    val parts = Regex("(`+)[\\s\\S]*?\\1").let { code ->
+        val out = StringBuilder()
+        var at = 0
+        for (m in code.findAll(line)) {
+            out.append(math(line.substring(at, m.range.first))).append(m.value)
+            at = m.range.last + 1
+        }
+        out.append(math(line.substring(at))).toString()
+    }
+    return parts
+}
+
+private fun math(text: String) = INLINE_LATEX.replace(text) { m ->
+    val latex = m.groupValues[1]
+    if (latex.isNotBlank() && LATEX_SIGN.containsMatchIn(latex)) "$$" + latex.trim() + "$$" else m.value
+}
+
 /**
  * MD-04: a footnote («Текст[^1]», «[^1]: примітка») is no CommonMark; Markwon read its definition as a link reference and the
  * note's text disappeared. Outside code spans `[^` is shown as written, so the mark and the note stay text.
@@ -119,6 +170,55 @@ internal fun footnotesAsText(markdown: String): String {
     return out.toString()
 }
 
+/** What a reply's Markdown is drawn as: footnotes kept as text (MD-04), an address without the full stop after it (MD-06). */
+internal fun Markwon.spanned(markdown: String): Spanned = toMarkdown(footnotesAsText(markdown)).also {
+    oneLinkPerPlace(it)
+    withoutTrailingPunctuation(it, configuration())
+}
+
+private const val SENTENCE_END = ".,;:!?"
+
+/**
+ * Linkify also reads the text of a Markdown link: «<https://flak.dev>» or «[https://a.b](https://c.d)» got a second span
+ * over the first. Where two links cover one place, the one Linkify read from the text goes; the Markdown one stays.
+ */
+private fun oneLinkPerPlace(text: Spanned) {
+    if (text !is android.text.Spannable) return
+    val spans = text.getSpans(0, text.length, android.text.style.URLSpan::class.java).toMutableList()
+    fun fromText(span: android.text.style.URLSpan): Boolean {
+        val shown = text.substring(text.getSpanStart(span), text.getSpanEnd(span))
+        return span.url == shown || span.url.endsWith("://$shown") || span.url == "mailto:$shown"
+    }
+    for (span in spans.toList()) {
+        if (span !in spans) continue
+        val start = text.getSpanStart(span)
+        val end = text.getSpanEnd(span)
+        val other = spans.firstOrNull { it !== span && text.getSpanStart(it) < end && start < text.getSpanEnd(it) } ?: continue
+        val drop = if (fromText(span)) span else if (fromText(other)) other else continue
+        text.removeSpan(drop)
+        spans.remove(drop)
+    }
+}
+
+/**
+ * Android's Linkify takes the full stop after «https://example.org/test.» into the address (fixture B06): a tap opened
+ * another page. A link whose text is the address itself ends before the punctuation that ends the sentence.
+ */
+private fun withoutTrailingPunctuation(text: Spanned, configuration: io.noties.markwon.MarkwonConfiguration) {
+    if (text !is android.text.Spannable) return
+    for (span in text.getSpans(0, text.length, android.text.style.URLSpan::class.java)) {
+        val start = text.getSpanStart(span)
+        val end = text.getSpanEnd(span)
+        var cut = end
+        while (cut > start + 1 && text[cut - 1] in SENTENCE_END) cut--
+        val dropped = end - cut
+        if (dropped == 0 || !span.url.endsWith(text.substring(cut, end))) continue
+        val flags = text.getSpanFlags(span)
+        text.removeSpan(span)
+        text.setSpan(io.noties.markwon.core.spans.LinkSpan(configuration.theme(), span.url.dropLast(dropped), configuration.linkResolver()), start, cut, flags)
+    }
+}
+
 /** One Markwon per theme; building it per message would dominate list scrolling cost. */
 class MarkdownRenderer(private val context: Context, private val dark: Boolean, private val textSizePx: Float) {
     val markwon: Markwon = build()
@@ -129,6 +229,9 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
             .usePlugin(StrikethroughPlugin.create())
             // «- [x] done» / «- [ ] todo» as checkboxes, not raw brackets (formatting gallery, 2026-10-15).
             .usePlugin(io.noties.markwon.ext.tasklist.TaskListPlugin.create(context))
+            // MD-06: a bare address («https://…», «www.…», an e-mail) is a link, as in ChatGPT; code keeps its text. No phone
+            // numbers: a sum or a date read as one.
+            .usePlugin(io.noties.markwon.linkify.LinkifyPlugin.create(android.text.util.Linkify.WEB_URLS or android.text.util.Linkify.EMAIL_ADDRESSES, true))
             .usePlugin(MarkwonInlineParserPlugin.create())
             // MD-03: before JLatexMathPlugin, so its own `$$` processor never runs (it searched ahead for a `$$` and dropped
             // the text in between: «Ціна $5 і $$y$$ після» was «y після»).
@@ -188,7 +291,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         cache.get(markdown)?.let { return it }
         parsing.lock()
         try {
-            return cache.get(markdown) ?: markwon.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
+            return cache.get(markdown) ?: markwon.spanned(markdown).also { cache.put(markdown, it) }
         } finally {
             parsing.unlock()
         }
@@ -203,7 +306,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         cache.get(markdown)?.let { return it }
         if (!parsing.tryLock()) return null
         try {
-            return cache.get(markdown) ?: markwon.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
+            return cache.get(markdown) ?: markwon.spanned(markdown).also { cache.put(markdown, it) }
         } finally {
             parsing.unlock()
         }
@@ -223,7 +326,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
     fun parseLive(markdown: String): Spanned {
         liveParsing.lock()
         try {
-            return live.toMarkdown(footnotesAsText(markdown))
+            return live.spanned(markdown)
         } finally {
             liveParsing.unlock()
         }
@@ -233,7 +336,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
     fun parseLiveNow(markdown: String): Spanned? {
         if (!liveParsing.tryLock()) return null
         try {
-            return live.toMarkdown(footnotesAsText(markdown))
+            return live.spanned(markdown)
         } finally {
             liveParsing.unlock()
         }
@@ -250,7 +353,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         parseNow(markdown)?.let { return it }
         if (markdown.length > FIRST_FRAME_CHARS || !firstFrameParsing.tryLock()) return null
         try {
-            return firstFrame.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
+            return firstFrame.spanned(markdown).also { cache.put(markdown, it) }
         } finally {
             firstFrameParsing.unlock()
         }
@@ -439,6 +542,8 @@ internal fun proseAndTables(text: String): List<Segment> {
     return result
 }
 
+private val BR = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+
 /** Split only pipes outside escaped text and inline backticks. */
 private fun tableCells(line: String): List<String>? {
     val text = line.trim()
@@ -451,7 +556,9 @@ private fun tableCells(line: String): List<String>? {
     while (i < text.length) {
         val ch = text[i]
         when {
-            escaped -> { cell.append(ch); escaped = false }
+            // GFM: «\|» in a row is the pipe itself, inside code too (MD-07).
+            // Outside code Markdown reads it so itself; inside code it would keep its backslash.
+            escaped -> { if (ch == '|' && backticks > 0) cell.setLength(cell.length - 1); cell.append(ch); escaped = false }
             ch == '\\' -> { cell.append(ch); escaped = true }
             ch == '`' -> {
                 val start = i
@@ -461,6 +568,11 @@ private fun tableCells(line: String): List<String>? {
                 repeat(count) { cell.append('`') }
             }
             ch == '|' && backticks == 0 -> { cells += cell.toString().trim(); cell.clear() }
+            // «<br>» is how a model breaks a line in a cell (MD-07): a Markdown hard break, outside code.
+            ch == '<' && backticks == 0 && BR.matchesAt(text, i) -> {
+                cell.append("\\\n")
+                i += BR.matchAt(text, i)!!.value.length - 1
+            }
             else -> cell.append(ch)
         }
         i++

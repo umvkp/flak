@@ -5,12 +5,13 @@ internal data class MessageContent(val blocks: List<MessageBlock>) {
     companion object {
         fun parse(markdown: String, streaming: Boolean = false): MessageContent {
             val source = if (streaming) withoutPendingStructure(markdown) else markdown
-            val rawBlocks = segments(source).flatMap { segment ->
-                if (segment is Segment.Prose) proseAndTables(segment.text).flatMap { part ->
+            val split = segments(source).flatMap { segment ->
+                if (segment is Segment.Prose) proseAndTables(latexDelimiters(segment.text)).flatMap { part ->
                     if (part is Segment.Prose) proseBlocks(part.text).map { Segment.Prose(it) }
                     else listOf(part)
                 } else listOf(segment)
             }
+            val rawBlocks = withReferenceDefinitions(split)
             val occurrences = mutableMapOf<String, Int>()
             return MessageContent(rawBlocks.mapIndexed { index, segment ->
                 val kind = when (segment) {
@@ -36,6 +37,29 @@ internal data class MessageContent(val blocks: List<MessageBlock>) {
                 }
             })
         }
+    }
+}
+
+private val DEFINITION_LINE = Regex("^ {0,3}\\[(?!\\^)([^\\]\\[]+)]:\\s*\\S.*$")
+
+/**
+ * MD-05: a reply is drawn block by block, so «[текст][мітка]» and its line «[мітка]: адреса» below were in different
+ * blocks and both showed as raw text (emulator, the formatting fixture's A09). A block of definitions only draws nothing
+ * and goes; every prose block gets the definitions of the labels it names, as one Markdown document would — ahead of its
+ * text: after it, Markwon left two empty lines.
+ */
+private fun withReferenceDefinitions(blocks: List<Segment>): List<Segment> {
+    fun definitionsOnly(text: String) = text.lines().filter { it.isNotBlank() }.let { l -> l.isNotEmpty() && l.all { DEFINITION_LINE.matches(it) } }
+    val definitions = blocks.filterIsInstance<Segment.Prose>().filter { definitionsOnly(it.text) }
+        .flatMap { it.text.lines().filter(String::isNotBlank) }
+        .associateBy { DEFINITION_LINE.find(it)!!.groupValues[1].trim().lowercase() }
+    if (definitions.isEmpty()) return blocks
+    return blocks.mapNotNull { b ->
+        if (b !is Segment.Prose) return@mapNotNull b
+        if (definitionsOnly(b.text)) return@mapNotNull null
+        val lower = b.text.lowercase()
+        val used = definitions.filterKeys { "[$it]" in lower }.values
+        if (used.isEmpty()) b else Segment.Prose(used.joinToString("\n") + "\n\n" + b.text)
     }
 }
 
@@ -73,7 +97,8 @@ internal sealed interface MessageBlock {
 }
 
 private fun proseKind(markdown: String): ProseKind {
-    val first = markdown.lineSequence().firstOrNull()?.trimStart().orEmpty()
+    // A block's own first line, past the reference definitions put ahead of it (MD-05).
+    val first = markdown.lineSequence().firstOrNull { it.isNotBlank() && !DEFINITION_LINE.matches(it) }?.trimStart().orEmpty()
     return when {
         first.matches(HEADING_LINE) -> ProseKind.HEADING
         first.matches(HORIZONTAL_RULE_LINE) -> ProseKind.HORIZONTAL_RULE

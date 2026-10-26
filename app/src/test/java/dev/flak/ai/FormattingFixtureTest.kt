@@ -131,6 +131,72 @@ class FormattingFixtureTest {
         assertEquals("echo \$HOME", renderer.parse("echo \$HOME").toString())
     }
 
+    /**
+     * MD-05 (emulator, 2026-10-26, fixture A09): a reply is drawn block by block, so «[текст][мітка]» and the line
+     * «[мітка]: адреса» two paragraphs below were in different blocks — the link and its definition both showed as raw text.
+     */
+    @Test fun aReferenceLinkFindsItsDefinitionInAnotherBlock() {
+        val parsed = blocks(section("A09")).filterIsInstance<MessageBlock.Prose>()
+        val shown = parsed.joinToString("\n") { render(it).toString() }
+        assertFalse(shown, shown.contains("[commonmark-reference]"))
+        assertFalse("the definition line is not shown", shown.contains("Довідник Markdown"))
+        val link = parsed.map(::render).first { it.contains("Посилання через визначення") }
+        assertEquals("no empty line after it", "Посилання через визначення", link.toString())
+        assertEquals(listOf("https://spec.commonmark.org/0.31.2/"), link.getSpans(0, link.length, URLSpan::class.java).map { it.url })
+        val code = blocks("`[a][b]`\n\n[b]: https://example.org").filterIsInstance<MessageBlock.Prose>().joinToString("\n") { render(it).toString() }
+        assertTrue("code keeps its brackets", code.contains("[a][b]"))
+        val fenced = blocks("Текст [a][b]\n\n```\n[b]: https://example.org\n```").filterIsInstance<MessageBlock.Prose>().map(::render).first()
+        assertTrue("a definition inside code is code", fenced.getSpans(0, fenced.length, URLSpan::class.java).isEmpty())
+        val item = blocks("- [пункт][r]\n- другий\n\n[r]: https://example.org").filterIsInstance<MessageBlock.Prose>().single()
+        assertEquals("a list with a reference link is still a list", dev.flak.ai.ui.chat.ProseKind.UNORDERED_LIST, item.kind)
+        val note = blocks("Текст[^1]\n\n[^1]: Примітка до тексту").filterIsInstance<MessageBlock.Prose>().joinToString("\n") { render(it).toString() }
+        assertTrue("a footnote's note stays shown", note.contains("Примітка до тексту"))
+    }
+
+    /**
+     * MD-06 (emulator, fixture B06): a bare address a model writes («https://…», «www.…», an e-mail) was plain text —
+     * nothing to tap. It is a link, without the full stop after it; an address inside code stays code.
+     */
+    @Test fun aBareAddressIsALink() {
+        val urls = blocks(section("B06")).filterIsInstance<MessageBlock.Prose>().map(::render)
+            .flatMap { s -> s.getSpans(0, s.length, URLSpan::class.java).map { it.url } }
+        assertTrue(urls.toString(), urls.containsAll(listOf("https://example.org/path?q=flak", "https://example.org/test", "mailto:qa@example.org")))
+        assertTrue(urls.toString(), urls.any { it.endsWith("www.example.org") })
+        val code = renderer.parse("Код: `https://example.org` і текст")
+        assertTrue("an address in code is code", code.getSpans(0, code.length, URLSpan::class.java).isEmpty())
+        val named = renderer.parse("[FlaK](https://flak.dev)")
+        assertEquals("a named link keeps its one destination", listOf("https://flak.dev"), named.getSpans(0, named.length, URLSpan::class.java).map { it.url })
+    }
+
+    /** MD-07 (emulator, fixture B04): «`x \| y`» in a table showed its backslash; «Рядок 1<br>Рядок 2» was «Рядок 1Рядок 2». */
+    @Test fun aTableCellKeepsItsPipeAndItsLineBreak() {
+        val table = blocks(section("B04")).filterIsInstance<MessageBlock.Table>().single()
+        val row = { id: String -> table.rows.first { it[0] == id } }
+        assertEquals("`x | y`", row("code-pipe")[1])
+        assertEquals("x | y", renderer.parse(row("code-pipe")[1]).toString().trim())
+        assertEquals("A | B", renderer.parse(row("pipe")[1]).toString())
+        assertEquals("Рядок 1\nРядок 2", renderer.parse(row("multiline")[1]).toString().trim())
+        val code = blocks("| a | b |\n| - | - |\n| `<br>` | x |").filterIsInstance<MessageBlock.Table>().single()
+        assertEquals("a <br> inside code stays code", "`<br>`", code.rows[0][0])
+    }
+
+    /**
+     * MD-08 (emulator, fixture E01/E02): «\(a^2 + b^2 = c^2\)» and «\[ \int_0^1 … \]», LaTeX's own delimiters that DeepSeek
+     * and ChatGPT write, showed as raw text. They are math; an escaped bracket of plain words («\[не посилання\]») and code
+     * stay as they are.
+     */
+    @Test fun latexDelimitersAreMath() {
+        fun math(text: String) = blocks(text).filterIsInstance<MessageBlock.Prose>().map(::render)
+            .sumOf { s -> s.getSpans(0, s.length, Any::class.java).count { it.javaClass.name.contains("JLatex") } }
+        assertEquals(1, math("Інший delimiter: \\(a^2 + b^2 = c^2\\)."))
+        assertEquals(1, math("\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]"))
+        assertEquals(1, math("Текст\n\n\\[ \\frac{1}{3} \\]\n\nдалі"))
+        assertEquals(2, math(section("E02")))
+        assertEquals(0, math("\\[не посилання\\] і \\(дужки\\)"))
+        assertEquals(0, math("Код: `\\(a^2\\)` і\n\n```\n\\[x^2\\]\n```"))
+        assertTrue(rendered(section("A14")).contains("[не посилання]"))
+    }
+
     /** MD-04: a footnote's mark and note stay text; code keeps its characters. */
     @Test fun aFootnoteKeepsItsNote() {
         val s = renderer.parse("Текст[^1]\n\n[^1]: Примітка до тексту").toString()
