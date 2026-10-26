@@ -327,6 +327,25 @@ class VisualRouterTest {
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("не треба більше фото", characterAfterPhoto))
     }
 
+    /**
+     * CANCEL-01 (backup 2026-10-26, main chat 20:18 and 20:22): the user's 4 105-character request to turn
+     * an attached photo into a profile photo says «NOT a professional photoshoot» — a kind of photo, not
+     * «do not make one». It was read as a cancel and every generate_image call of both turns was refused.
+     */
+    @Test
+    fun aNegatedKindOfPhotoIsNoCancel() {
+        val prompt = javaClass.classLoader!!.getResource("fixtures/routing/transform_casual_photo_prompt.txt")!!.readText()
+        assertFalse(MultimodalIntentRouter.cancelsImageAction(prompt, hasPendingAction = true))
+        assertFalse(MultimodalIntentRouter.cancelsImageAction(prompt))
+        listOf(
+            "The goal is a photo that looks like a talented friend caught the person on a really good day - NOT a professional photoshoot, and NOT an AI glamour render.",
+            "Зроби фото без фотошопу", "Зроби фото, але не селфі", "Скинь фото, тільки не дзеркальне селфі", "not a studio photo, a candid one — make it",
+        ).forEach { assertFalse(it, MultimodalIntentRouter.negatesPhoto(it)) }
+        // The negated action stays a cancel, also with a reason or a request for words after it.
+        listOf("Не роби фото, я за кермом", "Не надсилай мені більше фото", "Не скидай фото зараз, скинеш пізніше", "don't send me any more photos",
+            "Не треба фото, просто розкажи").forEach { assertTrue(it, MultimodalIntentRouter.negatesPhoto(it)) }
+    }
+
     @Test
     fun positivePhotoRequestsStillRouteNormallyAlongsideNegation() {
         // The negation check must not become a blanket ban on the word "фото": genuine positive asks

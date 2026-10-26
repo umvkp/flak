@@ -30,7 +30,8 @@ import org.robolectric.annotation.Config
 /**
  * The verbatim tail is chosen by tokens within the user's count of turns (4.2.0-rc.13). Forty long answers of the main chat
  * went verbatim with every request (~24 000 tokens); forty messenger lines of a character are ~2 400 and are kept as before,
- * so no more of a character's conversation is retold by the summary.
+ * so no more of a character's conversation is retold by the summary. The last two days of a conversation are kept whole within
+ * the user's count up to RECENT_DAYS_TOKENS (2026-10-26).
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -83,6 +84,35 @@ class RecentWindowTest {
         assertTrue("at least the floor, with its question", ContextAssembler.recentWindow(huge, 40) in 8..9)
     }
 
+    private val hour = 60L * 60 * 1000
+
+    /**
+     * The user, 2026-10-26, of Волхв: «самарі + контекст останніх днів. просто щоб розумів про що ми говорили». His chat was 52
+     * messages of one evening (~1 300 characters each); 6 000 tokens kept ~15 of them and the summary told the rest.
+     */
+    @Test fun theLastDaysOfTheConversationTravelVerbatim() {
+        val now = 1_800_000_000_000L
+        val answer = "Відповідь Волхва про обряд, травні збори й місячний календар, з поясненнями до кожного кроку. ".repeat(14)
+        val evening = (0 until 52).map { (if (it % 2 == 0) "user" else "assistant") to if (it % 2 == 0) "Питання $it про обряд" else answer }.reversed()
+        val times = (0 until 52).map { now - 70 * 60_000L + it * 80_000L }.reversed()
+        assertEquals("an evening of 52 messages is all verbatim within the user's count", 52, ContextAssembler.recentWindow(evening, 60, times))
+        assertEquals("never more than the user's count", 40, ContextAssembler.recentWindow(evening, 40, times))
+        val tokenSized = ContextAssembler.recentWindow(evening, 60)
+        assertTrue("without times it is the token-sized tail of before: $tokenSized", tokenSized < 30)
+        // Days before the recent ones are told by the summary, as before.
+        val spread = (0 until 52).map { now - it * 6 * hour }
+        val k = ContextAssembler.recentWindow(evening, 60, spread)
+        assertTrue("turns older than two days are the token-sized tail: $k", k <= tokenSized + 1)
+        // Measured from the newest earlier message: a chat opened again after a week still carries the evening it ended with.
+        val reopened = listOf(now + 7 * 24 * hour) + times.drop(1)
+        assertEquals(52, ContextAssembler.recentWindow(evening, 60, reopened))
+        // A quarter of a small model's context is all the recent days may take.
+        assertTrue(ContextAssembler.recentWindow(evening, 60, times, modelContext = 16_000) <= tokenSized + 1)
+        val huge = (0 until 60).map { (if (it % 2 == 0) "user" else "assistant") to "x".repeat(9_000) }.reversed()
+        val hugeK = ContextAssembler.recentWindow(huge, 60, (0 until 60).map { now - it * 1000L })
+        assertTrue("the recent days stop at their ceiling: $hugeK", hugeK * (3_000 + 4) <= ContextAssembler.RECENT_DAYS_TOKENS + 3_004 * 2)
+    }
+
     private fun send(c: Conversation, text: String): JSONObject = runBlocking {
         dao.save(Message(conversationId = c.id, role = "user", text = text))
         val before = bodies.size
@@ -93,12 +123,14 @@ class RecentWindowTest {
         JSONObject(bodies.drop(before).last { !isSummary(it) })
     }
 
-    /** Before/after on the same chat: 60 turns with long answers, the default settings, two requests. */
+    /** Before/after on the same chat: 60 turns with long answers over a week, the default settings, two requests. */
     @Test fun aLongMainChatSendsTheSummaryAndATokenSizedTail() {
         val c = Conversation.main()
+        val start = System.currentTimeMillis() - 8 * 24 * hour
         runBlocking {
             dao.save(c)
-            repeat(60) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = if (i % 2 == 0) "Питання $i" else longAnswer, status = "Completed")) }
+            // Three hours apart: older than the recent days but for the last few, which the token-sized tail would keep anyway.
+            repeat(60) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = if (i % 2 == 0) "Питання $i" else longAnswer, status = "Completed", created = start + i * 3 * hour)) }
         }
         val first = RequestBreakdown.of(send(c, "Що далі?").toString())!!
         val second = RequestBreakdown.of(send(c, "А тести?").toString())!!
@@ -108,5 +140,20 @@ class RecentWindowTest {
         assertTrue("the summary arrived: $second", second.summary > 0)
         assertTrue("the tail is token-sized: ${second.recent} vs $countBased", second.recent < countBased * 0.6)
         assertTrue("and still carries the newest turns", second.messages >= ContextAssembler.MIN_RECENT_TURNS)
+    }
+
+    /** The same chat when its turns are of the last evening: no summary yet, every turn verbatim within the user's count. */
+    @Test fun aChatOfTheLastEveningTravelsWhole() {
+        val c = Conversation.main()
+        val start = System.currentTimeMillis() - 3 * hour
+        runBlocking {
+            dao.save(c)
+            repeat(40) { i -> dao.save(Message(conversationId = c.id, role = if (i % 2 == 0) "user" else "assistant", text = if (i % 2 == 0) "Питання $i" else longAnswer, status = "Completed", created = start + i * 60_000L)) }
+        }
+        send(c, "Що далі?")
+        val second = RequestBreakdown.of(send(c, "А тести?").toString())!!
+        assertEquals("no summary of an evening that fits: $second", 0, second.summary)
+        assertTrue("the evening is verbatim: $second", second.messages >= 40)
+        assertTrue("the first question of the evening is in the request", bodies.last { !isSummary(it) }.contains("Питання 0"))
     }
 }

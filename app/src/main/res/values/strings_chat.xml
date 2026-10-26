@@ -186,6 +186,17 @@
     <string name="chat_tool_searching">Searching: %1$s</string>
     <string name="chat_tool_reading_source">Reading source: %1$s</string>
     <string name="chat_tool_calculating">Calculating: %1$s</string>
+    <string name="chat_tools_used">Tools: %1$s</string>
+    <string name="chat_tool_name_calculator">calculator</string>
+    <string name="chat_tool_name_web_search">web search</string>
+    <string name="chat_tool_name_url_reader">page reading</string>
+    <string name="chat_tool_name_datetime">date and time</string>
+    <string name="chat_tool_name_files">project files</string>
+    <string name="chat_tool_name_history">chat history</string>
+    <string name="chat_tool_name_file">file</string>
+    <string name="chat_file_creating">Creating file…</string>
+    <string name="chat_file_created">Created file</string>
+    <string name="chat_file_failed">Couldn’t create file</string>
     <string name="chat_tool_project_search">Searching project files: %1$s</string>
     <string name="chat_tool_analyzing_file">Analyzing file: %1$s</string>
     <string name="chat_tool_file_list">file list</string>

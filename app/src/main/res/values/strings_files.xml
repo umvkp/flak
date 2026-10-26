@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_exported_by">Exported from FlaK</string>
+    <string name="export_messages_word">Messages</string>
+    <string name="export_attachment_image">Image</string>
+    <string name="export_attachment_file">File</string>
+    <string name="export_attachment_video">Video</string>
+    <string name="export_attachment_voice">Voice message</string>
+    <string name="export_no_reply">no reply</string>
+    <string name="export_untitled">Untitled chat</string>
+    <string name="chat_export_txt">Export as TXT</string>
+    <string name="chat_save_txt">Save chat as TXT…</string>
+    <string name="file_card_open">Open</string>
+    <string name="file_card_save">Save as…</string>
+    <string name="file_card_share">Share</string>
+    <string name="file_saved">Saved: %1$s</string>
+    <string name="file_save_failed">Could not save the file</string>
+    <string name="file_export_done">%1$s · messages: %2$d</string>
+</resources>

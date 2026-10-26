@@ -1974,6 +1974,8 @@ constructor(
         val files = runCatching { JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("files") }.getOrNull() ?: return emptyList()
         return (0 until files.length()).mapNotNull { i ->
             val f = files.optJSONObject(i) ?: return@mapNotNull null
+            // A file FlaK made for a reply (FILE-01) is the reply's result, not a document the user gave: never read back into requests.
+            if (f.optBoolean("generated")) return@mapNotNull null
             val file = java.io.File(f.optString("path"))
             if (!file.isFile) return@mapNotNull null
             // Bounded read: a large extracted file was read whole and only then cut.
@@ -2003,19 +2005,32 @@ constructor(
         const val MIN_RECENT_TURNS = 8
 
         /**
-         * How many of the newest turns ([newestFirst]: role to text) travel verbatim: up to [limit], the user's count, while
-         * they fit [RECENT_HISTORY_TOKENS], never fewer than [MIN_RECENT_TURNS], and never starting with a reply whose
-         * question would be left behind. Forty long answers of the main chat were ~24 000 tokens on every request; forty
-         * messenger lines of a character are ~2 400 and stay as they were, so no more of a character's talk is retold.
+         * The last two days of the conversation travel verbatim beyond [RECENT_HISTORY_TOKENS], up to [RECENT_DAYS_TOKENS]
+         * (the user, 2026-10-26, of Волхв: «самарі + контекст останніх днів. просто щоб розумів про що ми говорили»; 52
+         * messages of one evening were told to him as a summary and a tail of ~15). Counted back from the newest earlier
+         * message, so a chat opened again after a week still carries the days it ended with.
          */
-        fun recentWindow(newestFirst: List<Pair<String, String>>, limit: Int): Int {
+        const val RECENT_DAYS_MS = 48L * 60 * 60 * 1000
+        const val RECENT_DAYS_TOKENS = 24_000
+
+        /**
+         * How many of the newest turns ([newestFirst]: role to text, [created] their times) travel verbatim: up to [limit],
+         * the user's count, while they fit [RECENT_HISTORY_TOKENS] — or [RECENT_DAYS_TOKENS] (at most a quarter of
+         * [modelContext] when it is known) for the turns of the last [RECENT_DAYS_MS] — never fewer than [MIN_RECENT_TURNS],
+         * and never starting with a reply whose question would be left behind. Forty long answers of the main chat were
+         * ~24 000 tokens on every request; older than the recent days they are told by the summary again.
+         */
+        fun recentWindow(newestFirst: List<Pair<String, String>>, limit: Int, created: List<Long> = emptyList(), modelContext: Int = 0): Int {
             val cap = minOf(limit.coerceAtLeast(1), newestFirst.size)
             val floor = minOf(MIN_RECENT_TURNS, cap)
+            val since = (created.getOrNull(1) ?: created.firstOrNull())?.takeIf { it > 0 }?.let { it - RECENT_DAYS_MS }
+            val daysBudget = maxOf(RECENT_HISTORY_TOKENS, if (modelContext > 0) minOf(RECENT_DAYS_TOKENS, modelContext / 4) else RECENT_DAYS_TOKENS)
             var used = 0
             var count = 0
             while (count < cap) {
                 val tokens = estimateTokens(newestFirst[count].second) + 4
-                if (count >= floor && used + tokens > RECENT_HISTORY_TOKENS) break
+                val recentDays = since != null && (created.getOrNull(count) ?: 0) >= since
+                if (count >= floor && used + tokens > if (recentDays) daysBudget else RECENT_HISTORY_TOKENS) break
                 used += tokens
                 count++
             }

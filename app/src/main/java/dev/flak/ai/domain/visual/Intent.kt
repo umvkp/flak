@@ -163,7 +163,8 @@ object MultimodalIntentRouter {
      * so punctuation right after the negation word ("ні, фото...") does not block the match.
      */
     private const val NEG_WORD = "(${B}не${B}|${B}ні${B}|${B}без${B}|${B}not${B}|don.t|${B}no${B})"
-    private const val PHOTO_WORD = "(фот\\p{L}*|селфі\\p{L}*|селфи\\p{L}*|знімо?к\\p{L}*|photo\\p{L}*|pics?${B}|selfie\\p{L}*)"
+    // «фотошоп»/"photoshop" is retouching, not a photo («фото без фотошопу» asks for a photo).
+    private const val PHOTO_WORD = "(фот(?!ошоп)\\p{L}*|селфі\\p{L}*|селфи\\p{L}*|знімо?к\\p{L}*|photo(?!shop)\\p{L}*|pics?${B}|selfie\\p{L}*)"
     // A trailing "без" often describes an edit ("знімок без віньєтки"), not cancellation.
     // Only a complete negative photo action may match after the photo noun.
     // Words between the negation and the noun. «(\\S+\\W+){0,3}?» overlapped twice: \\S also matches
@@ -171,12 +172,51 @@ object MultimodalIntentRouter {
     // message with commas backtracked exponentially: 15 s for one 150-character turn (3.0 audit).
     // SEP is «not a letter or digit» in every script.
     private const val SEP = "[^\\p{L}\\p{N}]"
-    private const val GAP = "([\\p{L}\\p{N}'’]+$SEP+){0,3}?"
+    private const val GAP = "([\\p{L}\\p{N}'’]+$SEP+){0,4}?"
     private val negation = Regex("$F($NEG_WORD$SEP*$GAP$PHOTO_WORD|$PHOTO_WORD$SEP*(не$SEP*(треба|потрібно|роби|генеруй)|непотрібн\\p{L}*|no$SEP*(photo|picture)|not$SEP*(needed|wanted)))")
     private val abandon = Regex("$F(${B}(забудь|скасуй|відміни|облиш|не потрібно|не треба|forget|cancel|drop|never mind)${B}$SEP*$GAP$PHOTO_WORD|$PHOTO_WORD$SEP*$GAP${B}(скасуй|відміни|cancel|drop)${B})")
 
-    /** An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo"). */
-    fun negatesPhoto(text: String) = negation.containsMatchIn(text) || abandon.containsMatchIn(text)
+    /**
+     * An explicit negative instruction about a photo/image ("не роби фото", "без фото", "no photo").
+     * The negation must negate the photo ACTION (CANCEL-01, backup 2026-10-26: «NOT a professional
+     * photoshoot» inside a 4 105-character request to make a photo refused all eight image calls):
+     * between the negation and the noun only an action or need word, a pronoun or a particle
+     * ([negatesAction]) — a word that describes a kind of photo makes it a description. A message that
+     * still asks for a picture once its negated parts are taken out («Зроби фото, але не селфі») is a
+     * request, not a cancel.
+     */
+    fun negatesPhoto(text: String): Boolean {
+        val negated = negation.findAll(text).filter(::negatesAction).map { it.range }.toList() +
+            abandon.findAll(text).map { it.range }.toList()
+        if (negated.isEmpty()) return false
+        val rest = StringBuilder(text).also { s -> negated.sortedByDescending { it.first }.forEach { r -> s.replace(r.first, r.last + 1, " ") } }.toString()
+        return !(drawVerb.containsMatchIn(rest) || create.containsMatchIn(rest) && visualNoun.containsMatchIn(rest))
+    }
+
+    private val gapWord = Regex("[\\p{L}\\p{N}'’]+")
+    /** Words that may stand between a negation and the photo noun of a negated action. */
+    private val ACTION_GAP = setOf(
+        "роби", "зроби", "робіть", "зробіть", "генеруй", "згенеруй", "створюй", "створи", "надсилай", "надішли", "скидай", "скинь", "кидай", "кинь", "шли",
+        "показуй", "покажи", "треба", "потрібно", "потрібне", "потрібна", "хочу", "хочеться", "давай", "буде", "буду", "можна", "варто",
+        "мені", "нам", "тобі", "ще", "більше", "жодних", "жодного", "жодне", "ніяких", "ніякого", "ніяке", "цього", "це", "цю", "те", "того", "твоє", "твого", "свого", "своє", "моє", "мого", "нового", "нове", "нових", "інших",
+        "делай", "сделай", "надо", "нужно", "хочу", "мне", "больше", "никаких",
+        "take", "make", "send", "generate", "create", "want", "need", "give", "do", "show", "draw", "share", "post",
+        "me", "us", "any", "more", "another", "my", "your", "this", "that", "these", "those", "new", "other", "extra", "further", "please",
+    )
+    private val ARTICLES = setOf("a", "an", "the")
+
+    private fun negatesAction(match: MatchResult): Boolean {
+        val words = gapWord.findAll(match.value.lowercase()).map { it.value }.toList()
+        // Only «negation … noun» has a gap; «фото не треба» starts with the noun.
+        if (words.isEmpty() || Regex("$F^$PHOTO_WORD$").matches(words.first())) return true
+        val gap = words.drop(if (words.first() == "don" ) 2 else 1).dropLast(1)
+        var verb = false
+        return gap.all { w -> when {
+            w in ACTION_GAP -> { verb = true; true }
+            w in ARTICLES -> verb
+            else -> false
+        } }
+    }
     /** Cancellation of the current image action, including a short answer to a pending proposal.
      * The action context is required for bare corrections such as "передумав"; a different chat
      * without an image action must keep those words as ordinary conversation. */

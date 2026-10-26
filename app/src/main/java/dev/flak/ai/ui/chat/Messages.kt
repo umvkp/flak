@@ -220,8 +220,10 @@ data class FileRef(val name: String, val mime: String, val size: Long,
         when {
             mime == "application/pdf" || name.endsWith(".pdf", true) -> "PDF"
             name.endsWith(".md", true) || mime == "text/markdown" -> "MD"
-            mime.startsWith("text/") || name.endsWith(".txt", true) -> "TXT"
-            else -> name.substringAfterLast('.', "").uppercase().takeIf { it.isNotBlank() && it.length <= 5 }
+            // The file's own extension (CSV, DOCX, JSON…) before «text»: a CSV is not shown as TXT.
+            name.substringAfterLast('.', "").let { it.isNotBlank() && it.length <= 5 && it.all(Char::isLetterOrDigit) } -> name.substringAfterLast('.').uppercase()
+            mime.startsWith("text/") -> "TXT"
+            else -> null
         }
 }
 
@@ -611,6 +613,15 @@ fun AssistantMessage(
         // so we skip the text-bubble block for image turns while the stage is the source of truth.
         // Text turns use the same content-sized themed bubble from first token to completion.
         val isMediaTurn = meta.mode == "image" || meta.mode == "video"
+        // Image tools are shown by the single image state below (placeholder → result or error), not as a tool card.
+        val (actionTools, workTools) = remember(item.tools) {
+            item.tools.filterNot { toolName(it) in setOf("generate_image", "generate_character_image") }
+                .partition { toolName(it) in dev.flak.ai.domain.android.ActionCatalog.names }
+        }
+        // TOOL-02 (backup 2026-10-26, «Як думаєш вечеря творогом…»): four calculator cards under the reply read
+        // «Обчислюю: 3.5*16.5 + 1.8*4.3» — the model's working, left at the end as technical text. What the model
+        // used to write the reply is one folded line above it (as ChatGPT shows it); the steps open on a tap.
+        if (workTools.isNotEmpty()) ToolUseSummary(workTools)
         if (!isMediaTurn || shown.isNotEmpty() && meta.mode != "video" || status == GenerationState.Streaming && meta.mode != "video") {
             // Keep this surface tied to the message itself. Markdown and the writing indicator
             // share its measured bounds, so switching state does not create a second card.
@@ -685,13 +696,13 @@ fun AssistantMessage(
                 }
             }
         }
-        // Image tools are shown by the single image state below (placeholder → result or error),
-        // not as a separate collapsible tool card.
-        val tools = remember(item.tools) { item.tools.filterNot { runCatching { JSONObject(it.text).optString("tool") }.getOrNull() in setOf("generate_image", "generate_character_image") } }
-        if (tools.isNotEmpty()) {
+        // A device action (an alarm, a call) is an act with its own outcome and confirmation: its card stays under the reply.
+        if (actionTools.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { tools.forEach { ToolCard(it) } }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actionTools.forEach { ToolCard(it) } }
         }
+        // FILE-01: files this reply's tools made, as cards (open, save as, share).
+        if (meta.files.isNotEmpty()) GeneratedFiles(meta.files)
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
         var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -1114,6 +1125,61 @@ private fun DeviceActionCard(name: String, arguments: String, running: Boolean, 
     }
 }
 
+private fun toolName(m: Message) = runCatching { JSONObject(m.text).optString("tool") }.getOrNull() ?: m.text.substringBefore('\n')
+
+/** A calculation as a person writes it: «3.5 × 16.5 + 1.8 × 4.3 = 65.49». */
+internal fun readableCalculation(arguments: String, result: String): String {
+    val expression = runCatching { JSONObject(arguments).optString("expression") }.getOrNull()?.ifBlank { null } ?: arguments
+    val shown = expression.trim().replace(Regex("\\s*\\*\\s*"), " × ").replace(Regex("(?<=[\\d)])\\s*/\\s*(?=[\\d(])"), " ÷ ")
+    return if (result.isBlank()) shown else "$shown = $result"
+}
+
+/** The folded line: which tools the model used and how many times, in the order first used. */
+@Composable
+private fun ToolUseSummary(tools: List<Message>) {
+    var expanded by rememberSaveable(tools.first().id) { mutableStateOf(false) }
+    val running = tools.any { runCatching { JSONObject(it.text).optString("status") }.getOrNull() == "running" }
+    val counts = tools.groupingBy(::toolName).eachCount()
+    val parts = mutableListOf<String>()
+    for ((name, n) in counts) parts += toolShortName(name) + if (n > 1) " ×$n" else ""
+    val statuses = tools.map { runCatching { JSONObject(it.text).optString("status") }.getOrNull().orEmpty() }
+    // A step that only makes files says where the file stands, as ChatGPT's «Creating file / Created file» does.
+    val title = when {
+        counts.keys.any { it !in dev.flak.ai.domain.files.FileTools.MAKES_FILES } -> stringResource(R.string.chat_tools_used, parts.joinToString(", "))
+        running -> stringResource(R.string.chat_file_creating)
+        statuses.all { it == "failed" } -> stringResource(R.string.chat_file_failed)
+        else -> stringResource(R.string.chat_file_created)
+    }
+    val motion = LocalMotion.current
+    Column(Modifier.fillMaxWidth().animateContentSize(motion.spring()).padding(bottom = 6.dp).testTag("tool-use-summary")) {
+        Row(
+            Modifier.clickable(onClickLabel = stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand)) { expanded = !expanded }
+                .heightIn(min = 32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (running) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp)
+            else Icon(toolIcon(counts.keys.first()), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (expanded) Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tools.forEach { ToolCard(it) } }
+    }
+}
+
+@Composable
+private fun toolShortName(name: String): String = when (name) {
+    "calculator" -> stringResource(R.string.chat_tool_name_calculator)
+    "web_search" -> stringResource(R.string.chat_tool_name_web_search)
+    "url_reader" -> stringResource(R.string.chat_tool_name_url_reader)
+    "current_datetime" -> stringResource(R.string.chat_tool_name_datetime)
+    "project_search", "file_reader" -> stringResource(R.string.chat_tool_name_files)
+    "chat_history" -> stringResource(R.string.chat_tool_name_history)
+    "export_conversation", "create_file" -> stringResource(R.string.chat_tool_name_file)
+    else -> name
+}
+
 @Composable
 fun ToolCard(message: Message) {
     val record = remember(message.text) { runCatching { JSONObject(message.text) }.getOrNull() }
@@ -1139,7 +1205,8 @@ fun ToolCard(message: Message) {
                 Icon(toolIcon(name), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    toolTitle(name, record?.optString("arguments") ?: ""),
+                    if (name == "calculator" && status != "running") readableCalculation(record?.optString("arguments").orEmpty(), result)
+                    else toolTitle(name, record?.optString("arguments") ?: ""),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

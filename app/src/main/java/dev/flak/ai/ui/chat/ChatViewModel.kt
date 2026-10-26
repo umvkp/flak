@@ -1949,11 +1949,6 @@ constructor(
         visual.forgetDeletedMessage(message.conversationId, message.id, imageIds)
     }
 
-    fun exportText(json: Boolean, onResult: (String) -> Unit) = launch {
-        val c = session.current.value?.let { dao.conversation(it) } ?: return@launch
-        onResult(ConversationExport.render(context, c, dao.history(c.id), json))
-    }
-
     companion object {
         const val PAGE = 150
 
@@ -1995,52 +1990,6 @@ constructor(
                 "rtf" -> "application/rtf"
                 "txt" -> "text/plain"
                 else -> "application/octet-stream"
-            }
-    }
-}
-
-object ConversationExport {
-    fun render(context: android.content.Context, c: Conversation, all: List<Message>, json: Boolean): String {
-        fun str(@StringRes id: Int): String = AppLanguageSettings.text(context, id)
-        return if (json)
-            JSONObject()
-                .put("format", "FlaK conversation")
-                .put("title", ConversationTitle.shown(c.title, context))
-                .put(
-                    "messages",
-                    JSONArray(
-                        all.map {
-                            JSONObject()
-                                .put("role", it.role)
-                                .put("text", if (it.role == "assistant") HiddenBlocks.visible(it.text) else it.text)
-                                .put("model", it.model)
-                                .put("provider", it.provider)
-                                .put("status", it.status)
-                                .put("created", it.created)
-                                .put("meta", JSONObject(it.meta.ifBlank { "{}" }))
-                        }
-                    ),
-                )
-                .toString(2)
-        else
-            buildString {
-                append("# ").append(ConversationTitle.shown(c.title, context)).append("\n\n")
-                all.filter { it.role != "tool" }.forEach { m ->
-                    if (m.role == Message.CONTEXT_RESET) {
-                        append("---\n\n_").append(str(R.string.chat_context_cleared)).append("_\n\n")
-                        return@forEach
-                    }
-                    append(if (m.role == "user") "## ${str(R.string.chat_vm_export_you)}\n\n" else "## FlaK${if (m.model.isNotBlank()) " · ${m.model}" else ""}\n\n")
-                    append(if (m.role == "assistant") HiddenBlocks.visible(m.text) else m.text).append("\n\n")
-                    val citations = JSONObject(m.meta.ifBlank { "{}" }).optJSONArray("citations")
-                    if (citations != null && citations.length() > 0) {
-                        append("**").append(str(R.string.chat_sources)).append("**\n\n")
-                        for (i in 0 until citations.length()) citations.getJSONObject(i).let {
-                            append("${i + 1}. [${it.optString("title").ifBlank { it.optString("url") }}](${it.optString("url")})\n")
-                        }
-                        append("\n")
-                    }
-                }
             }
     }
 }

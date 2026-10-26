@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object ToolRegistry {
     /** Tools without side effects or confirmation: several of them in one step run in parallel. */
-    val PARALLEL_SAFE = setOf("web_search", "url_reader", "calculator", "current_datetime", dev.flak.ai.domain.USAGE_TOOL, "project_search", "file_reader", "dataset_query", "dataset_describe", "osint_graph")
+    val PARALLEL_SAFE = setOf(dev.flak.ai.domain.files.FileTools.HISTORY, "web_search", "url_reader", "calculator", "current_datetime", dev.flak.ai.domain.USAGE_TOOL, "project_search", "file_reader", "dataset_query", "dataset_describe", "osint_graph")
 
     data class Selection(val tools: List<ToolSpec>, val agentConfig: JSONObject)
 
@@ -21,7 +21,8 @@ object ToolRegistry {
             "web_search" -> "SEARCH"
             "url_reader" -> "TOOL"
             "file_reader" -> "FILE_READ"
-            "project_search" -> "RETRIEVAL"
+            "project_search", dev.flak.ai.domain.files.FileTools.HISTORY -> "RETRIEVAL"
+            dev.flak.ai.domain.files.FileTools.EXPORT, dev.flak.ai.domain.files.FileTools.CREATE -> "FILE"
             "generate_image",
             CHARACTER_IMAGE_TOOL -> "IMAGE_GENERATION"
             "http_request" -> "HTTP"
@@ -74,6 +75,8 @@ object ToolRegistry {
                 // usage records (USAGE_TOOL): asked what a chat or character costs, an agent without it
                 // could only guess (Kirk in Yulia's chat, 2026-10-10).
                 names += USAGE_TOOL
+                // HIST-01/FILE-01: its own chat's whole history and real files, as every chat has.
+                names += dev.flak.ai.domain.files.FileTools.NAMES
                 Selection(local.specs(scope.project?.id, config).filter { it.name in names && (it.name != "generate_image" || imageAvailable) } +
                     dev.flak.ai.domain.agent.AgentProgress.planSpec, config)
             }
@@ -92,6 +95,9 @@ object ToolRegistry {
                 val readTools = dev.flak.ai.domain.character.CharacterPermissions.of(scope.character)
                     .readTools(if (webLocal) WebAccess.LOCAL_TOOL else WebAccess.OFF, scope.project != null)
                 tools += local.specs(scope.project?.id).filter { it.name in readTools && tools.none { t -> t.name == it.name } }
+                // HIST-01/FILE-01: her own chat's whole history (what was said and done there before the request's window) and real
+                // files the user asks for — a capability of the chat, no rule of how she talks. A room stays words only (its design).
+                if (scope.conversation.kind != dev.flak.ai.data.ConversationType.ROOM) tools += local.specs(null).filter { it.name in dev.flak.ai.domain.files.FileTools.NAMES && tools.none { t -> t.name == it.name } }
                 Selection(tools, JSONObject())
             }
             else -> {
@@ -101,6 +107,8 @@ object ToolRegistry {
                     if (imageAvailable) add("generate_image")
                     // Google is offered only for the scopes the user granted (GoogleSheetsTools.specs); writes keep their preview.
                     if (analysis) addAll(ANALYSIS_TOOLS)
+                    // HIST-01/FILE-01: the chat's whole history and real files in every main and project chat.
+                    addAll(dev.flak.ai.domain.files.FileTools.NAMES)
                 }
                 Selection(local.specs(scope.project?.id).filter { it.name in names }, JSONObject())
             }

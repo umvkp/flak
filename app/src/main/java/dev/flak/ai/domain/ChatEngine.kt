@@ -754,7 +754,7 @@ constructor(
         // call that took ~28 s on Ember-1 — and the chat sat on Stop with no answer (FlaK 4.0, Pixel 10,
         // 2026-10-11, several models). A judgement that finishes later marks the reply for later turns.
         val summaryStarted = System.nanoTime()
-        val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings)
+        val (summary, summaryThrough) = summarize(scopeNow, provider, model, settings, info.context)
         val summaryMs = (System.nanoTime() - summaryStarted) / 1_000_000
         val assembled = assembler.assemble(scopeNow, ContextAssembler.Options(
             strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
@@ -1289,7 +1289,7 @@ constructor(
                 val reason = runCatching { JSONObject(outcome.modelResult).optString("reason") }.getOrNull()?.ifBlank { null } ?: ui(dev.flak.ai.R.string.img_not_created)
                 val err = NormalizedError(ErrorKind.ProviderError, reason, raw = outcome.modelResult)
                 meta.put("imageFailure", failureJson(err, intent.name, user?.id, failure.optString("arguments"), routed))
-                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Failed.name, diagnostics = reason)) }
+                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = afterFailedImage(it), diagnostics = if (delivered(it)) "" else reason)) }
                 return reason
             }
             meta.remove("imageFailure")
@@ -1307,14 +1307,14 @@ constructor(
             withContext(NonCancellable) {
                 val (stopped, status) = stoppedImageFailure(messageId, intent.name, user?.id.orEmpty(), routed)
                 meta.put("imageFailure", stopped.put("arguments", failure.optString("arguments")))
-                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = status.name, diagnostics = "")) }
+                dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = if (delivered(it)) GenerationState.Completed.name else status.name, diagnostics = "")) }
             }
             throw e
         } catch (e: Throwable) {
             // A failed retry is terminal failure, never a successful scene or memory source.
             val err = imageError(e, scope)
             meta.put("imageFailure", imageFailureJson(e, scope, intent.name, user?.id, failure.optString("arguments"), routed))
-            dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = GenerationState.Failed.name, diagnostics = err.message)) }
+            dao.message(messageId)?.let { dao.save(it.copy(meta = meta.toString(), status = afterFailedImage(it), diagnostics = if (delivered(it)) "" else err.message)) }
             err.message
         } finally {
             if (!currentCoroutineContext().isActive) cancelled = true
@@ -1323,12 +1323,23 @@ constructor(
                     try { visual.discardCancelledTurn(scope, messageId, visualBefore) }
                     catch (failure: Exception) { dev.flak.ai.domain.background.JobLog.error("CANCELLED_RETRY_CLEANUP_FAILED", error = failure) }
                     // An ambiguous (post-submit) Stop keeps its Failed verdict; only a safe stop is Cancelled.
-                    dao.message(messageId)?.let { dao.save(it.copy(status = if (it.status == GenerationState.Failed.name) it.status else GenerationState.Cancelled.name, images = "[]", diagnostics = "")) }
+                    // The retry adds a picture only when it succeeds: what the turn delivered before it stays (IMG-75).
+                    dao.message(messageId)?.let { dao.save(it.copy(status = if (delivered(it)) GenerationState.Completed.name else if (it.status == GenerationState.Failed.name) it.status else GenerationState.Cancelled.name,
+                        images = message.images, diagnostics = "")) }
                 }
                 finishJob(job.id, dao.message(messageId), cancelled)
             }
         }
     }
+
+    /**
+     * IMG-75 (backup 2026-10-26, main chat 20:19): a turn that delivered three of four pictures was shown Failed after
+     * «Повторити» on its fourth failed again — a failed retry wrote Failed over the whole reply. A reply that holds
+     * delivered pictures is Completed; its failed picture keeps its card (`imageFailure`), as on the first attempt
+     * (`completeTextTurn`).
+     */
+    private fun delivered(m: Message) = runCatching { JSONArray(m.images).length() }.getOrDefault(0) > 0
+    private fun afterFailedImage(m: Message) = if (delivered(m)) GenerationState.Completed.name else GenerationState.Failed.name
 
     /** Retry as a cancellable job of this conversation (Stop works; a second tap is ignored). */
     @Synchronized
@@ -1454,14 +1465,14 @@ constructor(
                 // Reasoning-only output (no answer in content, none recoverable after a think
                 // close tag) is the common reasoning-model case; say so for diagnosis. Text that was all a
                 // service block is the model's answer, not a provider that sent nothing (FailurePresenter).
-                raw = "finishReason=${finishReason.ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}" +
+                raw = "finishReason=${finishReason.ifBlank { "(none)" }} native=${meta.optString("nativeFinishReason").ifBlank { "(none)" }} reasoning=${meta.optBoolean("reasoning")}" +
                     meta.optString(TECHNICAL_EMPTY).let { if (it.isBlank()) "" else " flak=$it" } +
                     serviceText.let { if (it.isBlank()) "" else " $SERVICE_TEXT_ONLY=$it" })
             meta.put("error", error.toJson())
             return answer.copy(status = GenerationState.Failed.name,
                 diagnostics = meta.optString(TECHNICAL_EMPTY).takeIf { it.isNotBlank() }?.let { ui(dev.flak.ai.R.string.turn_empty_technical, it) }
                     ?: serviceText.takeIf { it.isNotBlank() }?.let { ui(dev.flak.ai.R.string.turn_service_text, it.substringBefore('>').removePrefix("<")) }
-                    ?: ui(dev.flak.ai.R.string.turn_empty_provider, finishReason.ifBlank { "—" }),
+                    ?: ui(dev.flak.ai.R.string.turn_empty_provider, listOf(finishReason, meta.optString("nativeFinishReason")).filter { it.isNotBlank() }.distinct().joinToString(" / ").ifBlank { "—" }),
                 meta = meta.toString()) to run?.copy(status = "FAILED", usage = usage.toString(), cost = cost, model = model.id)
         }
         val completed = answer.copy(status = if (done) GenerationState.Completed.name else GenerationState.Cancelled.name,
@@ -2224,7 +2235,10 @@ constructor(
                         persist()
                     }
                     // A refusal stays the recorded reason even when a plain "stop" follows it.
-                    is StreamEvent.Finish -> if (finishReason !in OUT_OF_ROLE_FINISHES) finishReason = event.reason
+                    is StreamEvent.Finish -> {
+                        if (finishReason !in OUT_OF_ROLE_FINISHES) finishReason = event.reason
+                        if (event.native.isNotBlank()) meta.put("nativeFinishReason", event.native)
+                    }
                     // The upstream that answered: a refusal or a misreading of one provider's build is told apart from the model's.
                     is StreamEvent.Served -> meta.put("servedBy", event.provider)
                     is StreamEvent.Opaque -> opaque += event.block
@@ -2348,6 +2362,7 @@ constructor(
                         ". It is on the user's message, but the model in this chat cannot see images: never describe what it shows.").toString()
                 } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
+                else if (call.name in dev.flak.ai.domain.files.FileTools.MAKES_FILES) attachFile(localTools.run(call, scopeNow.project?.id, agentConfig))
                 else readCache.repeated(call) ?: readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) }
                     .also { readCache.keep(call, it) }
             } catch (e: CancellationException) {
@@ -2384,6 +2399,20 @@ constructor(
         else dao.save(record.copy(text = toolRecord(call.name, call.arguments, storedResult ?: result, if (failed) "failed" else "done")))
         toolStep?.let { runs.save(it.copy(status = if (failed) "FAILED" else "DONE", output = result.take(2000), finished = System.currentTimeMillis())) }
         result
+    }
+
+    /**
+     * FILE-01: a file a tool made goes on this reply as a card the moment it exists — written and checked by
+     * [dev.flak.ai.domain.files.FileArtifacts] — and the model hears its name, type and size, never its path on the device.
+     * A model's words alone never make a card: only a tool's result does.
+     */
+    private suspend fun Turn.attachFile(result: String): String {
+        val file = runCatching { JSONObject(result).optJSONObject("file") }.getOrNull() ?: return result
+        meta.put("files", (meta.optJSONArray("files") ?: JSONArray()).put(file))
+        answer = answer.copy(meta = meta.toString())
+        persist()
+        dev.flak.ai.domain.background.JobLog.event("FILE_CREATED", jobId, "mime=${file.optString("mime")} bytes=${file.optLong("size")}")
+        return dev.flak.ai.domain.files.FileTools.forModel(result)
     }
 
     /**
@@ -2902,12 +2931,13 @@ constructor(
      * request per batch of turns instead of one per turn. It folds everything up to the recent
      * window into the summary, catching up in bounded batches.
      */
-    private suspend fun summarize(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings): Pair<String, String> {
+    private suspend fun summarize(scope: ConversationScope, provider: ProviderEntity, model: ModelEntity, settings: ChatSettings, modelContext: Int = 0): Pair<String, String> {
         if (settings.strategy != ContextStrategy.SUMMARY_PLUS_RECENT) return "" to ""
         val conversation = scope.conversation
-        // The verbatim tail by tokens within the user's count (ContextAssembler.recentWindow); the summary takes what is older.
+        // The verbatim tail by tokens within the user's count, the recent days whole (ContextAssembler.recentWindow); the summary takes what is older.
         val newest = dao.summaryWindow(conversation.id, settings.limit.coerceAtLeast(1) + 1)
-        val recentCount = ContextAssembler.recentWindow(newest.map { it.message.role to it.message.text }, settings.limit).coerceAtLeast(1)
+        val recentCount = ContextAssembler.recentWindow(newest.map { it.message.role to it.message.text }, settings.limit,
+            newest.map { it.message.created }, modelContext).coerceAtLeast(1)
         // The one reader of the stored summary (ConversationSummaries): the assembler reads the same for every other path.
         val state = assembler.summaries.valid(conversation.id)
         val current = assembler.summaries.current(conversation.id)

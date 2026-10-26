@@ -168,7 +168,8 @@ sealed interface StreamEvent {
     /** Image returned inline by a chat model (data URL or HTTPS URL). */
     data class Image(val url: String) : StreamEvent
 
-    data class Finish(val reason: String) : StreamEvent
+    /** [native] is the upstream model's own reason when the router names it (OpenRouter's `native_finish_reason`: Gemini's MALFORMED_FUNCTION_CALL, MAX_TOKENS…). */
+    data class Finish(val reason: String, val native: String = "") : StreamEvent
 
     /** Which upstream provider served the answer (OpenRouter names it in every chunk): what a refusal or a misreading came from. */
     data class Served(val provider: String) : StreamEvent

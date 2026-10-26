@@ -436,7 +436,7 @@ class StreamParser(private val dialect: Dialect) {
         choice.optString("finish_reason").takeIf { it.isNotBlank() && it != "null" }?.let {
             if (finishReason == null) {
                 finishReason = it
-                out += StreamEvent.Finish(it)
+                out += StreamEvent.Finish(it, choice.optString("native_finish_reason").takeIf { n -> n.isNotBlank() && n != "null" }.orEmpty())
             }
             finished = true
         }

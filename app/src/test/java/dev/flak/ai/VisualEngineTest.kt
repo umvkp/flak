@@ -663,6 +663,28 @@ class VisualEngineTest {
         assertTrue(imageBodies().last().contains("name=\"image\"; filename=\"reference-0.png\""))
     }
 
+    /**
+     * EDIT-01 (backup 2026-10-26, main chat 20:10–20:13): an upload, then a picture generated from it, then «Зроби фото
+     * чітким» — the helper chose the upload as the edit base and the user got their own photo back («Навіщо ти повторив моє
+     * фото. Я хотів шоб ти останнє змінив»). The edit is of the newest delivered picture unless the words name the upload.
+     */
+    @Test
+    fun anEditAfterAGeneratedPictureChangesThatPictureNotAnOlderUpload() = runBlocking {
+        val c = chat(Conversation())
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "edit-upload.png").apply { writeBytes(png()) }
+        send(c, "Згенеруй її стоячи в кімнаті прямо.", attachments = listOf("image/png|${photo.absolutePath}"))
+        val generated = send(c, "Вона має стояти прямо.", force = true)
+        assertEquals("Completed", generated.status)
+        assertTrue(JSONArray(generated.images).length() > 0)
+        uploadDecision = JSONObject().put("kind", "EDIT_BASE").put("index", 1)
+        val sharper = send(c, "Зроби фото чітким")
+        assertEquals("Completed", sharper.status)
+        assertNotEquals("CONVERSATIONAL_EDIT_BASE", meta(sharper).getJSONObject("visual").getJSONObject("trace").getString("referentResolutionSource"))
+        // Words that name the upload keep it the base.
+        val own = send(c, "Зроби моє фото чітким")
+        assertEquals("CONVERSATIONAL_EDIT_BASE", meta(own).getJSONObject("visual").getJSONObject("trace").getString("referentResolutionSource"))
+    }
+
     @Test
     fun localReferentAndTransportFailuresHaveSpecificKinds() {
         val ambiguity = assertThrows(ImageReferentMissing::class.java) {
@@ -1411,6 +1433,24 @@ class VisualEngineTest {
         runBlocking { prefs.set("imageModel", "or|openai/gpt-image-2.5-flare") }
         assertNull(runBlocking { engine.retryImage(answer.id) })
         assertEquals(1, JSONArray(runBlocking { dao.message(answer.id)!! }.images).length())
+    }
+
+    /** IMG-75 (backup 2026-10-26, 20:19): a failed retry of the missing picture never turns a reply with delivered pictures into Failed. */
+    @Test
+    fun aFailedRetryKeepsTheDeliveredPicturesAndTheTurnCompleted() {
+        val c = chat(Conversation())
+        val answer = send(c, "намалюй кота астронавта")
+        assertEquals(1, JSONArray(answer.images).length())
+        // The turn's other picture failed: its card stays on the reply.
+        runBlocking { dao.save(dao.message(answer.id)!!.copy(meta = meta(answer).put("imageFailure", JSONObject()
+            .put("kind", "ProviderError").put("message", "provider failed").put("intent", "GENERATE_IMAGE")).toString())) }
+        failImages = true
+        assertNotNull(runBlocking { engine.retryImage(answer.id) })
+        val after = runBlocking { dao.message(answer.id)!! }
+        assertEquals("Completed", after.status)
+        assertEquals(answer.images, after.images)
+        assertEquals("", after.diagnostics)
+        assertTrue("the failed picture keeps its card", meta(after).has("imageFailure"))
     }
 
     @Test

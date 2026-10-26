@@ -187,6 +187,17 @@
     <string name="chat_tool_searching">Шукаю: %1$s</string>
     <string name="chat_tool_reading_source">Читаю джерело: %1$s</string>
     <string name="chat_tool_calculating">Обчислюю: %1$s</string>
+    <string name="chat_tools_used">Інструменти: %1$s</string>
+    <string name="chat_tool_name_calculator">калькулятор</string>
+    <string name="chat_tool_name_web_search">пошук в інтернеті</string>
+    <string name="chat_tool_name_url_reader">читання сторінки</string>
+    <string name="chat_tool_name_datetime">дата й час</string>
+    <string name="chat_tool_name_files">файли проєкту</string>
+    <string name="chat_tool_name_history">історія чату</string>
+    <string name="chat_tool_name_file">файл</string>
+    <string name="chat_file_creating">Створюю файл…</string>
+    <string name="chat_file_created">Файл створено</string>
+    <string name="chat_file_failed">Не вдалося створити файл</string>
     <string name="chat_tool_project_search">Шукаю у файлах проєкту: %1$s</string>
     <string name="chat_tool_analyzing_file">Аналізую файл: %1$s</string>
     <string name="chat_tool_file_list">список файлів</string>

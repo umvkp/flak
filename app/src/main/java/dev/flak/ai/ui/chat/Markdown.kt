@@ -70,6 +70,55 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 
+/**
+ * MD-03: inline `$$…$$` math read from where the `$` stands. A `$` that opens no closed `$$…$$` is the text «$» (a price,
+ * a shell variable), never the start of a search for the next `$$`.
+ */
+private class InlineMath : io.noties.markwon.inlineparser.InlineProcessor() {
+    override fun specialCharacter() = '$'
+
+    override fun parse(): org.commonmark.node.Node {
+        if (input.startsWith("$$", index)) {
+            val end = input.indexOf("$$", index + 2)
+            if (end > index + 2 && input.substring(index + 2, end).isNotBlank()) {
+                val latex = input.substring(index + 2, end)
+                index = end + 2
+                return io.noties.markwon.ext.latex.JLatexMathNode().apply { latex(latex) }
+            }
+            index += 2
+            return text("$$")
+        }
+        index += 1
+        return text("$")
+    }
+}
+
+/**
+ * MD-04: a footnote («Текст[^1]», «[^1]: примітка») is no CommonMark; Markwon read its definition as a link reference and the
+ * note's text disappeared. Outside code spans `[^` is shown as written, so the mark and the note stay text.
+ */
+internal fun footnotesAsText(markdown: String): String {
+    if (!markdown.contains("[^")) return markdown
+    val out = StringBuilder(markdown.length + 8)
+    var i = 0
+    while (i < markdown.length) {
+        if (markdown[i] == '`') {
+            var run = 0
+            while (i + run < markdown.length && markdown[i + run] == '`') run++
+            val fence = "`".repeat(run)
+            val close = markdown.indexOf(fence, i + run)
+            val stop = if (close < 0) i + run else close + run
+            out.append(markdown, i, stop)
+            i = stop
+            continue
+        }
+        if (markdown.startsWith("[^", i) && (i == 0 || markdown[i - 1] != '\\')) out.append('\\')
+        out.append(markdown[i])
+        i++
+    }
+    return out.toString()
+}
+
 /** One Markwon per theme; building it per message would dominate list scrolling cost. */
 class MarkdownRenderer(private val context: Context, private val dark: Boolean, private val textSizePx: Float) {
     val markwon: Markwon = build()
@@ -81,6 +130,13 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
             // «- [x] done» / «- [ ] todo» as checkboxes, not raw brackets (formatting gallery, 2026-10-15).
             .usePlugin(io.noties.markwon.ext.tasklist.TaskListPlugin.create(context))
             .usePlugin(MarkwonInlineParserPlugin.create())
+            // MD-03: before JLatexMathPlugin, so its own `$$` processor never runs (it searched ahead for a `$$` and dropped
+            // the text in between: «Ціна $5 і $$y$$ після» was «y після»).
+            .usePlugin(object : AbstractMarkwonPlugin() {
+                override fun configure(registry: io.noties.markwon.MarkwonPlugin.Registry) {
+                    registry.require(MarkwonInlineParserPlugin::class.java) { it.factoryBuilder().addInlineProcessor(InlineMath()) }
+                }
+            })
             .usePlugin(JLatexMathPlugin.create(textSizePx) { b -> b.inlinesEnabled(true) })
             .usePlugin(SyntaxHighlightPlugin.create(MarkdownGrammar.create(), if (dark) Prism4jThemeDarkula.create() else Prism4jThemeDefault.create()))
             .usePlugin(
@@ -90,6 +146,16 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
                         // underline it draws below H1. The surrounding chat surface stays FlaK.
                         builder.headingTextSizeMultipliers(floatArrayOf(1.4f, 1.25f, 1.1f, 1f, 1f, 1f))
                         builder.headingBreakHeight(0)
+                    }
+
+                    // MD-02 (formatting fixture G01, 2026-10-26): a link is made only for a destination a tap may open — web,
+                    // mail, phone, FlaK's own source marks, or one with no scheme. «javascript:», «data:», «file:», «content:»,
+                    // «intent:» stay their text: a tap handed them to ACTION_VIEW (a file:// URI crashes the app on Android 7+).
+                    override fun configureSpansFactory(builder: io.noties.markwon.MarkwonSpansFactory.Builder) {
+                        val link = builder.getFactory(org.commonmark.node.Link::class.java) ?: return
+                        builder.setFactory(org.commonmark.node.Link::class.java) { configuration, props ->
+                            if (opensSafely(io.noties.markwon.core.CoreProps.LINK_DESTINATION.get(props).orEmpty())) link.getSpans(configuration, props) else null
+                        }
                     }
 
                     override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
@@ -107,11 +173,22 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
      * Markwon plugins (tables in particular) keep per-render visitor state, so one shared instance
      * must never parse two documents concurrently.
      */
+    companion object {
+        private val SCHEME = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):")
+        private val SAFE_SCHEMES = setOf("http", "https", "mailto", "tel", "flak-source")
+
+        /** MD-02: a destination a tap may hand to the system. */
+        internal fun opensSafely(destination: String): Boolean {
+            val scheme = SCHEME.find(destination.trim())?.groupValues?.get(1)?.lowercase() ?: return true
+            return scheme in SAFE_SCHEMES
+        }
+    }
+
     fun parse(markdown: String): Spanned {
         cache.get(markdown)?.let { return it }
         parsing.lock()
         try {
-            return cache.get(markdown) ?: markwon.toMarkdown(markdown).also { cache.put(markdown, it) }
+            return cache.get(markdown) ?: markwon.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
         } finally {
             parsing.unlock()
         }
@@ -126,7 +203,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         cache.get(markdown)?.let { return it }
         if (!parsing.tryLock()) return null
         try {
-            return cache.get(markdown) ?: markwon.toMarkdown(markdown).also { cache.put(markdown, it) }
+            return cache.get(markdown) ?: markwon.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
         } finally {
             parsing.unlock()
         }
@@ -146,7 +223,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
     fun parseLive(markdown: String): Spanned {
         liveParsing.lock()
         try {
-            return live.toMarkdown(markdown)
+            return live.toMarkdown(footnotesAsText(markdown))
         } finally {
             liveParsing.unlock()
         }
@@ -156,7 +233,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
     fun parseLiveNow(markdown: String): Spanned? {
         if (!liveParsing.tryLock()) return null
         try {
-            return live.toMarkdown(markdown)
+            return live.toMarkdown(footnotesAsText(markdown))
         } finally {
             liveParsing.unlock()
         }
@@ -173,7 +250,7 @@ class MarkdownRenderer(private val context: Context, private val dark: Boolean, 
         parseNow(markdown)?.let { return it }
         if (markdown.length > FIRST_FRAME_CHARS || !firstFrameParsing.tryLock()) return null
         try {
-            return firstFrame.toMarkdown(markdown).also { cache.put(markdown, it) }
+            return firstFrame.toMarkdown(footnotesAsText(markdown)).also { cache.put(markdown, it) }
         } finally {
             firstFrameParsing.unlock()
         }

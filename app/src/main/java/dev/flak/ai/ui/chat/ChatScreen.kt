@@ -80,7 +80,10 @@ data class ChatCallbacks(
     val togglePin: () -> Unit,
     val duplicate: () -> Unit,
     val delete: () -> Unit,
-    val export: (Boolean) -> Unit,
+    /** The whole chat as a file in this format, to the share sheet (HIST-02). */
+    val export: (dev.flak.ai.domain.files.FileFormat) -> Unit,
+    /** The whole chat as a file in this format, written where the user picks. */
+    val saveAs: (dev.flak.ai.domain.files.FileFormat) -> Unit = {},
     /** A new temporary chat of the same kind as the open one. */
     val newIncognito: () -> Unit = {},
     val openSettings: () -> Unit = {},
@@ -534,8 +537,10 @@ private fun ChatTopBar(state: ChatUiState, callbacks: ChatCallbacks, modifier: M
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_pin), { menu = false; callbacks.togglePin() }, Icons.Outlined.PushPin, selected = c.pinned)
                         }
                         dev.flak.ai.ui.components.FlakMenuDivider()
-                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_share_markdown), { menu = false; callbacks.export(false) }, Icons.Outlined.Share)
-                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_export_json), { menu = false; callbacks.export(true) }, Icons.Outlined.DataObject)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_save_txt), { menu = false; callbacks.saveAs(dev.flak.ai.domain.files.FileFormat.TXT) }, Icons.Outlined.SaveAlt)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_export_txt), { menu = false; callbacks.export(dev.flak.ai.domain.files.FileFormat.TXT) }, Icons.Outlined.Share)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_share_markdown), { menu = false; callbacks.export(dev.flak.ai.domain.files.FileFormat.MD) }, Icons.Outlined.Share)
+                        dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.chat_export_json), { menu = false; callbacks.export(dev.flak.ai.domain.files.FileFormat.JSON) }, Icons.Outlined.DataObject)
                         callbacks.workspace?.takeIf { c.kind == ConversationType.AGENT }?.let { act ->
                             dev.flak.ai.ui.components.FlakMenuDivider()
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.agent_ws_copy_context), { menu = false; act(dev.flak.ai.ui.agents.WorkspaceAction.COPY_CONTEXT) }, Icons.Outlined.ContentCopy)

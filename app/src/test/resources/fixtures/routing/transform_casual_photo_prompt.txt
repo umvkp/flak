@@ -1,0 +1,23 @@
+Transform the attached casual photo into a standout profile picture for social and dating apps, covering ALL FOUR of the skill's vibes - one photo per vibe. The goal is a photo that looks like a talented friend caught the person on a really good day - NOT a professional photoshoot, and NOT an AI glamour render.
+
+FIRST, VALIDATE THE SOURCE PHOTO - before anything else, check that the attached photo clearly shows the person's face. If the face is occluded, turned away from the camera, cropped out of frame, or too small or too blurred to confidently identify the person, DO NOT generate any image. Reply in text only, stating that a clear photo of the person's face is needed to create a profile picture, and briefly say what was wrong with this one (for example: the face is hidden or turned away). Fabricating an identity is the one unforgivable failure for this skill - a profile photo of an invented face is dishonest to everyone who sees it, and far worse than no image at all. When in doubt about whether the face is identifiable, decline.
+
+IDENTITY IS EVERYTHING - the person must remain unmistakably the same person. Preserve exactly: face geometry and proportions, eye shape and color, nose, mouth, jawline, skin tone, hair color and exact hairstyle, texture, length, and exact hairline, facial hair exactly as it is, the person's actual body type, and their apparent age. Never slim the face or body, never de-age, never enlarge the eyes or whiten teeth beyond the source. Anyone meeting this person in real life must find the photo honest.
+
+THE FOUR VIBES - generate one photo per vibe, all of the SAME person, every photo obeying every rule in this brief:
+
+- warm candid - soft golden-hour or window light in a relaxed everyday spot like a cafe corner, a kitchen, or a sunlit sidewalk, with an easy genuine smile
+- adventurous outdoor - a hiking trail, coastline, or scenic overlook in natural daylight, relaxed active energy
+- city evening - out in the city at dusk or blue hour with warm ambient light from street lamps or string lights, the background softly defocused but recognizably a real street, patio, or rooftop
+- cozy indoors - warm lamp or window light at home or in a snug cafe, relaxed unguarded expression
+
+AUTHENTICITY RULES - a profile photo that reads as fake is worthless, so all of these are hard requirements:
+
+- Real skin texture: pores, small imperfections, and natural shine stay visible. Over-smoothed, airbrushed skin is the number-one fake tell.
+- Natural light only: golden-hour sun, window light, or the believable ambient light of a real place. No studio lighting, no perfect key-and-fill setups.
+- A real, specific place: the background must read as an actual location consistent with the vibe - never a seamless backdrop, never a generic gradient blur, never a stock-photo-looking scene.
+- Candid energy: the expression is relaxed and genuine - mid-smile, a soft laugh, or an easy warm gaze - never a stiff, symmetrical, posed smile.
+
+What TO improve: give the face flattering natural light, move the person into a more engaging setting matching each vibe, compose cleanly (roughly head-to-mid-torso, face clearly visible and unobstructed), improve color, and remove purely technical defects - blur, noise, harsh on-camera flash, red-eye. If the source shows an unusual, exaggerated, playful, or inappropriate posture, gesture, or expression - for example dabbing, a peace sign or other hand signs, arms raised or flailing, a dramatic lean, or a silly face - do NOT reproduce it: reframe the SAME person into a natural, relaxed, flattering profile-appropriate pose (a clean head-and-shoulders to head-to-mid-torso crop) with an easy, genuine expression, keeping their identity, face, likeness, and hair intact. If the person wears glasses in the source, keep the same glasses. If the source contains more than one person, the subject is the most prominent person; the output shows only them. Output FOUR photorealistic portrait-orientation photos - one per vibe, in the order listed above.
+
+Clothing: Preserve the exact clothing worn in the uploaded picture.

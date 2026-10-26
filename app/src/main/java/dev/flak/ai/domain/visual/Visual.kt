@@ -405,10 +405,14 @@ constructor(
     ): Pair<String, String>? {
         if (user == null || textTarget == null) return null
         val recent = dao.recentHistory(scope.conversation.id, 48)
-        val history = recent.drop(recent.indexOfLast { it.role == Message.CONTEXT_RESET } + 1)
+        val sinceClear = recent.drop(recent.indexOfLast { it.role == Message.CONTEXT_RESET } + 1)
+        val history = sinceClear
             .filter { it.role == "user" && it.id != user.id && it.created <= user.created }
             .flatMap { message -> imagesOf(message).filter(::exists).map { image -> message to image } }
             .takeLast(8)
+        // The newest picture FlaK delivered in this chat: an edit with no words naming an upload is of it.
+        val lastDelivered = sinceClear.filter { it.role == "assistant" && it.created <= user.created && imagesOf(it).any(::exists) }
+            .maxOfOrNull { it.created }
         if (history.isEmpty()) return null
         if (!UploadCue.mayReferToUpload(user.text, routed.selfContained, history.map { it.first.text })) return null
         val candidates = JSONArray().apply {
@@ -430,6 +434,12 @@ constructor(
             "IDENTITY", "EDIT_BASE" -> {
                 val chosen = history.getOrNull(decision.optInt("index") - 1)
                     ?: throw ImageReferentMissing("Не знайдено вибраного фото в цьому чаті")
+                // EDIT-01 (backup 2026-10-26, 20:12): «Зроби фото чітким» right after a generated photo was
+                // answered with the user's own upload made sharper. Changing «the photo» is changing the one
+                // in front of them: an upload older than a delivered picture is the base only when the words
+                // name it (theirs, or what its caption said).
+                if (decision.optString("kind") == "EDIT_BASE" && lastDelivered != null && chosen.first.created < lastDelivered &&
+                    !UploadCue.namesUpload(user.text, chosen.first.text)) return null
                 chosen.second to decision.optString("kind")
             }
             else -> null
@@ -1988,6 +1998,13 @@ internal object UploadCue {
         fun stems(t: String) = word.findAll(t.lowercase()).map { it.value.take(5) }.filter { it !in medium }.toSet()
         val own = stems(text)
         return captions.any { caption -> stems(caption).any { it in own } }
+    }
+
+    /** The words name this upload: the user's own photo («моє фото», «мене»), or what its caption said. */
+    fun namesUpload(text: String, caption: String): Boolean {
+        if (person.containsMatchIn(text)) return true
+        fun stems(t: String) = word.findAll(t.lowercase()).map { it.value.take(5) }.filter { it !in medium }.toSet()
+        return stems(caption).any { it in stems(text) }
     }
 
     /** Medium and command words shared by almost every request and caption. */

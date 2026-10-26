@@ -74,6 +74,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class ShellViewModel
@@ -318,8 +320,36 @@ constructor(
             notices.post(AppLanguageSettings.text(appContext, R.string.shell_chat_deleted))
         }
 
-    fun export(c: Conversation, json: Boolean, onResult: (String) -> Unit) =
-        viewModelScope.launch { onResult(ConversationExport.render(appContext, c, dao.history(c.id), json)) }
+    /** HIST-02: the chat's whole archive, its one renderer and its title as the file name (ConversationFiles). */
+    private val conversationFiles by lazy { dev.flak.ai.domain.history.ConversationFiles(appContext, dao, characters) }
+
+    /** The whole chat as a file named by its title, handed to the system share sheet. */
+    fun export(c: Conversation, format: dev.flak.ai.domain.files.FileFormat) = viewModelScope.launch {
+        runCatching {
+            val (artifact, _) = conversationFiles.export(c.id, format)
+            val shared = withContext(Dispatchers.IO) {
+                java.io.File(appContext.cacheDir, "exports/share/${dev.flak.ai.data.uid()}/${artifact.name}").apply {
+                    parentFile!!.mkdirs(); java.io.File(artifact.path).copyTo(this, overwrite = true)
+                }
+            }
+            // FlaK's own copy is only the source of this share: the shared copy is in the cache, under the chat's title.
+            java.io.File(artifact.path).delete()
+            dev.flak.ai.ui.components.shareFile(appContext, shared, format.mime)
+        }.onFailure { notices.post(AppLanguageSettings.text(appContext, R.string.common_export_failed), it.message.orEmpty(), Notices.Tone.ERROR) }
+    }
+
+    /** The name «Зберегти як…» offers: the chat's title with the format's extension. */
+    fun exportName(c: Conversation, format: dev.flak.ai.domain.files.FileFormat) = conversationFiles.fileName(conversationFiles.title(c), format)
+
+    /** The whole chat written to where the user picked (the system's document picker: no storage permission). */
+    fun exportTo(c: Conversation, format: dev.flak.ai.domain.files.FileFormat, uri: android.net.Uri) = viewModelScope.launch {
+        runCatching {
+            val (bytes, messages) = conversationFiles.render(c.id, format)
+            withContext(Dispatchers.IO) { appContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }
+            messages
+        }.onSuccess { n -> notices.post(AppLanguageSettings.text(appContext, R.string.file_export_done, exportName(c, format), n), tone = Notices.Tone.SUCCESS) }
+            .onFailure { notices.post(AppLanguageSettings.text(appContext, R.string.file_save_failed), it.message.orEmpty(), Notices.Tone.ERROR) }
+    }
 }
 
 /** The chat toolbar's New Chat keeps the active owner; only a main chat starts a main chat. */
@@ -572,6 +602,10 @@ private fun Shell(shell: ShellViewModel) {
                         val chats by shell.conversations.collectAsStateWithLifecycle()
                         val c = chats.find { it.id == current }
                         val workspaceVm: dev.flak.ai.ui.agents.AgentWorkspaceViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+                        var exportFormat by remember { mutableStateOf(dev.flak.ai.domain.files.FileFormat.TXT) }
+                        val chatFileTarget = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri: android.net.Uri? ->
+                            if (uri != null) c?.let { shell.exportTo(it, exportFormat, uri) }
+                        }
                         val zipTarget = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri: android.net.Uri? ->
                             val id = current
                             if (uri != null && id != null) workspaceVm.exportAll(id, uri)
@@ -597,7 +631,8 @@ private fun Shell(shell: ShellViewModel) {
                                 togglePin = { c?.let(shell::togglePin) },
                                 duplicate = { c?.let(shell::duplicate) },
                                 delete = { deleting = c },
-                                export = { json -> c?.let { shell.export(it, json) { text -> shareText(context, text) } } },
+                                export = { format -> c?.let { shell.export(it, format) } },
+                                saveAs = { format -> c?.let { chat -> exportFormat = format; runCatching { chatFileTarget.launch(shell.exportName(chat, format)) } } },
                                 workspace = c?.takeIf { it.kind == ConversationType.AGENT }?.let { chat ->
                                     { action: dev.flak.ai.ui.agents.WorkspaceAction ->
                                         if (action == dev.flak.ai.ui.agents.WorkspaceAction.EXPORT_ALL) zipTarget.launch(dev.flak.ai.ui.agents.AgentWorkspaceViewModel.zipName(chat.title))

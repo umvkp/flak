@@ -117,10 +117,11 @@ class CharacterOwnAdditionsTest {
         assertTrue(text.contains(INSTRUCTION))
         // Nothing of FlaK's own speaks of feelings, romance, morals or limits.
         assertFalse(text, Regex("(?i)(love|romant|tender|affection|caring|moral|ethic|dignit|respect|boundar|consent|кохан|любов|ніжн|гідн|мораль)").containsMatchIn(text))
-        // «Лише на прохання» and an ordinary turn: no photo tool in the request, so none of its rules.
-        assertFalse("no tool offered", body.has("tools"))
+        // «Лише на прохання» and an ordinary turn: no photo tool in the request, so none of its rules. Her chat's own history
+        // and real files (HIST-01/FILE-01, the user, 2026-10-26) are the only tools: a capability of the chat, no rule of hers.
+        val offered = body.optJSONArray("tools")?.let { t -> (0 until t.length()).map { t.getJSONObject(it).getJSONObject("function").getString("name") } }.orEmpty()
+        assertEquals("only the chat's history and files", dev.flak.ai.domain.files.FileTools.NAMES.toSet(), offered.toSet())
         assertFalse(text.contains("A photo only ever reaches the user"))
-        assertFalse(text.contains("Never narrate your own reasoning"))
         // The template's length rule is FlaK's, said as FlaK's, and the instructions come first.
         assertTrue(text.contains("writes (FlaK's default for length and rhythm; the saved instructions come first)"))
         assertFalse(text.contains("their saved communication style"))

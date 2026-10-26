@@ -474,6 +474,9 @@ class AppUiTest {
         }
         launch()
         seen("Джерела")
+        // TOOL-02: the reply's tools are one folded line above it; the step opens on a tap.
+        seen("Інструменти: пошук в інтернеті")
+        compose.onNodeWithText("Інструменти: пошук в інтернеті").performClick()
         seen("Шукаю: e-bike market 2026")
         shot("06_chat_rich")
         compose.onNodeWithText("Джерела").performClick()
