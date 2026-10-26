@@ -59,6 +59,7 @@ Designs of subsystems and plans; check DEVELOPMENT_PLAN.md for what is current.
 
 Each audit records the evidence and decisions of its day; later audits may supersede earlier findings.
 
+- [REPO_AUDIT_2026-10-26.md](REPO_AUDIT_2026-10-26.md): Аудит репозиторію 2026-10-26 (Git, GitHub, безпека, впорядкування)
 - [AUDIT_2026-10-26_FULL.md](AUDIT_2026-10-26_FULL.md): Повний аудит 2026-10-26 (після 8.1.4)
 - [AUDIT_2026-10-26.md](AUDIT_2026-10-26.md): Audit 2026-10-26: history, files, empty OpenRouter turns, Markdown
 - [BACKUP_AUDIT_2026-10-26.md](BACKUP_AUDIT_2026-10-26.md): Device backup audit, 2026-10-26 11:06 (Pixel 10, FlaK 8.1.3/236)
