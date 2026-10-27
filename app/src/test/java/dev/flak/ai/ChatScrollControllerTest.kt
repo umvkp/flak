@@ -163,6 +163,39 @@ class ChatScrollControllerTest {
     }
 
     /** A messenger chat: the user's message sent while reading above is at the end in the frame it appears. */
+    /**
+     * UI-40 (Pixel 10 8.1.9, Kirk, the user's recording: «екран гортається з ривками»): following the end, every new line of a
+     * streamed reply threw the thread up by its whole height in one frame. A reply that grows by a line at a time is followed over
+     * several frames, never more than half a line in one, and the end is reached once it stops growing.
+     */
+    @Test fun followingTheEndANewLineIsEasedInNeverThrownInOneFrame() {
+        show()
+        val newest = items.last().key
+        val line = 24
+        compose.mainClock.autoAdvance = false
+        var last = laidOutTop(newest)!!
+        val moves = mutableListOf<Int>()
+        for (lines in 1..8) {
+            grown[newest] = (240 + lines * line).dp
+            repeat(12) {
+                compose.mainClock.advanceTimeByFrame()
+                // The follower is a coroutine on the main looper: let what the frame posted run, as on the device.
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                val now = laidOutTop(newest)!!
+                moves += last - now
+                last = now
+            }
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val half = line * density / 2
+        assertTrue("the thread only moves up: $moves", moves.all { it >= 0 })
+        assertTrue("never more than half a line (${half}px) in a frame: $moves", moves.all { it <= half })
+        assertTrue("each line took several frames: $moves", moves.count { it > 0 } >= 8 * 3)
+        assertTrue("the end is reached", scroll.follow && scroll.atEnd)
+        assertEquals(listBottom - 20 * density, bottom(newest), 2f)
+    }
+
     @Test fun aMessengerChatShowsTheUsersMessageAtTheEndInTheFrameItAppears() {
         show(anchorTurns = false)
         readOlder()

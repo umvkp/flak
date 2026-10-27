@@ -20,6 +20,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.exp
 
 /**
  * The one owner of the chat list's position (docs/CHAT_UI_STABILIZATION.md §3, docs/BEHAVIOR_CONTRACTS.md UI-15).
@@ -208,7 +209,7 @@ class ChatScrollController(
     }
 
     /**
-     * The one writer that follows the end. A line or two is taken at once; a taller step — the «Пише…» row, a photo card,
+     * The one writer that follows the end. A line or two is eased in over the next frames ([easeToEnd]); a taller step — the «Пише…» row, a photo card,
      * an error card, the user's sent message in a messenger chat — glides up over an even tween (at once it threw the whole
      * thread by its height in one frame, SendScrollUiTest 4.2.0-rc.17). A drag cancels it.
      */
@@ -247,11 +248,34 @@ class ChatScrollController(
                         list.animateScrollBy(minOf(gap, room).toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
                         if (room < gap) { diag("follow off: shown from its beginning gap=$gap room=$room"); follow = false }
                     }
-                    else -> { diag("follow: step gap=$gap now=$now"); list.scrollBy(gap.toFloat()) }
+                    else -> { diag("follow: ease gap=$gap now=$now"); easeToEnd() }
                 }
             } catch (e: CancellationException) {
                 // The user's drag took the list over; a cancelled screen still ends here.
                 if (!currentCoroutineContext().isActive) throw e
+            }
+        }
+    }
+
+    /**
+     * Carries the list to a growing end over the next frames, each frame a part of what is left ([FOLLOW_TAU_S]), for as long as
+     * the end keeps growing. Taken at once, every new line of a streamed reply threw the thread up by its height in one frame,
+     * every 0.15–0.25 s, while the words above it faded in smoothly (UI-40, Pixel 10 8.1.9, Kirk: «екран гортається з
+     * ривками»; 51 of 70 moves in the user's recording were one whole line in one frame). A step that comes at once and is
+     * taller than [glideStepPx] — a card, a whole reply — is left to [followEnd]'s glide. The user's drag cancels it.
+     */
+    private suspend fun easeToEnd() {
+        list.scroll {
+            var last = withFrameNanos { it }
+            var left = 0f
+            while (true) {
+                val gap = if (follow && anchor == null) below() else 0
+                if (gap <= 0 || gap == Int.MAX_VALUE || gap - left > glideStepPx) break
+                val now = withFrameNanos { it }
+                val seconds = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                last = now
+                val step = maxOf(gap * (1f - exp(-seconds / FOLLOW_TAU_S)), minOf(gap.toFloat(), MIN_EASE_PX))
+                left = gap - scrollBy(step)
             }
         }
     }
@@ -351,6 +375,10 @@ class ChatScrollController(
         /** Past any item's height: the list stops at its end. */
         const val END = Int.MAX_VALUE / 4
         const val GLIDE_MS = 220
+        /** How fast the list catches up with a growing end: about two thirds of what is left in this time (s). */
+        const val FOLLOW_TAU_S = 0.09f
+        /** The least a frame of following moves (px), so the end is reached rather than approached forever. */
+        const val MIN_EASE_PX = 2f
         /** A user message this recent, the newest when the screen first sees it, is one just sent (a new chat's first message). */
         const val FRESH_SEND_MS = 10_000L
     }
