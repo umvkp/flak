@@ -277,6 +277,12 @@ private fun afterLinkDestination(text: CharSequence, n: Int, end: Int): Int {
 /** The longest `[label` held back while it may still become a link. */
 private const val MAX_PENDING_LABEL = 80
 
+/**
+ * The longest open code span the live tail shows as code (characters after its opener). An inline span names a call or a
+ * value; past this the run is more likely a lone backtick in prose than code still being typed (MD-13).
+ */
+private const val MAX_OPEN_CODE = 48
+
 /** A line that does not say yet what it is: a list, heading or quote marker without text, a table's first row. */
 private val PENDING_LINE = Regex("\\s{0,3}(?:[-=]+|[*_+]{1,2}|#{1,6}|\\d{1,9}[.)]?|>)\\s*")
 
@@ -318,9 +324,17 @@ internal fun liveTail(markdown: String): String {
     return text.substring(0, start) + closeOpenSpans(line)
 }
 
-/** Closes an inline code span and a `**` left open on the last line, before its trailing spaces. */
+/**
+ * Closes an inline code span and a `**` left open on the last line, before its trailing spaces.
+ *
+ * A backtick run opens a span only if the same run comes again, as CommonMark reads it: one that never does is text, and the
+ * next run opens instead. A run still open at the end may yet be closed, so it is shown as code while it is short
+ * ([MAX_OPEN_CODE]); longer, it is text until its closer comes. MD-13 (Pixel 10 8.1.11, DeepSeek): a lone «``» before
+ * «`isClosedForReceive`» streamed the rest of its paragraph in monospace for seconds, and the finished render made it prose.
+ */
 private fun closeOpenSpans(line: String): String {
     var code = 0
+    var openedAt = 0
     var strong = false
     var i = 0
     while (i < line.length) {
@@ -329,7 +343,14 @@ private fun closeOpenSpans(line: String): String {
             c == '\\' && code == 0 -> i += 2
             c == '`' -> {
                 val run = runLength(line, i, '`')
-                code = if (code == 0) run else if (code == run) 0 else code
+                when {
+                    code == 0 -> { code = run; openedAt = i + run }
+                    code == run -> code = 0
+                    // Inside a span whose closer is still to come in this line: a backtick of its text.
+                    hasRun(line, i + run, code) -> {}
+                    // The opener's run never comes again: it was text, and this run opens instead.
+                    else -> { code = run; openedAt = i + run }
+                }
                 i += run
             }
             code > 0 -> i++
@@ -346,9 +367,21 @@ private fun closeOpenSpans(line: String): String {
             else -> i++
         }
     }
+    if (code > 0 && line.length - openedAt > MAX_OPEN_CODE) code = 0
     if (code == 0 && !strong) return line
     val body = line.trimEnd()
     return body + "`".repeat(code) + (if (strong) "**" else "") + line.substring(body.length)
+}
+
+/** Whether a run of exactly [length] backticks comes at or after [from]. */
+private fun hasRun(text: String, from: Int, length: Int): Boolean {
+    var i = text.indexOf('`', from)
+    while (i >= 0) {
+        val run = runLength(text, i, '`')
+        if (run == length) return true
+        i = text.indexOf('`', i + run)
+    }
+    return false
 }
 
 private fun runLength(text: String, from: Int, c: Char): Int {

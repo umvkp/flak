@@ -234,6 +234,28 @@ class StreamRevealTest {
         assertEquals("only the last line", "**a\nb", liveTail("**a\nb"))
     }
 
+    /**
+     * MD-13 (Pixel 10 8.1.11, DeepSeek, Kotlin Channels): «returning ``» had no closing «``», so the finished render shows it as
+     * written, but the live tail closed it as a code span: the rest of the paragraph streamed in monospace for seconds, with
+     * «`isClosedForReceive`» in raw backticks, and turned back to prose when the paragraph ended. An opener whose run never
+     * comes again is text once another code span follows it, as CommonMark reads it.
+     */
+    @Test fun aLoneDoubleBacktickNeverTurnsTheRestOfAParagraphIntoCode() {
+        val prose = "On the receiving side, `tryReceive().getOrNull()` returning `` is ambiguous on purpose: it means either " +
+            "that the channel is momentarily empty or that it is closed, and if you care which, you check `isClosedForReceive` as well."
+        assertEquals("the paragraph as written", prose, liveTail(prose))
+        assertEquals("the span being typed after it is the one closed", prose.substringBefore("Receive`") + "`",
+            liveTail(prose.substringBefore("Receive`")))
+        val longer = prose.substringBefore(" or that it is closed")
+        assertEquals("a lone opener with a sentence after it is text", longer, liveTail(longer))
+        assertEquals("a short span just opened is still shown as code", "Call ``run``", liveTail("Call ``run"))
+        assertEquals("an inline call as long as the user's reply had", "chain `asFlow().map { parse(it) }.filter { it.isValid }`",
+            liveTail("chain `asFlow().map { parse(it) }.filter { it.isValid }"))
+        assertEquals("a double span with a backtick inside, closed", "Write `` `x` `` here", liveTail("Write `` `x` `` here"))
+        assertEquals("a double span still being typed with nothing after it", "Use ``a b``", liveTail("Use ``a b"))
+        assertEquals("a single backtick inside a double span", "Use `` a ` b `` here", liveTail("Use `` a ` b `` here"))
+    }
+
     @Test fun aLinkStillArrivingShowsAsItsText() {
         assertEquals("a label that may become a link waits", "Див. ", liveTail("Див. [сай"))
         assertEquals("Див. ", liveTail("Див. [сайт]"))
