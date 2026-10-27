@@ -95,6 +95,17 @@ Pixel 10, 2026-10-27, installed over 8.1.9 with data kept; one main-chat request
 - Not yet checked on the device: following the end while a reply streams (the reply had finished before the jump to the end), and the code block's tone on the phone.
 - Second request (DeepSeek, the jump to the end pressed while it streamed): the code block is #1B1E1E on the black page (MD-12 holds). Following moved up in every frame and never down, but 8.1.10 glided the reply 3–4 lines at a time every 0.24 s (`follow: glide gap=378…504`), so the thread pulsed; 38 frames in 25 s moved a line or more at once.
 
+## 8.1.13 (2026-10-27)
+
+From the user's backup FlaK-backup-2026-10-27-191043 (Ksyusha, «Дівчина духовна»):
+- ROUTE-20: a turn about a picture is the decision's to read from the conversation, and its answer stands; only a plain command for her picture skips it. «Фото класне киць )» and «Нехай бачить вона доросла вже» made photos on 8.1.12.
+- PHOTO-OFF-01: photos off → words in every chat, no error card.
+- ALT-01: «Альтернатива» streams, one editable field, «Створити» works unedited; the retry and other-generator buttons are gone.
+- CHR-17: a new realistic character has a will of their own (FlaK's default in «Правила поведінки», below the instructions and the relationship); stored profiles unchanged.
+- Open, needs the user's permission (frozen brief): «his t-shirt» in the brief's examples. Open, the user's choice: aion-3.5's ~5 s to first text (provider latency and its own reasoning).
+
+8.1.13/246: APK SHA-256 `6b6e4c671b63ad7140cf4e17f0296089c15e16d413ed00aeef317871685449ac` (GriM v2), in `releases/FlaK-8.1.13/`. Full suite 2321 (3 skipped), lint 0 errors. Installed on Pixel 10 over 8.1.12 (data kept) at 20:38; not opened then (the user was in another app), so the new behaviour is not yet checked on the device. Branch pushed and GitHub Release `v8.1.13` (with 8.1.7–8.1.12); `main` gets it through a pull request the user merges.
+
 ## 8.1.12 (2026-10-27)
 
 - MD-13: a backtick run whose run never comes again is text once another code span follows it (CommonMark's reading), and an open span past 48 characters is text until its closer comes (`closeOpenSpans`, `MAX_OPEN_CODE` in `StreamReveal.kt`; both renderers take `liveTail`). The 8.1.11 device paragraph is the test (`StreamRevealTest.aLoneDoubleBacktickNeverTurnsTheRestOfAParagraphIntoCode`, fails on 8.1.11).

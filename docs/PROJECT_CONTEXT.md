@@ -1,6 +1,6 @@
 # FlaK — project context (entry point for a new session)
 
-Written 2026-10-23 (updated 2026-10-24) from the repository, its documents, the git history and the previous Claude session's transcript. It points to the documents that hold the details; it does not repeat `AGENTS.md`.
+Written 2026-10-23 (updated 2026-10-27) from the repository, its documents, the git history and the previous Claude session's transcript. It points to the documents that hold the details; it does not repeat `AGENTS.md`.
 
 ## What FlaK is
 
@@ -14,9 +14,13 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 - Model choice: `ModelResolver` (`domain/context/Scope.kt`) is the one owner; the chat screen and its requests use the same rules (MODEL-01).
 - Regression barrier: `docs/BEHAVIOR_CONTRACTS.md` (each contract names its test). The frozen photo pipeline: `docs/PHOTO_FREEZE.md` (`MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText`).
 
-## Where the work stands (2026-10-25)
+## Where the work stands (2026-10-27)
 
-- Released: 8.0.14/230 on `main` and `origin/main`, GitHub Release `v8.0.14` (Latest; `v8.0.12`, `v8.0.13` beside it), installed on Pixel 10. Full suite 2217 (2 measurement tools skipped), lint 0 errors.
+- Latest: 8.1.13/246, GitHub Release `v8.1.13` (Latest; it also carries 8.1.7–8.1.12, never released alone), installed on Pixel 10 over 8.1.12 (data kept). Full suite 2321 (3 skipped), lint 0 errors. `main` has 8.1.9 and the repository hygiene (PRs umvkp/flak#4 and umvkp/flak#3); 8.1.10–8.1.13 come into `main` through a pull request the user merges.
+- 8.1.13 (2026-10-27): the photo route reads the conversation, not words (ROUTE-20: «Фото класне киць» made two photos), photos off are answered in words (PHOTO-OFF-01), «Альтернатива» streams with one editable field (ALT-01), a new realistic character has a will of its own (CHR-17). Open: «his t-shirt» in the frozen brief's examples (needs the user's permission).
+- 8.1.10–8.1.12: a following reply eased in and at a steady pace (UI-40), a code block apart from the page (MD-12), a lone backtick run never streams a paragraph as code (MD-13).
+- 8.1.7–8.1.9: files as ChatGPT draws them (FILE-08), file metadata cleaned before it leaves FlaK (META-01, `docs/METADATA.md`), Kirk's report once (AGT-18), table column rules (MD-11), a readable XLSX (XLSX-01).
+- 8.1.0–8.1.6: ChatGPT's text size and accent themes (UI-32…37), the chat's whole history (HIST-01/02), real files (FILE-02…07), Markdown safety and links (MD-02…10), the last two days verbatim (CTX-17).
 - 8.0.10–8.0.14 (2026-10-24/25): the character photo pipeline — the prompt half as long (IMG-66), one scene brief and «Модель для опису фото» (IMG-67), the alternative by dressed or not (IMG-68), FLUX without negations (IMG-69), JPEG references for OpenAI (IMG-70), nobody unasked in her pose (IMG-71: a dog), no «phone snapshot» (IMG-72: a smartphone frame). Frozen pipeline tag `photo-frozen-8.0.14`. `docs/AUDIT_2026-10-23.md` §§ 14–16.
 - 8.0.0–8.0.9 (2026-10-23/24): the new identity (BRAND-01), the user's video (VIDEO-01/02), voice messages (VOICE-01/02), the previous session's UI-28/PRO-01/IMG-61/UI-29 and AGT-06 brought into `main`, compact menus (UI-31), Google's «not registered» named (GOOGLE-01), her look with field names (IMG-63), standing requests every turn (MEM-16), swearing never a repeated word (REP-05), repeated phrases named whole and the language's words never (REP-06), the character list continues her chat (CHAT-03), the brief in the camera's words (IMG-64), «Альтернатива» rewrites the wardrobe line (IMG-65), cleanup warnings with counts (CLEAN-01), «так» to her photo question (ROUTE-18). Audits of the two days: `docs/AUDIT_2026-10-23.md` §§ 1–13.
 - Roadmap blocks: `DEVELOPMENT_PLAN.md`; release history: `HANDOFF.md`, `CHANGELOG.md`.

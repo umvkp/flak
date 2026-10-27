@@ -1,3 +1,10 @@
+## 8.1.13 (2026-10-27, VERSION_CODE 246): the conversation reads the photo; photos off are words; the alternative streams; a realistic character's will
+
+- From the user's backup FlaK-backup-2026-10-27-191043 (Ksyusha, «Дівчина духовна»). ROUTE-20: without the decision only a plain command makes her photo (`MultimodalIntentRouter.plainPictureCommand`); an asked decision's answer stands; it is told whether her last photo is among the lines it reads. PHOTO-OFF-01: photos off are a text turn in every chat. ALT-01: «Альтернатива» streams, one editable field, «Створити» works unedited, IMG-05 holds. CHR-17: a new realistic character's «Правила поведінки» is `CharacterTemplateText.WILL`; stored profiles unchanged.
+- Open: «his t-shirt pulled up to her waist» in the frozen brief's examples is the likely source of «в твоїй футболці» (needs the user's permission). «Дівчина духовна»'s ~5 s to the first text is AionLabs and aion-3.5's own reasoning; FlaK's own work ~0.3 s. Existing characters did not get WILL.
+- APK SHA-256 `6b6e4c671b63ad7140cf4e17f0296089c15e16d413ed00aeef317871685449ac` (GriM v2), `releases/FlaK-8.1.13/`; full suite 2321 (3 skipped), lint 0. Installed on Pixel 10 over 8.1.12 at 20:38 (data kept), not yet checked there. GitHub Release `v8.1.13` (with 8.1.7–8.1.12) on the user's «закоміть все онови всю документацію і залий на гітхаб а також останню версію в реліз».
+- 8.1.4–8.1.12 are described in `AGENTS.md` → Changelog and `CHANGELOG.md`; `main` holds 8.1.9.
+
 ## 8.1.3 (2026-10-25, VERSION_CODE 236): wanting to see her reaches the decision
 
 - ROUTE-19 (`CharacterIntentDecisionPolicy.needsModel`): with her photo active (`hasActiveImage && activeImageIsCharacter`), `afterPhotoCue` reaches the decision after a line of words too; `laterOrInPerson` stays talk. Test `seeingHerWhileHerPhotoIsActiveReachesTheDecision`.
