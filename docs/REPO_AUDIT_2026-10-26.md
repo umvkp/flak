@@ -103,3 +103,94 @@
 5. Push коміту 8.1.7 і тегу `photo-frozen-8.1.7`.
 6. Увімкнення Dependabot alerts і secret scanning (якщо тариф дозволяє); опис і topics репозиторію; ліцензія.
 7. Перегляд і злиття цього PR.
+
+## 6. Повторний аудит 2026-10-27
+
+Мета: звести PR #3 (впорядкування) і PR #4 (8.1.7–8.1.9) так, щоб їх можна було злити без конфліктів. Їхнє поєднання перевірено тестами, а README й індекс документації оновлено до 8.1.9.
+
+### Резервна копія
+
+Копія лежить у `/Users/grim/Desktop/FLAK-GIT/backups/git-2026-10-27-repo-audit/`:
+
+| Файл | Що містить |
+|---|---|
+| `flak-all.bundle` | Усі посилання; `git bundle verify` повідомив, що бандл цілий |
+| `dot-git.tar` | Увесь `.git` разом зі stash |
+| `refs.txt` | 71 ref |
+| `stash.txt` | 4 stash |
+| `worktrees/*.tar` | Робочі файли 6 інших worktree, без `.git`, `build` і кешів |
+| `SHA256SUMS`, `worktrees/SHA256SUMS` | Контрольні суми; усі збігаються |
+
+Стан до змін:
+
+| Гілка | SHA |
+|---|---|
+| `main` = `origin/main` | `133c97a8` |
+| PR #4 `claude/flak-context-recovery-64b3a4` | `805189fe` |
+| PR #3 `chore/repo-hygiene` | `07620255` |
+
+### Що знайдено
+
+Git:
+- усі 51 тег є на `origin`, і неопублікованих комітів немає;
+- `git fsck --no-dangling` пройшов без помилок;
+- лишаються 4 старі stash: `chatgpt-chat-wip-a81c17`, `rc5-actions-test`, `rc5-actions-fix`, `local-wip-before-helper`;
+- віддаленого репозиторію `previous-origin` (`velme-arch/flak`) більше не існує;
+- 5 локальних гілок уже злиті в `main`:
+  - `claude/flak-context-restoration-18460b`;
+  - `claude/flak-development-continuation-cdcb48` (її upstream зник);
+  - `claude/flak-stability-photo-errors-9d5f14`;
+  - `codex/context-pipeline-rc29`;
+  - `codex/context-pipeline-refactor`.
+
+Безпека:
+- у всій історії є лише один рядок, схожий на ключ: навмисно фальшивий ключ у `app/src/test/java/dev/flak/ai/PrivacyBoundaryTest.kt:98`;
+- у жодному коміті немає keystore, `.env`, баз даних, APK чи `local.properties`;
+- найбільший blob — `luma_launcher_art.png`, 1.26 MB.
+
+GitHub:
+- GitHub Actions падає за 3–4 с через білінг акаунта;
+- захист гілок недоступний на поточному тарифі (403, «Upgrade to GitHub Pro»);
+- Dependabot alerts і secret scanning вимкнені;
+- 8.1.7–8.1.9 не мають релізів, тому Latest лишається v8.1.6;
+- `v8.1.3` — легкий (lightweight) тег. Він історичний, тож його не змінювали.
+
+### Що зроблено
+
+| Коміт | Зміна |
+|---|---|
+| `19cdaa7f` (PR #4) | Перевірка 8.1.9 на Pixel 10 записана в `AGENTS.md` і `DEVELOPMENT_PLAN.md` |
+| `3a0cf29b` | PR #4 злито в гілку PR #3 комітом злиття, без переписування історії |
+| `5d27fb11` | `tools/check_md_links.py` перевіряє всі 93 сторінки Markdown, крім тестових фікстур; 0 битих посилань |
+| `12383ce1` | README й `docs/README.md` описують 8.1.9: метадані файлів, картки файлів, таблиці XLSX, стан версій. Додано знімок налаштувань метаданих |
+| `e503087d` | У `CONTRIBUTING.md` описано правила версій, тегів і шаблон нотаток до релізу |
+
+Через `gh` також встановлено опис репозиторію і topics: `ai-chat`, `android`, `android-app`, `byok`, `jetpack-compose`, `kotlin`, `llm`, `openrouter`.
+
+### Перевірка
+
+Гілка 8.1.9 (`19cdaa7f`):
+- `testDebugUnitTest`: 2308 тестів, 0 падінь, 3 пропущені;
+- `lintDebug`: 0 помилок, 95 попереджень;
+- `assembleDebug`: збірка пройшла.
+
+Поєднання PR #3 і PR #4 (`e503087d`), окремий тимчасовий worktree:
+- ті самі завдання: 2308 тестів, 0 падінь, 3 пропущені; lint — 0 помилок, 95 попереджень; збірка пройшла;
+- порівняно з `origin/main` нічого не видалено й не перейменовано;
+- поверх PR #4 гілка PR #3 змінює лише файли репозиторію: документацію, CI, шаблони й конфіги. Коду застосунку вона не торкається.
+
+### Порядок злиття
+
+`main` ⊂ PR #4 ⊂ PR #3. Обидва PR зливаються fast-forward.
+
+1. Спершу злити PR #4.
+2. Потім злити PR #3. Після цього його diff і перевірка назв комітів покривають лише коміти впорядкування.
+
+### Потребує підтвердження власника
+
+1. Злиття PR #4 і PR #3.
+2. GitHub Release v8.1.9. До нього ввійдуть 8.1.7 і 8.1.8.
+3. Видалення 5 злитих гілок, 4 stash і віддаленого `previous-origin`. Усе це збережено в резервній копії.
+4. Білінг GitHub Actions.
+5. Dependabot alerts і secret scanning.
+6. Ліцензія.
