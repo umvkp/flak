@@ -37,7 +37,8 @@ The interface is available in English, Ukrainian and Russian. Any other system l
   - After a provider refusal, «Альтернатива» suggests a revised prompt.
 - **Files**
   - Models create DOCX, PDF, RTF, HTML, XLSX, CSV/TSV, JSON, XML, YAML and plain text.
-  - Each file is checked before it is stored, then shown as a card to open, save or share.
+  - Each file is checked before it is stored, then shown under the reply as a card to open, save or share.
+  - A spreadsheet has a bordered, wrapping grid and a frozen header with a filter.
 - **Web search** — you choose the search and page-reading services.
 - **Google** — Drive, Docs and Sheets.
   - Reading is always available.
@@ -51,10 +52,17 @@ The interface is available in English, Ukrainian and Russian. Any other system l
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/chat-text-specimen-dark.png" alt="A reply with headings, lists, a quote, a table and a code block" width="300">
+  <img src="docs/screenshots/chat-text-specimen-dark.png" alt="A reply with headings, lists, a quote, a table and a code block" width="280">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/settings-file-metadata-dark.png" alt="Settings: the file metadata switches" width="280">
 </p>
 
-A main-chat reply with headings, lists, a quote, a table and a code block. It uses the dark theme and is rendered from a test fixture.
+| Screenshot | What it shows |
+|---|---|
+| Left | A main-chat reply with headings, lists, a quote, a table and a code block, rendered from a test fixture. |
+| Right | Settings → Privacy → File metadata on a Pixel 10 (8.1.9). |
+
+Both use the dark theme.
 
 ## Architecture
 
@@ -93,7 +101,7 @@ Generation runs in an application-scope coroutine under a foreground service. A 
 Signed APKs are attached to [GitHub Releases](https://github.com/umvkp/flak/releases). To update, install the new APK over the installed one; your data is kept:
 
 ```bash
-adb install -r FlaK-8.1.6.apk
+adb install -r FlaK-<version>.apk
 ```
 
 Never uninstall the app or clear its data in order to update.
@@ -171,13 +179,23 @@ More in [docs/TESTING.md](docs/TESTING.md).
 - **App lock:** fingerprint or the device credential. While the lock is on, `FLAG_SECURE` hides FlaK from Recents and from screenshots.
 - **Notifications:** hidden on the lock screen.
 - **Untrusted input:** tool results and web pages cannot widen what a request may do (`ToolPrivacyBoundary`).
+- **File metadata:**
+  - Before a file goes to a model or is shared, FlaK removes from a copy of it the location, device, author, dates and hidden fields. The user's own file is not changed.
+  - Covered: photos, video and audio, and Office, OpenDocument, PDF and RTF documents.
+  - A file FlaK cannot clean, such as a signed document, is not sent without the user's decision.
+  - Details: [docs/METADATA.md](docs/METADATA.md).
 - **Content:** FlaK adds no content filter of its own ([docs/CONTENT_POLICY.md](docs/CONTENT_POLICY.md)). It keeps its child-safety, privacy and spending guards.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Status
 
-The latest release is **8.1.6** (version code 239): 2275 tests (3 skipped), 0 lint errors. Each release is described in [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
+| | Version | Tests | Lint |
+|---|---|---|---|
+| Latest GitHub Release | **8.1.6** (code 239) | 2275 (3 skipped) | 0 errors |
+| Source | **8.1.9** (code 242) | 2308 (3 skipped) | 0 errors |
+
+The source version has been checked on a Pixel 10. Versions 8.1.7–8.1.9 have not been released yet. Each version is described in [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 GitHub Actions is not running at the moment because of the account's billing. Checks run locally before every release.
 
