@@ -438,18 +438,20 @@ suspend fun saveImageToGallery(context: Context, file: File, declaredMime: Strin
         uri
     }
 
-/** Shares a stored image ("mime|path") with the system sheet. */
+/** Shares a stored image ("mime|path") with the system sheet, through [shareFile]'s metadata gate. */
 fun shareImageFile(context: Context, value: String) {
     val file = File(value.substringAfter('|'))
     if (!file.isFile) return
-    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    context.startActivity(
-        Intent.createChooser(Intent(Intent.ACTION_SEND).setType(sniffImageMime(file, value.substringBefore('|'))).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), AppLanguageSettings.text(context, R.string.common_share))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
+    val mime = sniffImageMime(file, value.substringBefore('|'))
+    kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch { runCatching { shareFile(context, file, mime) } }
 }
 
-suspend fun shareFile(context: Context, file: File, mime: String) {
+/**
+ * Every file FlaK hands to the share sheet goes through [dev.flak.ai.domain.privacy.ExportGate]: a cleaned copy when
+ * «Очищати експортовані файли» is on, nothing when the user declined to share a file that could not be cleaned.
+ */
+suspend fun shareFile(context: Context, original: File, mime: String) {
+    val file = dev.flak.ai.domain.privacy.ExportGate.prepare(context, original) ?: return
     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     withContext(Dispatchers.Main) {
         context.startActivity(

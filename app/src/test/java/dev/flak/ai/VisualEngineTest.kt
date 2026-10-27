@@ -73,6 +73,9 @@ class VisualEngineTest {
     @Volatile private var runtimeClaim = false
     @Volatile private var failImages = false
     @Volatile private var uploadDecision = JSONObject().put("kind", "NONE")
+    /** A scripted upload decision that reads its request; null answers [uploadDecision]. */
+    @Volatile private var uploadDecider: ((String) -> JSONObject)? = null
+    @Volatile private var referenceBrief = JSONObject()
 
     private fun png(): ByteArray {
         val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
@@ -92,6 +95,8 @@ class VisualEngineTest {
         runtimeClaim = false
         failImages = false
         uploadDecision = JSONObject().put("kind", "NONE")
+        uploadDecider = null
+        referenceBrief = JSONObject()
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
@@ -103,7 +108,8 @@ class VisualEngineTest {
                     val default = Fixtures.characterDecision(body)
                     plain(Fixtures.withSubject(JSONObject((worldDecision ?: if (body.contains("Successful active Character photo: true")) continuationDecision ?: default else default).toString()), body).toString())
                 }
-                body.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") -> plain(uploadDecision.toString())
+                body.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") -> plain((uploadDecider?.invoke(body) ?: uploadDecision).toString())
+                body.contains("REFERENCE_BRIEF") -> plain(referenceBrief.toString())
                 body.contains("RUNTIME_TRUTH_CHECK") -> plain(JSONObject().put("unsupported_runtime_claim", runtimeClaim).toString())
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(sceneBrief.toString())
                 body.contains("VISUAL_BRIEF") -> plain(visualBrief.toString())
@@ -683,6 +689,88 @@ class VisualEngineTest {
         // Words that name the upload keep it the base.
         val own = send(c, "Зроби моє фото чітким")
         assertEquals("CONVERSATIONAL_EDIT_BASE", meta(own).getJSONObject("visual").getJSONObject("trace").getString("referentResolutionSource"))
+    }
+
+    /** The main chat's photo with the model's own description, as `executeToolImage` routes `generate_image`. */
+    private fun toolPhoto(c: Conversation, user: Message, args: JSONObject) = runBlocking {
+        val answer = Message(conversationId = c.id, role = "assistant", status = "ToolCall")
+        dao.save(answer)
+        visualEngine.execute(conversationResolver.resolve(c.id), RoutedIntent(ImageIntent.GENERATE_IMAGE, 1.0, "model called generate_image"),
+            user, answer.id, provider to model, toolArgs = args, userAction = false)
+    }
+
+    private fun upload(c: Conversation, text: String, name: String): String {
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, name).apply { writeBytes(png()) }
+        seed(c, "user", "")
+        runBlocking { dao.save(dao.history(c.id).last().copy(text = text, images = JSONArray(listOf("image/png|${photo.absolutePath}")).toString())) }
+        return photo.absolutePath
+    }
+
+    /**
+     * IMG-76 (backup 2026-10-26, main chat 20:19): two uploads, the user's long request to turn «the attached photo» into four
+     * profile pictures, the assistant's question, «Так». The model made four `generate_image` calls, each describing «the
+     * exact same young woman from the attached source photo». FlaK asked whether the turn meant an upload four times, showing
+     * the helper only «Так»: two pictures went without her photo, one with it, the fourth failed «Уточніть зображення». One
+     * turn has one answer, and the helper reads the description being drawn and the message «Так» agrees to.
+     */
+    @Test
+    fun everyPictureOfOneTurnUsesTheSameUploadChosenFromWhatIsDrawn() {
+        val c = chat(Conversation())
+        upload(c, "Згенеруй її стоячи в кімнаті прямо.", "first-upload.png")
+        val latest = upload(c, "", "latest-upload.png")
+        seed(c, "user", "Transform the attached casual photo into a standout profile picture covering ALL FOUR vibes: warm candid, adventurous outdoor, city evening, cozy indoors.")
+        seed(c, "assistant", "Запускаю всі чотири віби?")
+        seed(c, "user", "Так")
+        val user = runBlocking { dao.history(c.id).last() }
+        var bare = 0
+        uploadDecider = { body ->
+            if (body.contains("the exact same young woman from the attached source photo") && body.contains("ALL FOUR vibes"))
+                JSONObject().put("kind", "IDENTITY").put("index", 2)
+            else JSONObject().put("kind", if (bare++ % 2 == 0) "NONE" else "AMBIGUOUS")
+        }
+        val subject = "the exact same young woman from the attached source photo: long dark-brown wavy hair of the same length, texture and parting, brown eyes, " +
+            "identical face geometry, nose, lips, jawline, skin tone with her real freckles and moles, same apparent age; standing upright, wearing the same white lace-trimmed camisole"
+        val scenes = listOf("warm candid: a small neighbourhood cafe by a big window", "adventurous outdoor: a grassy coastal overlook",
+            "city evening: an outdoor terrace at blue hour", "cozy indoors: a snug lived-in room at home")
+        val before = imageBodies().size
+        val outcomes = scenes.map { scene ->
+            toolPhoto(c, user, JSONObject().put("intent", "new").put("subject", subject).put("scene", scene)
+                .put("style", "photorealistic candid snapshot taken by a friend on a phone, portrait orientation, natural light only"))
+        }
+        assertTrue(outcomes.all { it.images.isNotEmpty() })
+        assertEquals(4, imageBodies().size - before)
+        val decisions = bodies.filter { it.second.contains("CONVERSATIONAL_USER_PHOTO_REFERENCE_DECISION") }
+        assertEquals("one decision for the turn", 1, decisions.size)
+        val snapshots = runBlocking { visual.allSnapshots(c.id) }.takeLast(4)
+        snapshots.forEachIndexed { i, snapshot ->
+            assertEquals("USER_REFERENCE", JSONArray(snapshot.references).getString(0))
+            // The model's description reaches the generator whole, not the user's «Так».
+            assertTrue(snapshot.prompt, snapshot.prompt.contains(subject))
+            assertTrue(snapshot.prompt, snapshot.prompt.contains(scenes[i]))
+            assertFalse(snapshot.prompt, snapshot.prompt.startsWith("Так"))
+            assertTrue(snapshot.prompt.contains("identity only"))
+        }
+        assertTrue(imageBodies().takeLast(4).all { it.contains("filename=\"reference-0.png\"") })
+        assertTrue(latest.isNotBlank())
+    }
+
+    /**
+     * IMG-77 (backup 2026-10-26, main chat 20:11): «Setting: a room» and «Do not show: a room» in one prompt. The lock took
+     * this request's own description for the chat's old scene and named it as replaced by the attached photo's bedroom.
+     */
+    @Test
+    fun aPromptNeverForbidsWhatItAsksToShow() {
+        val c = chat(Conversation())
+        val photo = File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "room-source.png").apply { writeBytes(png()) }
+        dao.let { runBlocking { it.save(Message(conversationId = c.id, role = "user", text = "Згенеруй її стоячи в кімнаті прямо.", images = JSONArray(listOf("image/png|${photo.absolutePath}")).toString())) } }
+        val user = runBlocking { dao.history(c.id).last() }
+        referenceBrief = JSONObject().put("subject", "a young woman").put("outfit", "black long-sleeved ribbed knit top")
+            .put("scene", "bedroom with white bed, photo collage wall, desk with white tulips").put("lighting", "soft warm indoor light")
+        toolPhoto(c, user, JSONObject().put("intent", "new").put("subject", "her").put("scene", "a room").put("action", "standing upright"))
+        val prompt = runBlocking { visual.allSnapshots(c.id) }.last().prompt
+        assertTrue(prompt, prompt.contains("a room"))
+        val forbidden = prompt.substringAfter("Do not show:", "").substringBefore(".")
+        assertFalse(prompt, forbidden.contains("a room"))
     }
 
     @Test

@@ -346,6 +346,10 @@ data class AttributeLock(
          * @param stored the scene this chat had so far (continuity), lowest priority
          * @param strict add drift opposites of the locked values (sweater for a tank top, …)
          */
+        /** [text] says [item] as a whole word or phrase. */
+        private fun names(text: String, item: String) = text.isNotBlank() &&
+            Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(item) + "(?![\\p{L}\\p{N}])").containsMatchIn(text)
+
         fun build(
             explicit: ExplicitAttributes.Found,
             reference: ReferenceBrief?,
@@ -353,6 +357,8 @@ data class AttributeLock(
             stored: StoredScene,
             mood: String,
             strict: Boolean,
+            /** The prompt the lock is added to: what it asks to show is never also «not this» (IMG-77). */
+            shown: String = "",
         ): AttributeLock {
             val src = linkedMapOf<String, String>()
             fun pick(name: String, user: String, ref: String?, old: String): String =
@@ -391,7 +397,7 @@ data class AttributeLock(
                 // — the stored scene said the same in other words, so the whole-string check above
                 // read it as replaced, and the generator got «show X» and «do not show X» at once.
                 avoid = avoid.flatMap { it.split(',') }.map { it.trim() }
-                    .filter { a -> a.isNotBlank() && !all.contains(a.lowercase()) && kept.none { v -> SameThing.overlaps(a, v) } }
+                    .filter { a -> a.isNotBlank() && !all.contains(a.lowercase()) && kept.none { v -> SameThing.overlaps(a, v) } && !names(shown, a) }
                     .distinct().take(12),
                 sources = src,
                 referenceRoles = if (reference != null) roles else emptyList(),

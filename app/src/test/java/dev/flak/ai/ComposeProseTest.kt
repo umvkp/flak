@@ -11,6 +11,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import dev.flak.ai.domain.GenerationState
 import dev.flak.ai.ui.chat.*
 import dev.flak.ai.ui.theme.FlakTheme
+import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -67,7 +68,33 @@ class ComposeProseTest {
         val h = proseElements("## Підсумок", styles).single()
         assertEquals("Підсумок", h.text.text)
         assertEquals(2, h.heading)
-        assertEquals("•  ☑ готово\n•  ☐ ні", proseAnnotated("- [x] готово\n- [ ] ні", styles).text)
+        // The box is the item's marker, as ChatGPT draws a task; «•» and «☐» together were two markers (Pixel 10, 8.1.6).
+        assertEquals("☑  готово\n☐  ні", proseAnnotated("- [x] готово\n- [ ] ні", styles).text)
+        assertEquals("1.  ☐ крок", proseAnnotated("1. [ ] крок", styles).text)
+    }
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun tasksAndNestedQuotesAsDrawn() {
+        val reply = dev.flak.ai.data.Message(id = "r", conversationId = "c", role = "assistant", status = "Completed", created = 1,
+            text = "- [x] готово\n- [ ] ще ні\n\n> Цитата зовні\n>\n> > Цитата всередині, довша, щоб перенестися на другий рядок тексту\n> >\n> > і її другий абзац\n>\n> Знову зовні")
+        compose.setContent {
+            FlakTheme(mode = "Dark") {
+                androidx.compose.material3.Surface {
+                    CompositionLocalProvider(LocalComposeProse provides true) {
+                        AssistantMessage(ChatItem.Assistant(reply, emptyList(), true), false, {}, {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("готово", substring = true).assertExists()
+        compose.onRoot().captureRoboImage("build/screens/prose_tasks_quotes.png")
+    }
+
+    /** A quote inside a quote has its own bar (Pixel 10, 8.1.6: the fixture's nested quote had one). */
+    @Test fun aNestedQuoteKnowsHowDeepItIs() {
+        val e = proseElements("> зовні\n>\n> > всередині\n>\n> знову зовні", styles)
+        assertEquals(listOf("зовні" to 1, "всередині" to 2, "знову зовні" to 1), e.map { it.text.text to it.quote })
+        assertEquals(0, proseElements("текст", styles).single().quote)
     }
 
     private fun urls(t: androidx.compose.ui.text.AnnotatedString) =

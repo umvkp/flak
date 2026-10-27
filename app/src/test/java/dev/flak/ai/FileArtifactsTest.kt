@@ -86,6 +86,28 @@ class FileArtifactsTest {
         assertTrue(parts.containsKey("xl/worksheets/sheet2.xml"))
     }
 
+    // XLSX-01 (Kirk, 2026-10-26): his workbook had no borders, no wrap and columns up to 60 characters, so a source ran into
+    // the date beside it. Every cell is bordered and wraps, the header is bold on a fill, stays in view and filters.
+    @Test fun xlsxIsAGridWithAHeaderThatStaysAndFilters() {
+        val sheets = Sheets.of(StrictJson.parse("""[{"name":"Події Києва","rows":[["Дата","Подія","Джерело"],[{"date":"2026-10-12"},"${"Довгий опис події ".repeat(8)}"],["13.10","Влучання","знімок, 20:01 UTC"]]},{"name":"s","rows":[[1,2]]}]"""))
+        val parts = zipEntries(FileArtifacts.render(FileFormat.XLSX, "Кірк", "", sheets))
+        val styles = parts.getValue("xl/styles.xml")
+        assertTrue("the default style has a border and wraps at the top", styles.contains("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment wrapText=\"1\" vertical=\"top\"/></xf>"))
+        assertTrue("the header is bold on a fill", styles.contains("fontId=\"1\" fillId=\"2\" borderId=\"1\""))
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        assertTrue("the header row stays in view", sheet.contains("<pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>"))
+        assertTrue("the columns filter", sheet.contains("<autoFilter ref=\"A1:C3\"/>"))
+        assertTrue("a short row is padded, so the grid has no gap", sheet.contains("<c r=\"C2\"/>"))
+        assertTrue("a long text wraps in a column of at most 50", sheet.contains("<col min=\"2\" max=\"2\" width=\"50\" customWidth=\"1\"/>"))
+        assertTrue(sheet.indexOf("<sheetViews>") < sheet.indexOf("<cols>") && sheet.indexOf("</sheetData>") < sheet.indexOf("<autoFilter"))
+        assertTrue(parts.getValue("xl/workbook.xml").contains("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">&apos;Події Києва&apos;!\$A\$1:\$C\$3</definedName>") ||
+            parts.getValue("xl/workbook.xml").contains("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">'Події Києва'!\$A\$1:\$C\$3</definedName>"))
+        val second = parts.getValue("xl/worksheets/sheet2.xml")
+        assertFalse("a sheet without a header row has no frozen pane or filter", second.contains("<pane") || second.contains("<autoFilter"))
+        // Kept beside the screenshots to open in LibreOffice or Excel.
+        java.io.File("build/screens").apply { mkdirs() }.resolve("xlsx_grid.xlsx").writeBytes(FileArtifacts.render(FileFormat.XLSX, "Кірк", "", sheets))
+    }
+
     @Test fun jsonIsStrictAndKeptAsWritten() {
         val good = """{"текст":"лапки \" і\nрядок","масив":[1,2.50,-3e2],"обʼєкт":{"так":true,"ні":null},"число":12345678901234567890}"""
         val bytes = FileArtifacts.render(FileFormat.JSON, "d", "```json\n$good\n```")

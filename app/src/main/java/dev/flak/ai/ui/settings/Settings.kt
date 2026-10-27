@@ -1266,6 +1266,30 @@ private fun PrivacySection(vm: SettingsViewModel) {
             SettingsRow(stringResource(R.string.settings_privacy_search_label), bullet(stringResource(R.string.e9_settings_privacy_search, settings["searchEndpoint"] ?: "https://api.tavily.com/search")), chevron = false)
             SettingsRow(stringResource(R.string.settings_privacy_sources_label), bullet(stringResource(R.string.e9_settings_privacy_sources)), chevron = false)
         }
+        MetadataGroup(settings) { k, v -> vm.set(k, v) }
+    }
+}
+
+/** Settings → Конфіденційність → Метадані файлів (the user, 2026-10-26): [MetadataPolicy] and the latest cleanings of this process. */
+@Composable
+internal fun MetadataGroup(settings: Map<String, String>, set: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val reports by dev.flak.ai.domain.privacy.MetadataSanitizer.reports.collectAsStateWithLifecycle()
+    fun on(key: String) = settings[key] != "false"
+    val auto = on(dev.flak.ai.domain.privacy.MetadataPolicy.AUTO)
+    SettingsGroup(stringResource(R.string.meta_group), footer = stringResource(R.string.meta_footer)) {
+        SettingsSwitch(stringResource(R.string.meta_auto), stringResource(R.string.meta_auto_hint), auto, modifier = Modifier.testTag("meta-auto")) { set(dev.flak.ai.domain.privacy.MetadataPolicy.AUTO, it.toString()) }
+        SettingsSwitch(stringResource(R.string.meta_photos), stringResource(R.string.meta_photos_hint), on(dev.flak.ai.domain.privacy.MetadataPolicy.PHOTOS), enabled = auto) { set(dev.flak.ai.domain.privacy.MetadataPolicy.PHOTOS, it.toString()) }
+        SettingsSwitch(stringResource(R.string.meta_videos), stringResource(R.string.meta_videos_hint), on(dev.flak.ai.domain.privacy.MetadataPolicy.VIDEOS), enabled = auto) { set(dev.flak.ai.domain.privacy.MetadataPolicy.VIDEOS, it.toString()) }
+        SettingsSwitch(stringResource(R.string.meta_documents), stringResource(R.string.meta_documents_hint), on(dev.flak.ai.domain.privacy.MetadataPolicy.DOCUMENTS), enabled = auto) { set(dev.flak.ai.domain.privacy.MetadataPolicy.DOCUMENTS, it.toString()) }
+        SettingsSwitch(stringResource(R.string.meta_exported), stringResource(R.string.meta_exported_hint), on(dev.flak.ai.domain.privacy.MetadataPolicy.EXPORTED), enabled = auto) { set(dev.flak.ai.domain.privacy.MetadataPolicy.EXPORTED, it.toString()) }
+        SettingsSwitch(stringResource(R.string.meta_show_result), stringResource(R.string.meta_show_result_hint), settings[dev.flak.ai.domain.privacy.MetadataPolicy.SHOW_RESULT] == "true", enabled = auto) { set(dev.flak.ai.domain.privacy.MetadataPolicy.SHOW_RESULT, it.toString()) }
+    }
+    SettingsGroup(stringResource(R.string.meta_recent)) {
+        if (reports.isEmpty()) SettingsRow(stringResource(R.string.meta_recent_none), "", chevron = false)
+        reports.forEach { r ->
+            SettingsRow(stringResource(R.string.meta_recent_row, r.name.ifBlank { r.format.label }, r.format.label), dev.flak.ai.ui.components.removedText(context, r), chevron = false)
+        }
     }
 }
 

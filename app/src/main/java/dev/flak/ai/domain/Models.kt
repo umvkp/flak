@@ -219,6 +219,8 @@ enum class ErrorKind(val title: String) {
     InternalError("Внутрішня помилка FlaK"),
     /** FlaK's own check stopped the request before any provider call; never a provider's decision. */
     LocalSafetyRefusal("FlaK не надіслав цей запит"),
+    /** «Метадані файлів»: a file's metadata could not be removed, so the file was not sent (fail closed). */
+    MetadataNotRemoved("Метадані файлу не видалено"),
     /** The provider already refused exactly this image request for its content; FlaK did not send it again (IMG-05). */
     RefusedRequestUnchanged("Той самий відхилений запит не надіслано вдруге"),
     /** Developer «prompt only»: the photo's prompt was built and not sent (PhotoPromptPreview). */
@@ -313,6 +315,8 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
             )
         is dev.flak.ai.domain.visual.ImageReferentMissing ->
             NormalizedError(if (ambiguous) ErrorKind.AmbiguousReferent else ErrorKind.ReferentNotFound, message ?: ErrorKind.ReferentNotFound.title, provider, raw = candidateIds.joinToString(","))
+        is dev.flak.ai.domain.privacy.MetadataNotRemoved ->
+            NormalizedError(ErrorKind.MetadataNotRemoved, reason.name, provider, raw = message.orEmpty())
         is dev.flak.ai.domain.visual.ReferenceTransportFailed ->
             NormalizedError(ErrorKind.ReferenceTransportFailed, message ?: ErrorKind.ReferenceTransportFailed.title, provider)
         is dev.flak.ai.domain.visual.ReferenceNotSupported ->

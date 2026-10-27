@@ -54,9 +54,13 @@ object AgentProgress {
         )
 
     /** FlaK's note when an agent answered with steps of its plan still open (once per run). */
+    // The answer before this note stays in the reply, and what follows is added under it: told to «give the finished result»,
+    // Kirk wrote the whole report again (2026-10-26: two «Висновок», two «Наступний крок» in one reply). So it hears that the
+    // user already reads that answer, as the answer check says «Do not repeat what was right».
     fun openStepsNote(open: List<PlanStep>): String =
-        "Your plan still has open steps:\n" + render(open) + "\nContinue them now with your tools, or, if a step cannot be done, mark it in update_plan and say why in your answer. " +
-            "When the task is complete, mark every step done and give the finished result."
+        "Your plan still has open steps:\n" + render(open) + "\nContinue them now with your tools, or, if a step cannot be done, mark it in update_plan and say why. " +
+            "When the task is complete, mark every step done. The user already reads your answer above and what you write now is added under it: " +
+            "write only what these steps add or change, under a short heading, and never repeat that answer or its sections."
 
     fun render(plan: List<PlanStep>): String =
         plan.joinToString("\n") { "- [" + when (it.status) { "done" -> "x"; "in_progress" -> "~"; else -> " " } + "] " + it.title }

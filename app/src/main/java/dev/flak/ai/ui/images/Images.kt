@@ -83,16 +83,7 @@ constructor(
 ) : ViewModel() {
     val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun conversationImagePaths(conversationId: String): Flow<List<String>> =
-        dao.messages(conversationId).map { messages ->
-            messages.filter { it.role == "user" || it.role == "assistant" && it.status == "Completed" }
-                .flatMap { message ->
-                    runCatching { JSONArray(message.images) }.getOrNull()?.let { array ->
-                        (0 until array.length()).mapNotNull { index ->
-                            array.optString(index).substringAfter('|').takeIf { it.isNotBlank() }
-                        }
-                    }.orEmpty()
-                }
-        }
+        dao.messages(conversationId).map(::viewerPaths)
     val draft = drafts.state.stateIn(viewModelScope, SharingStarted.Eagerly, ImageDraft())
     val model =
         combine(models.catalog, prefs.values) { catalog, s ->
@@ -780,3 +771,15 @@ fun ZoomableImage(file: File, description: String, modifier: Modifier = Modifier
         onSuccess = { if (!zoomed) fittedKey = it.result.memoryCacheKey },
     )
 }
+
+/**
+ * The pictures the chat's viewer pages through: every picture the chat itself shows, in order. Chosen before by a reply's
+ * status «Completed», which left out a reply whose fourth picture failed (25.10 20:19, three pictures marked Failed by
+ * 8.1.3): its pictures opened one by one and never paged (VIEW-01).
+ */
+internal fun viewerPaths(messages: List<dev.flak.ai.data.Message>): List<String> =
+    messages.filter { it.role == "user" || it.role == "assistant" }.flatMap { message ->
+        runCatching { JSONArray(message.images) }.getOrNull()?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optString(index).substringAfter('|').takeIf { it.isNotBlank() } }
+        }.orEmpty()
+    }

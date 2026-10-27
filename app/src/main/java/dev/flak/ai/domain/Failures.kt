@@ -54,6 +54,8 @@ enum class FailureCategory {
     PREVIEW_ONLY,
     /** FlaK's own check stopped the request before any provider call (never a provider refusal). */
     LOCAL_SAFETY,
+    /** A file's metadata could not be removed, so FlaK did not send it («Метадані файлів», fail closed). */
+    METADATA_NOT_REMOVED,
     /** The same request the provider refused for its content, not sent again (IMG-05). */
     REFUSED_UNCHANGED,
     UNKNOWN;
@@ -180,6 +182,7 @@ object FailurePresenter {
             noImageModel || raw.contains("Модель генерації зображень недоступна") -> FailureCategory.NO_IMAGE_MODEL
             raw.contains("Генерацію зображень вимкнено") || raw.contains("не має підтвердженої можливості генерації") || raw.contains("не підтримує редагування зображень") -> FailureCategory.UNSUPPORTED
             e.kind == ErrorKind.LocalSafetyRefusal -> FailureCategory.LOCAL_SAFETY
+            e.kind == ErrorKind.MetadataNotRemoved -> FailureCategory.METADATA_NOT_REMOVED
             e.kind == ErrorKind.PromptPreview -> FailureCategory.PREVIEW_ONLY
             e.kind == ErrorKind.RefusedRequestUnchanged -> FailureCategory.REFUSED_UNCHANGED
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
@@ -304,6 +307,8 @@ object FailurePresenter {
                 FailureCategory.MODEL_SERVICE_TEXT -> t(R.string.fail_service_text) to t(R.string.fail_service_text_body)
                 FailureCategory.PHOTO_POLICY -> t(R.string.fail_photo_policy) to photoPolicyReason(context, e.message)
                 FailureCategory.LOCAL_SAFETY -> t(R.string.fail_local_safety) to t(R.string.fail_local_safety_body)
+                FailureCategory.METADATA_NOT_REMOVED -> t(R.string.fail_metadata) to t(R.string.fail_metadata_body,
+                    t(dev.flak.ai.ui.components.MetadataLabels.metadataReason(e.message)))
                 FailureCategory.PREVIEW_ONLY -> t(R.string.fail_prompt_preview) to t(R.string.fail_prompt_preview_body)
                 FailureCategory.REFUSED_UNCHANGED -> t(R.string.fail_refused_unchanged) to t(R.string.fail_refused_unchanged_body)
                 FailureCategory.UNKNOWN -> t(R.string.fail_unknown) to e.message.lineSequence().firstOrNull().orEmpty().take(200)
@@ -329,6 +334,7 @@ object FailurePresenter {
                 FailureCategory.EMPTY_RESPONSE -> "Empty response"
                 FailureCategory.MODEL_SERVICE_TEXT -> "Model wrote only service text"
                 FailureCategory.LOCAL_SAFETY -> "FlaK local check (not sent to a provider)"
+                FailureCategory.METADATA_NOT_REMOVED -> "Metadata not removed (not sent)"
                 FailureCategory.REFUSED_UNCHANGED -> "Same refused request (not sent again)"
                 else -> e.kind.name
             }
@@ -344,7 +350,7 @@ object FailurePresenter {
      */
     fun source(e: NormalizedError, c: FailureCategory = category(e)): FailureSource = when {
         c.network || c == FailureCategory.INTERRUPTED || c == FailureCategory.RECOVERY_REQUIRED -> FailureSource.TRANSPORT
-        c == FailureCategory.LOCAL_SAFETY || c == FailureCategory.PREVIEW_ONLY || c == FailureCategory.REFUSED_UNCHANGED || c == FailureCategory.CANCELLED || c == FailureCategory.PHOTO_POLICY || c == FailureCategory.NO_IMAGE_MODEL ||
+        c == FailureCategory.LOCAL_SAFETY || c == FailureCategory.METADATA_NOT_REMOVED || c == FailureCategory.PREVIEW_ONLY || c == FailureCategory.REFUSED_UNCHANGED || c == FailureCategory.CANCELLED || c == FailureCategory.PHOTO_POLICY || c == FailureCategory.NO_IMAGE_MODEL ||
             c == FailureCategory.REFERENT_NOT_FOUND || c == FailureCategory.AMBIGUOUS_REFERENT || c == FailureCategory.REFERENCE_TRANSPORT_FAILED ||
             c == FailureCategory.IMAGE_SERIALIZATION_FAILED || c == FailureCategory.INTERNAL_ERROR -> FailureSource.LOCAL
         e.status != null -> FailureSource.PROVIDER

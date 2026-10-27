@@ -483,6 +483,10 @@
     <string name="voice_picker_language_unknown">Language not stated</string>
     <string name="voice_picker_providers">Providers</string>
     <string name="voice_picker_back">Back to providers</string>
+    <plurals name="chat_files_created">
+        <item quantity="one">Created %d file</item>
+        <item quantity="other">Created %d files</item>
+    </plurals>
     <plurals name="voice_picker_voices">
         <item quantity="one">%d voice</item>
         <item quantity="other">%d voices</item>
@@ -507,7 +511,6 @@
     <string name="chat_alternative_reason">Provider\'s reason: %1$s</string>
     <string name="chat_alternative_unchanged">The refused request was not sent again: change it first</string>
     <string name="chat_file_open_with">Open with</string>
-    <string name="chat_file_open">Open the file</string>
     <string name="chat_file_no_app">No app on this phone opens this file</string>
     <string name="chat_vm_video_too_large">Video “%1$s” is too large (max %2$d MB for a model to read)</string>
     <string name="chat_vm_video_as_frames">This model does not read video: FlaK will send a few frames with their times, without the sound.</string>

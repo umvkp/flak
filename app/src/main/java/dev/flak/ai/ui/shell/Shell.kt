@@ -344,7 +344,12 @@ constructor(
     /** The whole chat written to where the user picked (the system's document picker: no storage permission). */
     fun exportTo(c: Conversation, format: dev.flak.ai.domain.files.FileFormat, uri: android.net.Uri) = viewModelScope.launch {
         runCatching {
-            val (bytes, messages) = conversationFiles.render(c.id, format)
+            val (rendered, messages) = conversationFiles.render(c.id, format)
+            val bytes = dev.flak.ai.domain.privacy.ExportGate.prepare(rendered, exportName(c, format))
+            if (bytes == null) {
+                withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) } }
+                return@launch
+            }
             withContext(Dispatchers.IO) { appContext.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }
             messages
         }.onSuccess { n -> notices.post(AppLanguageSettings.text(appContext, R.string.file_export_done, exportName(c, format), n), tone = Notices.Tone.SUCCESS) }
@@ -370,7 +375,10 @@ fun FlakApp(shell: ShellViewModel = hiltViewModel()) {
     val selected = appearance ?: return
     FlakTheme(selected.mode, selected.dynamic, selected.palette, selected.imported) {
         val renderer = rememberMarkdownRenderer()
-        CompositionLocalProvider(LocalMarkdown provides renderer, LocalNotices provides shell.notices) { ProvideWindowLayout { Shell(shell) } }
+        CompositionLocalProvider(LocalMarkdown provides renderer, LocalNotices provides shell.notices) {
+            ProvideWindowLayout { Shell(shell) }
+            dev.flak.ai.ui.components.MetadataExportHost()
+        }
     }
 }
 

@@ -208,24 +208,49 @@ object Xlsx {
             "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>"
         entries += "docProps/core.xml" to core(title)
         entries += "xl/workbook.xml" to XML_HEAD + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>" +
-            sheets.mapIndexed { i, s -> "<sheet name=\"${xml(s.name)}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>" }.joinToString("") +
-            "</sheets><calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>"
+            sheets.mapIndexed { i, s -> "<sheet name=\"${xml(s.name)}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>" }.joinToString("") + "</sheets>" +
+            filterNames(sheets) + "<calcPr calcId=\"191029\" fullCalcOnLoad=\"1\"/></workbook>"
         entries += "xl/_rels/workbook.xml.rels" to XML_HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
             sheets.indices.joinToString("") { "<Relationship Id=\"rId${it + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it + 1}.xml\"/>" } +
             "<Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>"
-        // Style 0: general; 1: date (built-in format 14); 2: date and time (22); 3: bold (the first row).
+        // Style 0: general; 1: date (built-in format 14); 2: date and time (22); 3: the header row (bold on a light fill).
+        // XLSX-01 (Kirk, 2026-10-26): every cell has a thin border and wraps at the top of its row, so a long text stays in its
+        // column and a date never runs into the text beside it; style 0 is the default, so a cell without «s» has it too.
+        val cell = "borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\""
         entries += "xl/styles.xml" to XML_HEAD + "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
             "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
-            "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
-            "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
-            "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-            "<cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-            "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
-            "<xf numFmtId=\"22\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
-            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>" +
+            "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
+            "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFE7ECF2\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>" +
+            "<borders count=\"2\"><border><left/><right/><top/><bottom/><diagonal/></border>" +
+            "<border>" + listOf("left", "right", "top", "bottom").joinToString("") { "<$it style=\"thin\"><color rgb=\"FFBFC5CC\"/></$it>" } + "<diagonal/></border></borders>" +
+            // LibreOffice draws a cell without «s» in the Normal style (cellStyleXfs), Excel in cellXfs 0: both say the same.
+            "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" applyBorder=\"1\" applyAlignment=\"1\">$WRAP_TOP</xf></cellStyleXfs>" +
+            "<cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" $cell>$WRAP_TOP</xf>" +
+            "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" $cell applyNumberFormat=\"1\">$WRAP_TOP</xf>" +
+            "<xf numFmtId=\"22\" fontId=\"0\" fillId=\"0\" $cell applyNumberFormat=\"1\">$WRAP_TOP</xf>" +
+            "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"2\" $cell applyFont=\"1\" applyFill=\"1\"><alignment wrapText=\"1\" vertical=\"center\"/></xf></cellXfs>" +
             "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"
         sheets.forEachIndexed { i, s -> entries += "xl/worksheets/sheet${i + 1}.xml" to sheet(s) }
         return zip(entries)
+    }
+
+    private const val WRAP_TOP = "<alignment wrapText=\"1\" vertical=\"top\"/>"
+    /** A wider column only wastes the screen: a longer text wraps inside it. */
+    private const val MAX_WIDTH = 50
+
+    /** The first row names the columns when the sheet has rows under it and every cell of it is text. */
+    private fun hasHeader(s: Sheet) = s.rows.size > 1 && s.rows[0].isNotEmpty() && s.rows[0].all { it is Cell.Text }
+
+    private fun columns(s: Sheet) = s.rows.maxOfOrNull { it.size } ?: 0
+
+    /** Excel names each sheet's filter range; without the name it may drop the filter when the workbook is saved again. */
+    private fun filterNames(sheets: List<Sheet>): String {
+        val names = sheets.mapIndexedNotNull { i, s ->
+            if (!hasHeader(s)) null
+            else "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"$i\" hidden=\"1\">" +
+                xml("'" + s.name.replace("'", "''") + "'!\$A\$1:\$" + column(columns(s) - 1) + "\$" + s.rows.size) + "</definedName>"
+        }
+        return if (names.isEmpty()) "" else "<definedNames>${names.joinToString("")}</definedNames>"
     }
 
     fun column(index: Int): String {
@@ -237,20 +262,25 @@ object Xlsx {
 
     private fun sheet(s: Sheet): String = buildString {
         append(XML_HEAD).append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
-        val columns = s.rows.maxOfOrNull { it.size } ?: 0
+        val columns = columns(s)
+        val header = hasHeader(s)
+        // The header stays in view while the rows scroll under it.
+        if (header) append("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/>" +
+            "<selection pane=\"bottomLeft\" activeCell=\"A2\" sqref=\"A2\"/></sheetView></sheetViews>")
         if (columns > 0) {
             append("<cols>")
             (0 until columns).forEach { c ->
                 val longest = s.rows.maxOfOrNull { row -> Sheets.delimitedText(row.getOrNull(c) ?: Cell.Empty).length } ?: 0
-                append("<col min=\"${c + 1}\" max=\"${c + 1}\" width=\"${(longest + 2).coerceIn(8, 60)}\" customWidth=\"1\"/>")
+                append("<col min=\"${c + 1}\" max=\"${c + 1}\" width=\"${(longest + 2).coerceIn(8, MAX_WIDTH)}\" customWidth=\"1\"/>")
             }
             append("</cols>")
         }
         append("<sheetData>")
         s.rows.forEachIndexed { r, row ->
             append("<row r=\"${r + 1}\">")
-            row.forEachIndexed { c, cell ->
+            (0 until columns).forEach { c ->
                 val ref = "${column(c)}${r + 1}"
+                val cell = row.getOrNull(c) ?: Cell.Empty
                 val bold = if (r == 0 && s.rows.size > 1 && cell is Cell.Text) " s=\"3\"" else ""
                 when (cell) {
                     is Cell.Text -> append("<c r=\"$ref\" t=\"inlineStr\"$bold><is><t xml:space=\"preserve\">${xml(cell.value)}</t></is></c>")
@@ -258,11 +288,14 @@ object Xlsx {
                     is Cell.Bool -> append("<c r=\"$ref\" t=\"b\"><v>${if (cell.value) 1 else 0}</v></c>")
                     is Cell.Date -> append("<c r=\"$ref\" s=\"${if (cell.iso.length > 10) 2 else 1}\"><v>${Sheets.serial(cell.iso)}</v></c>")
                     is Cell.Formula -> append("<c r=\"$ref\"><f>${xml(cell.expression)}</f></c>")
-                    Cell.Empty -> Unit
+                    // An empty cell is written with its style, so the grid has no gaps.
+                    Cell.Empty -> append("<c r=\"$ref\"${if (r == 0 && header) " s=\"3\"" else ""}/>")
                 }
             }
             append("</row>")
         }
-        append("</sheetData></worksheet>")
+        append("</sheetData>")
+        if (header) append("<autoFilter ref=\"A1:${column(columns - 1)}${s.rows.size}\"/>")
+        append("</worksheet>")
     }
 }
