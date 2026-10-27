@@ -16,7 +16,7 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 
 ## Where the work stands (2026-10-27)
 
-- Latest: 8.1.13/246, GitHub Release `v8.1.13` (Latest; it also carries 8.1.7–8.1.12, never released alone), installed on Pixel 10 over 8.1.12 (data kept). Full suite 2321 (3 skipped), lint 0 errors. `main` has 8.1.9 and the repository hygiene (PRs umvkp/flak#4 and umvkp/flak#3); 8.1.10–8.1.13 come into `main` through a pull request the user merges.
+- Latest: 8.1.13/246, GitHub Release `v8.1.13` (Latest; it also carries 8.1.7–8.1.12, never released alone), installed on Pixel 10 over 8.1.12 (data kept). Full suite 2321 (3 skipped), lint 0 errors. `main` has 8.1.13 and the repository hygiene (umvkp/flak#4, umvkp/flak#3, then umvkp/flak#11 by fast-forward).
 - 8.1.13 (2026-10-27): the photo route reads the conversation, not words (ROUTE-20: «Фото класне киць» made two photos), photos off are answered in words (PHOTO-OFF-01), «Альтернатива» streams with one editable field (ALT-01), a new realistic character has a will of its own (CHR-17). Open: «his t-shirt» in the frozen brief's examples (needs the user's permission).
 - 8.1.10–8.1.12: a following reply eased in and at a steady pace (UI-40), a code block apart from the page (MD-12), a lone backtick run never streams a paragraph as code (MD-13).
 - 8.1.7–8.1.9: files as ChatGPT draws them (FILE-08), file metadata cleaned before it leaves FlaK (META-01, `docs/METADATA.md`), Kirk's report once (AGT-18), table column rules (MD-11), a readable XLSX (XLSX-01).

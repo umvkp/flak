@@ -104,7 +104,7 @@ From the user's backup FlaK-backup-2026-10-27-191043 (Ksyusha, «Дівчина 
 - CHR-17: a new realistic character has a will of their own (FlaK's default in «Правила поведінки», below the instructions and the relationship); stored profiles unchanged.
 - Open, needs the user's permission (frozen brief): «his t-shirt» in the brief's examples. Open, the user's choice: aion-3.5's ~5 s to first text (provider latency and its own reasoning).
 
-8.1.13/246: APK SHA-256 `6b6e4c671b63ad7140cf4e17f0296089c15e16d413ed00aeef317871685449ac` (GriM v2), in `releases/FlaK-8.1.13/`. Full suite 2321 (3 skipped), lint 0 errors. Installed on Pixel 10 over 8.1.12 (data kept) at 20:38; not opened then (the user was in another app), so the new behaviour is not yet checked on the device. Branch pushed and GitHub Release `v8.1.13` (with 8.1.7–8.1.12); `main` gets it through a pull request the user merges.
+8.1.13/246: APK SHA-256 `6b6e4c671b63ad7140cf4e17f0296089c15e16d413ed00aeef317871685449ac` (GriM v2), in `releases/FlaK-8.1.13/`. Full suite 2321 (3 skipped), lint 0 errors. Installed on Pixel 10 over 8.1.12 (data kept) at 20:38; not opened then (the user was in another app), so the new behaviour is not yet checked on the device. Branch pushed and GitHub Release `v8.1.13` (with 8.1.7–8.1.12); merged into `main` by fast-forward (umvkp/flak#11) with the user's «так, злий PR #11 у main».
 
 ## 8.1.12 (2026-10-27)
 
