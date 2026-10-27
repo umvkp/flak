@@ -59,6 +59,14 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### Kirk's report read as a document (8.1.9, 2026-10-27, backup `backups/2026-10-27-agent-kirk/`)
+- AGT-18: the open-plan note (`AgentProgress.openStepsNote`) tells the agent that the user already reads its answer and that what it writes now is added under it — only what the open steps add, never that answer again. «Give the finished result» made Kirk write the whole report twice in one reply (two «Висновок», two «Наступний крок»). Kirk's instruction is the user's and was not touched.
+- FILE-09: a generated file's card is drawn once the reply is settled (`!active && textSettled`, as the actions); drawn when the file was made, every streamed line pushed it down. A reply from the history shows it at once.
+- MD-11: a Compose table has a 1 dp rule between columns over its whole height, 12 dp cell padding (`TABLE_CELL_PADDING`) and a header tone; «…20:01 UTC» ran into «12.10». Checked by pixels (`ChatRendererUiTest.columnsOfATableHaveARuleBetweenThem`).
+- XLSX-01: every cell is bordered and wraps at the top, the header row is bold on a fill, frozen and filtered (`autoFilter` + `_xlnm._FilterDatabase`), short rows are padded, columns ≤ 50. LibreOffice draws a cell without «s» in the Normal style (`cellStyleXfs`), Excel in `cellXfs` 0: both carry the border and wrap. Checked in LibreOffice.
+- A test that compares a ZIP it made twice is flaky (each entry stamps the time, byte 10): make the fixture once (`AttachmentHandlingTest`).
+- 8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), `releases/FlaK-8.1.9/`; full suite 2308 (3 skipped; the one failure was the ZIP-time flake, fixed and green alone), lint 0 errors. Not on Pixel 10: it was not on adb.
+
 ### File metadata (8.1.8, 2026-10-26, META-01, `docs/METADATA.md`)
 - `domain/privacy` is the one owner of a file's metadata.
   - `MetadataSanitizer` cleans a copy and `MetadataVerifier` reads it again independently.

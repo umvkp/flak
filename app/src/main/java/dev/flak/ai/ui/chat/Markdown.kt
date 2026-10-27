@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -423,6 +424,9 @@ private fun topListKind(line: String): String? = when {
 // fall through to Markwon's own table inside the prose TextView, without the one table viewport.
 private val TABLE_DELIMITER = Regex(":?-+:?")
 
+/** A table cell's side padding: with the rule between columns, 12 dp keeps a date apart from the text beside it. */
+private val TABLE_CELL_PADDING = 12.dp
+
 /** Splits fenced code out of Markdown; an unterminated fence (while streaming) is still code. */
 fun segments(text: String): List<Segment> {
     val out = mutableListOf<Segment>()
@@ -821,16 +825,25 @@ private fun MarkdownTable(table: MessageBlock.Table, onCitation: (Int) -> Unit, 
             val maxPixels = cells.maxOf { cell ->
                 measurer.measure(cell.replace(Regex("[*_`~]"), ""), style = TextStyle(fontSize = 14.sp), maxLines = 1).size.width
             }
-            with(density) { maxPixels.toDp() + 24.dp }.coerceIn(88.dp, 240.dp)
+            with(density) { maxPixels.toDp() + TABLE_CELL_PADDING * 2 }.coerceIn(88.dp, 240.dp)
         }
     }
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    // MD-11 (Kirk, 2026-10-26: «дати зливаються з текстом»): 16 dp between a source's «…20:01 UTC» and the date column's
+    // «12.10», with nothing between them, read as one line. Columns have a rule between them, and the header row a tone of its own.
+    val headerTone = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
     Box(Modifier.fillMaxWidth().clipToBounds().horizontalScroll(rememberScrollState()).testTag("markdown-table-viewport")) {
-        Column(Modifier.width(widths.fold(0.dp) { total, width -> total + width })) {
+        Column(Modifier.width(widths.fold(0.dp) { total, width -> total + width }).testTag("markdown-table").drawBehind {
+            var x = 0f
+            widths.dropLast(1).forEach { width ->
+                x += width.toPx()
+                drawLine(divider, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), strokeWidth = 1.dp.toPx())
+            }
+        }) {
             (listOf(table.headers) + table.rows).forEachIndexed { rowIndex, row ->
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().then(if (rowIndex == 0) Modifier.background(headerTone) else Modifier)) {
                     row.forEachIndexed { column, cell ->
-                        Box(Modifier.width(widths[column]).padding(horizontal = 8.dp, vertical = 9.dp)) {
+                        Box(Modifier.width(widths[column]).padding(horizontal = TABLE_CELL_PADDING, vertical = 9.dp)) {
                             MarkdownText(cell, onCitation, selectionKey?.let { "$it:$rowIndex:$column" },
                                 modifier = Modifier.fillMaxWidth(), textSizeSp = 14f, bold = rowIndex == 0)
                         }

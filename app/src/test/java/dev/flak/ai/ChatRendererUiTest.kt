@@ -8,13 +8,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import dev.flak.ai.ui.chat.Markdown
@@ -36,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "uk-w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatRendererUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private fun clipboard() = ApplicationProvider.getApplicationContext<android.content.Context>()
         .getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
@@ -79,6 +81,32 @@ class ChatRendererUiTest {
         val viewports = compose.onAllNodesWithTag("markdown-table-viewport", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("one table viewport", 1, viewports.size)
         assertTrue("it scrolls horizontally", viewports.single().config[SemanticsProperties.HorizontalScrollAxisRange].maxValue() > 0f)
+    }
+
+    // MD-11 (Kirk, 2026-10-26): a source column's «…20:01 UTC» ran into the date column's «12.10». Every column has a rule
+    // that runs the table's whole height between it and the next one.
+    @Test fun columnsOfATableHaveARuleBetweenThem() {
+        compose.setContent {
+            FlakTheme(mode = "Dark", palette = "Default") {
+                Column(Modifier.width(411.dp)) {
+                    Markdown("| Твердження | Джерело | Дата |\n|---|---|---|\n| Загроза з Брянська | знімок, 20:01 UTC | 12.10 |\n| Влучання | там же | 13.10 |")
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screens/markdown_table_rules.png")
+        val bounds = compose.onNodeWithTag("markdown-table", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val root = compose.activity.window.decorView
+        val shot = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        compose.runOnIdle { root.draw(android.graphics.Canvas(shot)) }
+        val left = bounds.left.toInt() + 1; val top = bounds.top.toInt() + 1
+        val width = bounds.width.toInt() - 2; val height = bounds.height.toInt() - 2
+        fun at(x: Int, y: Int) = shot.getPixel(left + x, top + y)
+        // A row's background is its commonest colour; a rule is a column of pixels that differs from it on every row.
+        val backgrounds = (0 until height).map { y -> (0 until width).groupingBy { at(it, y) }.eachCount().maxBy { it.value }.key }
+        val rules = (0 until width).filter { x -> (0 until height).all { y -> at(x, y) != backgrounds[y] } }
+        val separate = rules.fold(mutableListOf<Int>()) { runs, x -> if (runs.isEmpty() || x - runs.last() > 2) runs += x else runs[runs.lastIndex] = x; runs }
+        assertEquals("a rule between each pair of the three columns: $rules", 2, separate.size)
     }
 
     @Test fun aStreamedFenceBecomesOneCodeBlockAndStaysOneWhenClosed() {

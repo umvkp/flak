@@ -173,14 +173,15 @@ class AttachmentHandlingTest {
     @Test
     fun documentsBecomeTextAndArchivesOrBinariesAreRefused() {
         attach(picked("notes.md", "# Нотатки\nРядок з емодзі 🙂 і עברית".toByteArray()))
-        attach(picked("Звіт.docx", docx("Квартальний звіт: дохід зріс")))
+        val document = docx("Квартальний звіт: дохід зріс")
+        attach(picked("Звіт.docx", document))
         val (md, report) = draft()
         assertEquals("text/plain", md.getString("value").substringBefore('|'))
         assertEquals("# Нотатки\nРядок з емодзі 🙂 і עברית", File(md.getString("value").substringAfter('|')).readText())
         assertTrue(File(report.getString("value").substringAfter('|')).readText().contains("Квартальний звіт: дохід зріс"))
         val original = File(report.getString("originalPath"))
         assertNotEquals(report.getString("value").substringAfter('|'), original.path)
-        assertArrayEquals(docx("Квартальний звіт: дохід зріс"), original.readBytes())
+        assertArrayEquals("the user's original, byte for byte", document, original.readBytes())
         assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", report.getString("mime"))
         assertEquals("reuse the one durable original", original.path,
             runBlocking { dao.libraryItems().first().single { it.displayName == "Звіт.docx" }.path })
@@ -220,7 +221,9 @@ class AttachmentHandlingTest {
 
     @Test
     fun anAttachedDocumentReachesTheProviderOnlyAsItsTextAndAnImageAsAnImagePart() {
-        attach(picked("Звіт.docx", docx("ТЕКСТ_ДОКУМЕНТА")))
+        // Made once: a ZIP stamps each entry with the time, so a second one made two seconds later is other bytes.
+        val document = docx("ТЕКСТ_ДОКУМЕНТА")
+        attach(picked("Звіт.docx", document))
         attach(picked("photo.png", png()))
         runBlocking {
             vm.updateDraft("Підсумуй")
@@ -237,7 +240,7 @@ class AttachmentHandlingTest {
         // The original document's bytes (a ZIP) never travel.
         assertFalse(body.toString().contains("UEsDB"))
         val file = runBlocking { JSONObject(dao.history(chat.id).single { it.role == "user" }.meta).getJSONArray("files").getJSONObject(0) }
-        assertArrayEquals(docx("ТЕКСТ_ДОКУМЕНТА"), File(file.getString("originalPath")).readBytes())
+        assertArrayEquals(document, File(file.getString("originalPath")).readBytes())
         assertFalse("local original path is UI metadata only", body.toString().contains(file.getString("originalPath")))
     }
 

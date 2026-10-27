@@ -136,6 +136,10 @@ class AgentAutonomyTest {
         assertEquals("system", note.getString("role"))
         assertTrue(note.getString("content").contains("- [ ] Write the report"))
         assertFalse("done steps are not listed as open", note.getString("content").contains("Collect data"))
+        // Its answer stays in the reply: it is told to add only what the open steps bring, never the report again.
+        assertTrue(note.getString("content").contains("never repeat that answer"))
+        assertFalse(note.getString("content").contains("give the finished result"))
+        assertEquals("the answer it gave is in the request before the note", "Дані зібрано.", messages(bodies[2]).let { it[it.size - 2] }.getString("content"))
         val answer = dao.history(c.id).last { it.role == "assistant" }.text
         assertTrue(answer, answer.contains("Дані зібрано.") && answer.contains("Звіт написано."))
     }

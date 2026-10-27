@@ -689,8 +689,13 @@ fun AssistantMessage(
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actionTools.forEach { ToolCard(it) } }
         }
-        // FILE-01: files this reply's tools made, as cards (open, save as, share).
-        if (meta.files.isNotEmpty()) GeneratedFiles(meta.files)
+        // FILE-01: files this reply's tools made, as cards (open, save as, share). FILE-09: they come once the text is all shown,
+        // as the actions do: drawn when the file was made, each line written after it pushed the card down (Kirk, 2026-10-26: the
+        // XLSX made mid-run, then a whole report streamed above it). While the run works, the tool line above says «Створюю файл…».
+        if (meta.files.isNotEmpty())
+            androidx.compose.animation.AnimatedVisibility(!active && textSettled, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.ExitTransition.None) {
+                GeneratedFiles(meta.files)
+            }
         val images = remember(message.images) { JSONArray(message.images).strings() }
         val generatingImage = meta.mode == "image" && images.isEmpty() && (status == GenerationState.Connecting || status == GenerationState.Preparing || status == GenerationState.ToolCall)
         var generationSeen by rememberSaveable(message.id) { mutableStateOf(false) }

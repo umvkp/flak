@@ -82,6 +82,20 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
+## 8.1.9 (2026-10-27)
+
+From Kirk's chat (blocks 3 and 2, backup `backups/2026-10-27-agent-kirk/`):
+- AGT-18: an answer given with plan steps open is not written again: the open-plan note asks only for what the steps add.
+- FILE-09: a generated file's card comes under the reply once its text is all shown.
+- MD-11: rules between table columns, 12 dp padding, a header tone.
+- XLSX-01: a bordered, wrapping grid with a frozen, filtered header.
+
+8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), in `releases/FlaK-8.1.9/`. Full suite 2308 (3 skipped, one ZIP-time flake fixed in the test), lint 0 errors.
+
+Not done yet:
+- Pixel 10 install and check (Kirk's chat, the metadata settings and a share): the phone was not on adb.
+- Merge into `main` and a GitHub Release wait for the user's «так».
+
 ## 8.1.8 (2026-10-26)
 
 META-01, the file-metadata sanitizer (`docs/METADATA.md`):
