@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in FlaK does not work as it should
+labels: [ "bug" ]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: FlaK version
+      description: Settings → About FlaK (e.g. 8.1.6 / 239)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 10, Android 17
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [ Main chat, Projects, Characters, Agents, Images or video, Files, Settings, Other ]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened
+      description: Steps, what you expected, what you saw, and the time it happened.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model
+      placeholder: OpenRouter · DeepSeek V4.1 Flash
+  - type: markdown
+    attributes:
+      value: "Never paste API keys, tokens or private conversations. Report security problems privately (see SECURITY.md)."

@@ -11,3 +11,25 @@ dist/
 /FLAK-v*-release.apk*
 /FLAK-v*-source.tar.gz
 /FLAK-v*-source.zip
+
+# Agent worktrees and local tool state (never part of the source)
+/.claude/worktrees/
+/.claude/settings.local.json
+
+# Signing material and secrets: kept outside the repository
+*.keystore
+*.p12
+*.pfx
+signing.env
+.env
+.env.*
+
+# Build outputs, captures and dumps
+*.apk
+*.aab
+*.ap_
+captures/
+.cxx/
+.externalNativeBuild/
+*.hprof
+*.log
