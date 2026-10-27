@@ -513,7 +513,7 @@
     <string name="chat_model_own_caption">Модель додала це від себе: не стає рисою персонажа</string>
     <string name="chat_mark_development">Це розвиток персонажа</string>
     <string name="chat_vm_choose_model_first">Спершу оберіть модель для цього чату</string>
-    <string name="chat_alternative_manual">Автоматично запропонувати альтернативу не вдалося. Спробуйте ще раз, оберіть інший генератор (йому можна надіслати той самий запит) або відредагуйте запит — цьому генератору він піде лише зі змінами.</string>
+    <string name="chat_alternative_manual">Альтернативу не вдалося підготувати. «Створити» підготує її ще раз і створить фото, або змініть текст самі.</string>
     <string name="chat_alternative_reason">Причина відмови: %1$s</string>
     <string name="chat_alternative_unchanged">Відхилений запит не надіслано повторно: спершу змініть його</string>
     <string name="chat_file_open_with">Відкрити за допомогою</string>
@@ -523,8 +523,6 @@
     <string name="chat_vm_model_no_video">Вибрана модель не читає відео. Оберіть модель, що приймає відео.</string>
     <string name="chat_vm_model_no_video_named">Модель %1$s не читає відео. Оберіть модель, що приймає відео, або приберіть відео.</string>
     <string name="chat_attached_video">Прикріплене відео</string>
-    <string name="chat_alternative_retry">Спробувати ще раз</string>
-    <string name="chat_alternative_other_generator">Інший генератор</string>
     <string name="chat_vm_voice_mic_unavailable">Мікрофон недоступний: дозвольте FlaK запис аудіо або закрийте застосунок, що ним користується.</string>
     <string name="chat_vm_voice_too_short">Голосове надто коротке: говоріть трохи довше.</string>
     <string name="chat_vm_voice_not_understood_named">Голосове не розпізнано, а %1$s не чує аудіо. Оберіть модель, що чує аудіо, або спробуйте ще раз.</string>

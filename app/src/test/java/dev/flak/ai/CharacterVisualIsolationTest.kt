@@ -830,13 +830,16 @@ class CharacterVisualIsolationTest {
     /**
      * ROUTE-15: «Покажи свій зад» names her as the picture. The word rules knew «своє/свою» but not «свій/твій», so a decision
      * that took the reflexive for the user's (depicts USER) stood, and the request became words (Pixel 10, 2026-10-19 21:32).
-     * The decision is told whose a reflexive is, its answer is kept with the turn, and her own request is not read as the user.
+     * The decision is told whose a reflexive is and its answer is kept with the turn. Since ROUTE-20 (the user, 2026-10-27: «я б не
+     * дозволяв ключовим словам безумовно перекривати рішення моделі») the words no longer overrule it: the note is what keeps her
+     * own request from being read as the user's, and a decision that reads it her way makes her photo.
      */
     @Test
-    fun showYourOwnBackIsHerPhotoWhateverTheDecisionTookTheReflexiveFor() {
+    fun showYourOwnBackIsReadByTheDecisionToldWhoseTheReflexiveIs() {
         val b64 = java.util.Base64.getEncoder().encodeToString(png())
         val decisions = mutableListOf<String>()
         var images = 0
+        var reflexiveAs = "USER"
         TestServer.handler = { r ->
             val body = r.body.clone().readUtf8()
             fun answer(content: String) = MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", content)))).toString())
@@ -844,8 +847,8 @@ class CharacterVisualIsolationTest {
                 r.path!!.contains("/images") -> { images++; MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", b64))).toString()) }
                 body.contains("CHARACTER_TURN_DECISION") -> {
                     synchronized(decisions) { decisions += body }
-                    // The misreading: «свій» taken for the user's own.
-                    answer(if (body.contains("Latest user turn: Покажи свій зад")) JSONObject().put("action", "GENERATE_NEW").put("depicts", "USER").put("user_quote", "Покажи свій зад").toString()
+                    // First the misreading of 2026-10-19: «свій» taken for the user's own; then the reading the note asks for.
+                    answer(if (body.contains("Latest user turn: Покажи свій зад")) JSONObject().put("action", "GENERATE_NEW").put("depicts", reflexiveAs).put("user_quote", "Покажи свій зад").toString()
                         else JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото").toString())
                 }
                 body.contains("RUNTIME_TRUTH_CHECK") -> answer("{\"unsupported_runtime_claim\":false}")
@@ -867,7 +870,13 @@ class CharacterVisualIsolationTest {
         assertTrue("the decision is told whose a reflexive is", decisions.single().contains("is the Character's own"))
         val route = JSONObject(reply.meta).getJSONObject("route")
         assertTrue("the decision's answer is kept: $route", route.optString("decision").startsWith("GENERATE_NEW/USER"))
-        assertEquals("her photo: ${reply.meta}", 1, JSONArray(reply.images).length())
+        assertEquals("a decision once asked is never overruled by words (ROUTE-20): ${reply.meta}", 0, JSONArray(reply.images).length())
+        reflexiveAs = "CHARACTER"
+        decisions.clear()
+        val read = send(c, "Покажи свій зад")
+        assertEquals(1, decisions.size)
+        assertTrue(JSONObject(read.meta).getJSONObject("route").optString("decision").startsWith("GENERATE_NEW/CHARACTER"))
+        assertEquals("her photo: ${read.meta}", 1, JSONArray(read.images).length())
     }
 
     /**

@@ -110,10 +110,14 @@ object Templates {
                 "realistic",
                 "Реалістичний персонаж",
                 "Жива людина з характером, звичками й пам’яттю",
-                // Length and rhythm only (CharacterTemplateText.STYLE): no trait, relationship, rule about the
-                // past, messenger framing or «no stage directions» — those came from FlaK, not the user, and made
-                // characters alike (2026-10-11). Who they are and how they act is the instructions'.
-                CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE),
+                // Length and rhythm (CharacterTemplateText.STYLE) and a will of their own (WILL, CHR-17): no trait,
+                // relationship, rule about the past, messenger framing or «no stage directions» — those came from FlaK, not
+                // the user, and made characters alike (2026-10-11). Who they are and how they act is the instructions'; WILL
+                // only keeps the model's habit of agreeing to everything from standing in where the instructions say nothing.
+                CharacterProfile(
+                    communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE,
+                    behaviorRules = dev.flak.ai.domain.character.CharacterTemplateText.WILL,
+                ),
                 "realistic",
             ),
             CharacterTemplate(

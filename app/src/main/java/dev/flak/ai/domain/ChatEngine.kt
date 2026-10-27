@@ -765,6 +765,8 @@ constructor(
             // A shared chat talks in words (ROOM-01): its members are told so, as a fact about the chat.
             photoAvailable = scopeNow.conversation.kind != ConversationType.ROOM && (scopeNow !is ConversationScope.CharacterChat ||
                 models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE),
+            photoOff = scopeNow.conversation.kind != ConversationType.ROOM &&
+                models.imageResolution(scopeNow, primary = provider to model).availability == ModelResolver.ImageAvailability.DISABLED,
             videoAvailable = scopeNow.conversation.kind != ConversationType.ROOM && (scopeNow !is ConversationScope.CharacterChat || characterVideoTarget(scopeNow) != null),
             voiceReply = scopeNow is ConversationScope.CharacterChat && dao.recentHistory(scopeNow.conversation.id, 6)
                 .lastOrNull { it.role == "user" }?.let { voiceTurn.deliversRequestedVoice(scopeNow.character, it.text) } == true,
@@ -1673,9 +1675,10 @@ constructor(
             // with no media card (A2, 2026-10-05). A generator that is only missing or unable is FlaK's notice from the
             // image pipeline, like any other image failure there: answered in role, «you cannot send photos» made the
             // model invent why she would not (Pixel 10, 2026-10-12).
-            val characterImageUnavailable = route.scopeNow is ConversationScope.CharacterChat &&
-                route.turnImageRoute.availability == ModelResolver.ImageAvailability.DISABLED
-            if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow) && !characterImageUnavailable) {
+            // PHOTO-OFF-01 (the user, 2026-10-27: «якщо фото модуль вимкнено то модель чи персонаж не має показувати помилку якщо по
+            // контексту є запит на фото»): in every chat, images turned off leave the turn to words — never an image request that fails.
+            val imagesOff = route.turnImageRoute.availability == ModelResolver.ImageAvailability.DISABLED
+            if (route.imageRequested && ToolRegistry.imageAllowed(route.scopeNow) && !imagesOff) {
                 t.runDirectImage(route, provider, model)
                 // This branch returns before the ordinary end-of-function continuity call below, so a
                 // direct image turn must trigger it here — otherwise a character's state/memory/last-
@@ -1787,7 +1790,7 @@ constructor(
         if (cancelsImage) visual.dismissPendingImage(conversationId)
         visual.reconcileCorrection(scopeNow, lastUser)
         val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
-        earlyMediaAnswer(scopeNow, lastUser, routed, imageRequested, turnImageRoute, answer, meta)?.let {
+        earlyMediaAnswer(scopeNow, lastUser, routed, answer, meta)?.let {
             answer = it
             persist()
             return null
@@ -2794,8 +2797,6 @@ constructor(
         scope: ConversationScope,
         user: Message?,
         routed: dev.flak.ai.domain.visual.RoutedIntent?,
-        imageRequested: Boolean,
-        route: ModelResolver.ImageResolution,
         answer: Message,
         meta: JSONObject,
     ): Message? {
@@ -2805,12 +2806,9 @@ constructor(
             return clarifiedAnswer(routed, answer, meta)
         if (routed?.action == dev.flak.ai.domain.visual.MediaAction.FIND_EXISTING_MEDIA && user != null)
             return existingMediaAnswer(scope, user, answer).copy(meta = meta.toString())
-        return if (imageRequested && scope !is ConversationScope.CharacterChat && route.availability == ModelResolver.ImageAvailability.DISABLED &&
-            !MediaModule.PHOTO.enabled(preferences.values.first())) answer.copy(
-            text = ui(dev.flak.ai.R.string.photo_module_off),
-            status = GenerationState.Completed.name,
-            meta = meta.toString(),
-        ) else null
+        // Photos turned off are no failure in any chat (PHOTO-OFF-01): the model answers in words, told so in its request. FlaK's
+        // notice in place of its reply was an error shown for a turn the word rules only guessed to ask for a picture.
+        return null
     }
 
     private suspend fun resolveTurnIntent(scope: ConversationScope, user: Message, forceImage: Boolean,

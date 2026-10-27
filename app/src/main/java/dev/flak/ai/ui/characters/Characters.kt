@@ -932,7 +932,8 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
                 SettingsField { Field(stringResource(R.string.e9_character_likes), p.likes, 2) { profile(p.copy(likes = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_dislikes), p.dislikes, 2, stringResource(R.string.e9_character_dislikes_hint)) { profile(p.copy(dislikes = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_goals), p.goals, 2) { profile(p.copy(goals = it)) } }
-                SettingsField { Field(stringResource(R.string.e9_character_behavior_rules), p.behaviorRules, 2) { profile(p.copy(behaviorRules = it)) } }
+                SettingsField { Field(stringResource(R.string.e9_character_behavior_rules), p.behaviorRules, 2,
+                    stringResource(R.string.e9_character_default_will_hint).takeIf { dev.flak.ai.domain.character.CharacterTemplateText.isDefaultBehavior(p.behaviorRules) }) { profile(p.copy(behaviorRules = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_boundaries), p.boundaries, 2) { profile(p.copy(boundaries = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_initiative), p.initiative, 2) { profile(p.copy(initiative = it)) } }
                 SettingsField { Field(stringResource(R.string.e9_character_state_behavior), p.stateBehavior, 2) { profile(p.copy(stateBehavior = it)) } }

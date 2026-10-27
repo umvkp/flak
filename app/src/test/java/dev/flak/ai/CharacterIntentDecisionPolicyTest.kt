@@ -9,7 +9,7 @@ import org.junit.Test
 
 class CharacterIntentDecisionPolicyTest {
     /** Right after a photo of the character. */
-    private val context = RouterContext(ConversationType.CHARACTER, visualTopic = true, hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
+    private val context = RouterContext(ConversationType.CHARACTER, visualTopic = true, hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true, photoInExchange = true)
     private fun needs(text: String, ctx: RouterContext = context): Boolean =
         CharacterIntentDecisionPolicy.needsModel(MultimodalIntentRouter.route(text, ctx), ctx, text, false, false)
 
@@ -56,6 +56,30 @@ class CharacterIntentDecisionPolicyTest {
         assertTrue(needs("Хочу видеть тебя всю, сними халат", words))
         assertFalse(needs("Я так хочу бачити тебе завтра, сумую дуже сильно за тобою", words))
         assertFalse("no fragment rule without a photo just before", needs("А зараз?", words))
+    }
+
+    /**
+     * ROUTE-20 (Pixel 10, 8.1.12, 2026-10-27 18:59, Ksyusha): «Нехай бачить вона доросла вже» — her sister would see them — fifty
+     * lines after her photo reached the decision as a turn about that photo, and the decision made one. «Бачити» reaches it only while
+     * the photo is among the lines it reads.
+     */
+    @Test fun seeingReachesTheDecisionOnlyWhileHerPhotoIsInTheExchange() {
+        val far = context.copy(lastTurnWasImage = false, photoInExchange = false)
+        assertFalse(needs("Нехай бачить вона доросла вже", far))
+        assertFalse(needs("Я хочу бачити тебе всю. У весь ріст.", far))
+        assertTrue("near, the decision reads it", needs("Нехай бачить вона доросла вже", context.copy(lastTurnWasImage = false)))
+    }
+
+    /**
+     * ROUTE-20 (the user, 2026-10-27): natural requests reach the decision, which reads them in the conversation — «Хочу тебе
+     * побачити», «А покажеш, як ти зараз виглядаєш?», «Давно ти мені нічого не надсилала»; her «Хочеш, сфотографуюся?» is an offer
+     * a «Давай» can answer.
+     */
+    @Test fun naturalRequestsAndHerOffersReachTheDecision() {
+        val noPhoto = context.copy(hasActiveImage = false, lastTurnWasImage = false, activeImageIsCharacter = false, visualTopic = false, photoInExchange = false)
+        listOf("Хочу тебе побачити", "А покажеш, як ти зараз виглядаєш?", "Давно ти мені нічого не надсилала").forEach { assertTrue(it, needs(it, noPhoto)) }
+        listOf("Хочеш, сфотографуюся?", "Хочеш, сфоткаюсь для тебе?").forEach { assertTrue(it, CharacterIntentDecisionPolicy.offersMedia(it)) }
+        assertFalse(CharacterIntentDecisionPolicy.offersMedia("Фото щойно надсилала — давай трохи згодом?"))
     }
 
     /**

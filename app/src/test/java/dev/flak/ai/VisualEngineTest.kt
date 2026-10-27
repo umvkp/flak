@@ -392,10 +392,28 @@ class VisualEngineTest {
             val chat = chat(Conversation.character(characters.character("A")!!))
             val result = send(chat, "Зроби портрет")
             assertEquals("Completed", result.status)
-            assertFalse("the Character answers in role, never with a module message", result.text.contains(dev.flak.ai.data.AppLanguageSettings.text(androidx.test.core.app.ApplicationProvider.getApplicationContext(), R.string.photo_module_off)))
-            assertEquals("Добре.", result.text)
+            assertEquals("the Character answers in role, never with a module message", "Добре.", result.text)
             assertTrue(imageBodies().isEmpty())
             assertTrue("disabled photo must not buy semantic routing", bodies.none { it.second.contains("CHARACTER_TURN_DECISION") })
+        } finally { prefs.set(MediaModule.PHOTO.key, "true") }
+    }
+
+    /**
+     * PHOTO-OFF-01 (the user, 2026-10-27: «якщо фото модуль вимкнено то модель чи персонаж не має показувати помилку якщо по контексту
+     * є запит на фото»): in the main chat, too, the model answers in words, told that images are off; no FlaK notice in its place,
+     * no image request that fails.
+     */
+    @Test
+    fun photoModuleOffInTheMainChatIsAnsweredInWords() = runBlocking {
+        prefs.set(MediaModule.PHOTO.key, "false")
+        try {
+            val chat = chat(Conversation())
+            val result = send(chat, "Намалюй кота")
+            assertEquals(result.diagnostics, "Completed", result.status)
+            assertEquals("the model's own words", "Добре.", result.text)
+            assertFalse(JSONObject(result.meta).has("imageFailure"))
+            assertTrue(imageBodies().isEmpty())
+            assertTrue("the model is told images are off", bodies.any { it.second.contains(dev.flak.ai.domain.context.IMAGES_OFF_LINE) })
         } finally { prefs.set(MediaModule.PHOTO.key, "true") }
     }
 

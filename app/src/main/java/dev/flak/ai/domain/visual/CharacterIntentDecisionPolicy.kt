@@ -23,7 +23,9 @@ object CharacterIntentDecisionPolicy {
     private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look|" +
         "скинеш|скинете|покажеш|покажете|покажешся|надішлеш|надішлете|пришлеш|кинеш|сфоткаєш\\p{L}*|сфотографуєш\\p{L}*|скинешь|покажешь|пришлёшь|пришлешь|отправишь|" +
         // ROUTE-16: «Показуй» after her «хочеш побачити?» and «Ну дивись тоді 👇» with no photo (18:10) went to words.
-        "показуй|показуйся|показуйте|показывай)(?![\\p{L}])")
+        "показуй|показуйся|показуйте|показывай|" +
+        // ROUTE-20 (the user, 2026-10-27): «Давно ти мені нічого не надсилала» asks for her picture in other words; the decision reads it.
+        "надсила\\p{L}*|надіслала|скидала|скидаєш|присила\\p{L}*|прислала|присылала|присылаешь|отправляла)(?![\\p{L}])")
     // A continuation ("ще", "давай", "тепер", "інший", "again", "try"): it can only continue or
     // correct a photo that is among the recent turns. Without one, «що тепер?» or «давай поговоримо»
     // is conversation and buys no paid decision.
@@ -54,7 +56,13 @@ object CharacterIntentDecisionPolicy {
      * The character's line offers a photo or a video («Хочеш, скину фото в цій сукні?»), not merely names one («Фото щойно
      * надсилала — давай трохи згодом?)»): only then a bare consent may be the user's request for it (ROUTE-01).
      */
-    fun offersMedia(text: String): Boolean = namesMedia(text) && (offerCue.containsMatchIn(text) || asksAboutMediaNow(text))
+    fun offersMedia(text: String): Boolean = (namesMedia(text) || takesAPhoto.containsMatchIn(text)) && (offerCue.containsMatchIn(text) || asksAboutMediaNow(text))
+
+    /**
+     * ROUTE-20: her «Хочеш, сфотографуюся?» names no photo noun («с» before «фото»), so «Давай» after it was talk with no offer read.
+     * Only her offer reads these verbs: the user's «Сфоткай мене» names no picture of her (ROUTE-07).
+     */
+    private val takesAPhoto = Regex("(?iu)(?<![\\p{L}])(сфотограф\\p{L}*|сфотк\\p{L}*|сфоткаю\\p{L}*|сфотографирую\\p{L}*)(?![\\p{L}])")
 
     private val sentenceEnd = Regex("(?<=[.!?…\\n])")
 
@@ -147,8 +155,10 @@ object CharacterIntentDecisionPolicy {
         // ROUTE-19: while her photo is the chat's active one, wanting to see her or her clothes on or off is about a photo even after
         // a line of words: «Я хочу бачити тебе всю. У весь ріст.» after her answer about the last photo went to words, and she
         // described a photo that never came (Pixel 10, 2026-10-25 18:18). Later or in person stays talk.
+        // ROUTE-20: only while that photo is among the lines the decision reads — it cannot relate «бачити» to a photo it does not
+        // see, and «Нехай бачить вона доросла вже» (her sister, fifty lines after the photo) became a photo.
         if (!context.lastTurnWasImage)
-            return context.hasActiveImage && context.activeImageIsCharacter && afterPhotoCue.containsMatchIn(text) && !laterOrInPerson.containsMatchIn(text)
+            return context.hasActiveImage && context.activeImageIsCharacter && context.photoInExchange && afterPhotoCue.containsMatchIn(text) && !laterOrInPerson.containsMatchIn(text)
         // Right after her photo, wanting to see more of her or asking her to put something on or take it off is about the
         // next photo: «Зай)) я хочу бачити твою попу більше). Вдягни той прозорий одяг)» and «Зай попи немає я хочу бачити
         // попу» went to words without a decision, she wrote «Ну добре, тримай» and no photo came (Pixel 10, 2026-10-14).

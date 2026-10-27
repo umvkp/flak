@@ -230,6 +230,81 @@ class SemanticRoutingRegressionTest {
         }
     }
 
+    /**
+     * ROUTE-20 (Pixel 10, 8.1.12, 2026-10-27 18:40 and 18:42, Ksyusha, backup FlaK-backup-2026-10-27-191043): right after her photo
+     * and her answer about it, «Фото класне киць )» praised the photo. The decision read it as talk; the word rules read «photo of the
+     * current character» and made a photo over it, twice. The user's phrases as typed.
+     */
+    @Test fun praiseOfHerPhotoMakesNoNewPhoto() {
+        for (model in models) {
+            val c = yulia("praise-" + model.id.substringAfter('/'), model)
+            withPhoto(c, model)
+            said(c, "user" to "Що це за носик?)", "assistant" to "Це мій носик, шо 😅 не вподобав? Всі дівчата в салоні сказали, що фото вийшло міле")
+            // What the decision answered on the phone.
+            decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+            for (text in listOf("Фото класне киць )", "Фото класне киць)"))
+                assertEquals("${model.id}: «$text» is praise", 0, images(send(c, model, text)))
+            // Without the decision, words alone make no photo of a remark.
+            decision = { null }
+            assertEquals("${model.id}: no decision, no photo", 0, images(send(c, model, "Фото класне киць )")))
+        }
+    }
+
+    /**
+     * ROUTE-20 (Pixel 10, 2026-10-27 18:59): fifty lines after her photo, in a scene where the two were together, she said her sister
+     * would be home soon; «Нехай бачить вона доросла вже» («let her see, she is grown up») reached the decision as a turn about her
+     * active photo, the decision answered GENERATE_NEW, and Seedream was asked for her on the toilet with her sister behind the camera.
+     */
+    @Test fun seeingInTheStoryLongAfterHerPhotoIsNoPhoto() {
+        for (model in models) {
+            val c = yulia("sister-" + model.id.substringAfter('/'), model)
+            withPhoto(c, model)
+            repeat(6) { said(c, "user" to "Я зайшов і обіймаю тебе", "assistant" to "Обіймаю тебе у відповідь ❤️") }
+            said(c, "user" to "То кажи про це", "assistant" to "Соломія — це моя молодша сестра, студентка. Ось зараз вона з універа повернеться, тому нам треба встигнути влаштуватись у ліжку до того, як вона зайде 😄")
+            // What the decision answered on the phone.
+            decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Нехай бачить вона доросла вже") }
+            val sent = send(c, model, "Нехай бачить вона доросла вже")
+            assertEquals("${model.id}: no photo", 0, images(sent))
+            assertNull("${model.id}: the decision is not asked about a photo it cannot see", decisionPrompt(sent))
+        }
+    }
+
+    /** ROUTE-20: while her photo is among the recent lines, the decision reads the turn — and is told where the photo is and what seeing in the story is. */
+    @Test fun theDecisionReadsWhatTheTurnDoesInTheConversation() {
+        val model = models.first()
+        val c = yulia("reads", model)
+        withPhoto(c, model)
+        said(c, "user" to "Хто прийде?", "assistant" to "Сестра скоро з універа повернеться 😄")
+        decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+        val sent = send(c, model, "Нехай бачить вона доросла вже")
+        assertEquals(0, images(sent))
+        val prompt = decisionPrompt(sent)!!
+        assertTrue(prompt, prompt.contains("Successful active Character photo: true (among the recent lines below)"))
+        assertTrue(prompt, prompt.contains("Seeing inside the story is no picture"))
+        assertTrue(prompt, prompt.contains("A remark about a photo already delivered"))
+    }
+
+    /**
+     * ROUTE-20 (the user, 2026-10-27: «Ключові слова — швидкий шлях … я б не дозволяв ключовим словам безумовно перекривати рішення
+     * моделі. Навіть пряма команда може бути запереченням, цитатою або частиною іншого прохання»): a plain command is done without the
+     * decision; every other turn about a picture is the decision's, and its «talk» stands.
+     */
+    @Test fun aPlainCommandNeedsNoDecisionAndWordsNeverOverruleIt() {
+        for (model in models) {
+            val c = yulia("plain-" + model.id.substringAfter('/'), model)
+            withPhoto(c, model)
+            decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
+            for (text in listOf("Зроби селфі", "Юль, скинь фото попи", "Скинь фото з роздягальні")) {
+                val sent = send(c, model, text)
+                assertEquals("${model.id}: «$text»", 1, images(sent))
+                assertNull("${model.id}: «$text» needs no decision", decisionPrompt(sent))
+            }
+            for (text in listOf("Не роби фото", "Пам'ятаєш, я просив зробити фото?", "Вона сказала: скинь фото", "Скинь фото коли будеш вдома",
+                "Гарне фото", "Селфі класне", "Ти як на тому фото гарна"))
+                assertEquals("${model.id}: «$text» is the decision's, and it read talk", 0, images(send(c, model, text)))
+        }
+    }
+
     /** Guards: the character named as the subject is still her photo; a decision that reads her as the subject acts. */
     @Test fun aPhotoOfTheCharacterStillWorks() {
         for (model in models) {

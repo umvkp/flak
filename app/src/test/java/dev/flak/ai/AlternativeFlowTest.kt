@@ -104,8 +104,11 @@ class AlternativeFlowTest {
                     textCalls.incrementAndGet()
                     helperBodies += body
                     if (textDelayMs > 0) Thread.sleep(textDelayMs)
-                    suggestion?.let { MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", it)))).toString()) }
-                        ?: MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"upstream\"}}")
+                    // The chat screen's suggestion streams (ALT-01); the engine's own revision comes whole.
+                    suggestion?.let {
+                        if (body.contains("\"stream\":true")) TestServer.sse(Fixtures.chunk(it.take(it.length / 2)), Fixtures.chunk(it.drop(it.length / 2)), Fixtures.finish(), "[DONE]")
+                        else MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", it)))).toString())
+                    } ?: MockResponse().setResponseCode(500).setBody("{\"error\":{\"message\":\"upstream\"}}")
                 }
                 r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setResponseCode(404)
@@ -167,8 +170,10 @@ class AlternativeFlowTest {
         // IMG-07: edit the actual rejected prompt, even for a legacy failure without a payload.
         assertEquals("Couple kissing on a Kyiv rooftop at night, REFUSED", manual.text)
         assertTrue(manual.reason.contains("SensitiveContentDetected"))
+        // ALT-01: «Створити» on it unchanged prepares the alternative once more; with none again, nothing is sent.
         vm.confirmAlternative(manual.text)
-        withTimeout(5_000) { while (posted.isEmpty()) delay(20) }
+        withTimeout(5_000) { while (textCalls.get() < 2) delay(20) }
+        vm.waitFor { it is ChatViewModel.Alternative.Manual }
         delay(300)
         assertTrue("nothing went to the image provider", imageCalls.isEmpty())
         // Asking again and confirming the refused prompt itself: still nothing.
@@ -178,6 +183,29 @@ class AlternativeFlowTest {
         vm.confirmAlternative("Couple kissing on a Kyiv rooftop at night, REFUSED")
         delay(500)
         assertTrue(imageCalls.isEmpty())
+    }
+
+    /**
+     * ALT-01 (the user, 2026-10-27: «Створити» має бути активним без правок): when no suggestion came, «Створити» on the refused
+     * prompt unchanged prepares the alternative once more and creates that — never the refused prompt itself (IMG-05).
+     */
+    @Test fun createUneditedAfterAFailedSuggestionPreparesOneAndCreatesIt() = runBlocking {
+        val (c, failed) = refusedChat()
+        val vm = vm()
+        suggestion = null
+        vm.suggestAlternative(failed)
+        vm.waitFor { it is ChatViewModel.Alternative.Manual }
+        val manual = vm.alternative.value as ChatViewModel.Alternative.Manual
+        suggestion = "Пара на даху вночі, силуети проти міських вогнів"
+        refuseImages = false
+        vm.confirmAlternative(manual.text)
+        withTimeout(15_000) { while (dao.history(c.id).none { it.role == "assistant" && it.status == "Completed" }) delay(20) }
+        withTimeout(5_000) { while (c.id in engine.active.value) delay(20) }
+        assertEquals("one more text request", 2, textCalls.get())
+        assertEquals("one image request", 1, imageCalls.size)
+        assertFalse("never the refused prompt", imageCalls.single().contains("REFUSED"))
+        assertTrue("the new wording", imageCalls.single().contains("силуети проти міських вогнів") || dao.history(c.id).any { it.role == "user" && it.text == "Пара на даху вночі, силуети проти міських вогнів" })
+        assertNull("the dialog is closed", vm.alternative.value)
     }
 
     /** Refused again: the new failure offers «Альтернатива» again and nothing is retried on its own. */

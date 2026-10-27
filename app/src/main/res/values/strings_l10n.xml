@@ -439,7 +439,6 @@
     <string name="turn_service_text">The model wrote only a service block, no reply (%1$s).</string>
     <string name="timeout_context">Preparing the context took longer than %1$d s (stage %2$s).</string>
     <string name="timeout_stream">The provider has not responded for over %1$d s — no event from the model.</string>
-    <string name="photo_module_off">The Photo module is off. Turn it on in Settings → Modules to create images.</string>
     <string name="img_bad_data">The provider returned invalid image data</string>
     <string name="img_write_failed">Could not write the image</string>
     <string name="act_group_alarms">Alarms</string>
@@ -708,9 +707,9 @@
     <string name="char_mode_realistic_hint">FlaK adds one line to each request: do not invent past events or shared history that the instructions, canon, memory or this chat do not establish. Nothing else.</string>
     <string name="char_mode_story_hint">FlaK adds one line to each request: fictional scene events are allowed as part of the story. Nothing else.</string>
     <string name="char_tpl_blank">Blank character</string>
-    <string name="char_tpl_blank_desc">Only what you write. Mode: realistic (one line about past events).</string>
+    <string name="char_tpl_blank_desc">Only what you write. FlaK adds one line: no invented past events.</string>
     <string name="char_tpl_realistic">Realistic character</string>
-    <string name="char_tpl_realistic_desc">Your instructions, plus FlaK’s default for reply length and rhythm (editable in the profile) and one line about past events. No traits, feelings or relationship.</string>
+    <string name="char_tpl_realistic_desc">Your instructions plus FlaK’s defaults (editable in the profile): a will of their own — what they agree to, intimacy included, follows your instructions and the relationship, and where those say nothing they decide for themselves; length that follows the moment; everyday details without repeats. No traits or feelings from FlaK.</string>
     <string name="char_tpl_story">Story character</string>
     <string name="char_tpl_story_desc">A character of a story: fictional scene events are allowed (one line). Nothing else.</string>
     <string name="agent_step_limit_reached">The agent’s step limit (%1$d) was reached. Tap Continue to start another run; it picks up where this one stopped.</string>

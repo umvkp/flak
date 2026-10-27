@@ -224,6 +224,8 @@ class MediaRecoveryTest {
         assertTrue("her photo continues the delivered scene: ${JSONObject(second.meta).optJSONObject("route")} ${brief.substringAfter("Rules:").take(300)}", brief.contains("Stored scene") && brief.substringAfter("Stored scene").contains("couch"))
         assertFalse("an older world does not outrank the newer photo", brief.contains("ZXQ-BED"))
         // The turn decision reads the same «now» (CharacterWorld.since): told the older world as the scene, it judged against it.
+        // A plain command asks no decision (ROUTE-20); a question about the same photo does.
+        assertEquals("Completed", send(c, "Ксюш, а скинеш ще фото попи?").status)
         val decisionBody = bodies.last { it.second.contains("CHARACTER_TURN_DECISION") }.second
         assertFalse("the decision is not told the world older than her photo", decisionBody.contains("ZXQ-BED"))
         assertTrue("values in English", brief.contains("Every JSON value is in English"))
@@ -232,7 +234,7 @@ class MediaRecoveryTest {
             val state = visualDao.state(c.id)!!
             visualDao.save(state.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "на кухні ZXQ-KITCHEN", updated = System.currentTimeMillis() + 60_000).toJson()))
         }
-        assertEquals("Completed", send(c, "Ксюш, скинь фото попи").status)
+        assertEquals("Completed", send(c, "Ксюш, а скинеш фото попи?").status)
         assertTrue("a newer world stands", bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second.contains("ZXQ-KITCHEN"))
         assertTrue("and the decision reads it", bodies.last { it.second.contains("CHARACTER_TURN_DECISION") }.second.contains("ZXQ-KITCHEN"))
     }

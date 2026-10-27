@@ -92,9 +92,17 @@ class MediaLedgerTest {
 
     @Test fun onlyANamedPictureIsAnExplicitPhotoRequest() {
         val ctx = RouterContext(ConversationType.CHARACTER, characterName = "Ксюша")
-        fun explicit(text: String) = MediaAuthorization.explicitPhotoRequest(text, MultimodalIntentRouter.route(text, ctx))
+        fun explicit(text: String) = MediaAuthorization.explicitPhotoRequest(text, MultimodalIntentRouter.route(text, ctx), ctx.characterName)
         assertTrue(explicit("Покажи себе"))
         assertTrue(explicit("Скинь фото"))
+        // ROUTE-20: a plain command only; a named picture in praise, a negation, a memory, a quote or a condition is the decision's.
+        assertTrue(explicit("Зроби селфі"))
+        assertTrue(explicit("Ксюш, скинь фото попи"))
+        listOf("Фото класне киць )", "Гарне фото", "Селфі класне", "Хочу фото", "Не роби фото", "Пам'ятаєш, я просив зробити фото?",
+            "Вона сказала: скинь фото", "Скинь фото коли будеш вдома", "Скинь фото?").forEach { assertFalse(it, explicit(it)) }
+        // A verb that makes a picture of anything is plainly hers only when it names her: whose «фото міста» is, the decision reads.
+        assertFalse(explicit("Згенеруй фото міста"))
+        assertFalse(explicit("Намалюй кота"))
         assertFalse(explicit("Зай роби все на свій розсуд"))
         assertFalse(explicit("Ксюш"))
         assertFalse(explicit("Зай що ти зробиш?"))

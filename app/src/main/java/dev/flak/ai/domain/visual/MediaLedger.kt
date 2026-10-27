@@ -117,10 +117,14 @@ object MediaAuthorization {
      * decision's to read. The word rules must have read a request for her photo ([ASKS_FOR_HER_PHOTO]), not a cue that a scene
      * goes on: «Ще на службі(. Хочу відчути твої дотики(» (Pixel 10 rc.12, 12:21) was «another photo continuing the scene»
      * («ще») with «твої» as «her as the picture», and a photo started (IMG-26).
+     * The words must be a plain command for the picture, not only name it: «Фото класне киць )» (praise of the photo she had just
+     * sent) was «photo of the current character» to the word rules, the decision read it as talk, and two photos were made over it
+     * (ROUTE-20, Pixel 10, 8.1.12, 2026-10-27 18:40 and 18:42). What a named picture means is read from the conversation; a plain
+     * command needs no decision, and a decision once asked is never overruled by words.
      */
-    fun explicitPhotoRequest(userText: String, base: RoutedIntent): Boolean =
+    fun explicitPhotoRequest(userText: String, base: RoutedIntent, characterName: String? = null): Boolean =
         base.direct && base.intent == ImageIntent.CHARACTER_PHOTO && base.reason in ASKS_FOR_HER_PHOTO &&
-            (CharacterIntentDecisionPolicy.namesPhoto(userText) || MultimodalIntentRouter.namesCharacterAsPicture(userText))
+            MultimodalIntentRouter.plainPictureCommand(userText, characterName)
 
     /** The word rules' readings of a request for her photo in the user's own words (`MultimodalIntentRouter`). */
     val ASKS_FOR_HER_PHOTO = setOf("photo of the current character", "the user leaves scene/pose/outfit to the character's own discretion")

@@ -40,23 +40,29 @@ class AlternativeDialogTest {
         compose.onRoot().captureRoboImage("build/outputs/rc27-alternative.png")
     }
 
-    /** The user, 2026-10-23: «Недоступна кнопка створити. Який сенс в альтернативі…» — a suggestion that failed offers a way on. */
+    /**
+     * ALT-01 (the user, 2026-10-27: «Не потрібні кнопки «Спробувати ще раз» і «Вибрати інший генератор» … «Створити» має бути активним
+     * без правок»): a failed suggestion is the editable text with the reason, and «Створити» works as it is.
+     */
     @Test
-    fun aFailedSuggestionOffersAnotherTryAndAnotherGenerator() {
-        var retried = 0
-        var otherGenerator = 0
-        compose.setContent { FlakTheme { dev.flak.ai.ui.chat.AlternativeContent("Prompt the generator refused", "Prompt the generator refused",
-            "Seedream blocked this request through content moderation.", onRetry = { retried++ }, onOtherGenerator = { otherGenerator++ }) {} } }
-        compose.onNodeWithTag("alternative-retry").performClick()
-        compose.onNodeWithTag("alternative-other-generator").performClick()
-        assertEquals(1, retried)
-        assertEquals(1, otherGenerator)
+    fun aFailedSuggestionIsJustEditableTextAndCreateWorksUnedited() {
+        compose.setContent { FlakTheme { dev.flak.ai.ui.chat.AlternativeBody("Prompt the generator refused", "Prompt the generator refused",
+            "Seedream blocked this request through content moderation.") {} } }
+        compose.onNodeWithTag("alternative-manual").assertExists()
+        compose.onNodeWithTag("alternative-text").assertExists()
+        compose.onNodeWithText("Спробувати ще раз").assertDoesNotExist()
+        compose.onNodeWithText("Інший генератор").assertDoesNotExist()
+        assertTrue("unedited", dev.flak.ai.ui.chat.canCreateAlternative("Prompt the generator refused", "Prompt the generator refused"))
+        assertTrue("a ready suggestion, unedited", dev.flak.ai.ui.chat.canCreateAlternative("A covered version", "A covered version"))
+        assertFalse("while it is written", dev.flak.ai.ui.chat.canCreateAlternative(null, ""))
+        assertFalse("emptied", dev.flak.ai.ui.chat.canCreateAlternative("A covered version", "  "))
     }
 
+    /** ALT-01 (the user: «підготовка надто довга»): the text shows as the model writes it, and nothing can be sent until it is done. */
     @Test
-    fun aReadySuggestionShowsNoFailureActions() {
-        compose.setContent { FlakTheme { dev.flak.ai.ui.chat.AlternativeContent("A covered version", "A covered version", null, onRetry = {}, onOtherGenerator = {}) {} } }
-        compose.onNodeWithTag("alternative-text").assertExists()
-        compose.onNodeWithTag("alternative-retry").assertDoesNotExist()
+    fun theTextShowsAsItIsWritten() {
+        compose.setContent { FlakTheme { AlternativeDialog(ChatViewModel.Alternative.Loading("m", "A covered version of the same"), {}, {}) } }
+        compose.onNodeWithTag("alternative-partial").assertTextEquals("A covered version of the same")
+        compose.onNodeWithTag("alternative-send").assertIsNotEnabled()
     }
 }

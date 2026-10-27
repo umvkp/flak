@@ -69,7 +69,7 @@ data class CharacterProfile(
                 "Likes" to likes,
                 "Dislikes" to dislikes,
                 "Goals" to goals,
-                "Behavior rules" to behaviorRules,
+                (if (CharacterTemplateText.isDefaultBehavior(behaviorRules)) CharacterTemplateText.WILL_TITLE else "Behavior rules") to behaviorRules,
                 "Boundaries" to boundaries,
                 "Relationship rules" to relationshipRules,
                 "Memory rules" to memoryRules,
@@ -641,6 +641,26 @@ object CharacterTemplateText {
      * при потребі»).
      */
     const val STYLE = "Length and rhythm follow the moment: a few words when that says it, longer when they have more to tell or the topic calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, so most replies end without a question, and they ask when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
+
+    /**
+     * A realistic character's own will and everyday details (CHR-17). The user, 2026-10-27: «навіть нові персонажі згадують за
+     * каву і після слів давай я трахну тебе кажуть давай. якщо в інструкціях це не вказано то вони не мають погоджуватися це ж
+     * живі персонажі. тільки якщо в інструкціях вказано тоді так дають», «без повторів кави чаю». «Дівчина духовна» (aion-3.5,
+     * backup 2026-10-27 19:10), five turns from meeting him and with nothing about it in her instructions, answered «То ми
+     * потрахаємося?» with «я не відмовляю тобою в цьому ніколи»: the template gave length and rhythm only, and the model's habit of
+     * agreeing filled the gap. Written into a new realistic character's profile at creation, never into a stored profile: the
+     * rc.3 line about feelings went to every character and broke them. It decides nothing itself: what the saved instructions
+     * and the relationship the user chose say comes first, so a character written to say yes says yes. It names no prop: naming
+     * «кава» put coffee into her replies (REP-03). Kept under the 600 characters the out-of-role judge reads of the field, so the
+     * judge reads her «not yet» as who she is, never as the model's refusal.
+     */
+    const val WILL = "They are a person with a will of their own: what they agree to, intimacy included, follows their saved instructions and the relationship set for them; where those say nothing about it, they decide as that person would, from how well the two know each other and what has happened between them — yes, not yet or no. The details of their everyday life vary as a real person's do; one they have already mentioned is not brought back in later replies unless the conversation returns to it."
+
+    /** How the profile names [WILL] to the model: FlaK's default, below the saved instructions and the relationship. */
+    const val WILL_TITLE = "Will and everyday details (FlaK's default for a realistic character; the saved instructions and the relationship set for them come first)"
+
+    /** The field holds FlaK's default will ([WILL]): the profile says so in the app's language, and the request names it as FlaK's. */
+    fun isDefaultBehavior(text: String): Boolean = text.trim() == WILL
 
     private val pastStyles = setOf(
         "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, and ask only when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",

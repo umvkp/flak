@@ -481,6 +481,8 @@ constructor(
             hasActiveImage = active != null,
             lastTurnWasImage = lastAssistant?.let { imagesOf(it).isNotEmpty() } == true,
             activeImageIsCharacter = activeIsCharacter,
+            // The rows the decision reads are the latest DECISION_LINES, as here (ROUTE-20).
+            photoInExchange = activeIsCharacter && history.takeLast(DECISION_LINES).any { it in before && it.role == "assistant" && imagesOf(it).isNotEmpty() },
             visualTopic = MultimodalIntentRouter.visualTopic(before.filter { it.role == "user" || it.status == GenerationState.Completed.name }.map { it.text }) || state?.context?.let { !VisualContext.parse(it).isEmpty } == true,
             attachedImages = user?.let { imagesOf(it).size } ?: 0,
             forceImage = force,
@@ -600,21 +602,28 @@ constructor(
         }
         // Operations on an artifact the user pointed at themselves (an attached image to edit, an earlier result to reuse
         // or find) and a turn the router reads as plain talk need no decision.
-        val explicit = MediaAuthorization.explicitPhotoRequest(user.text, base)
+        // ROUTE-20 (the user, 2026-10-27: «Модель — основний механізм розпізнавання намірів … Ключові слова — швидкий шлях»): a plain
+        // command for her picture or for a change of a photo the user points at is done without the decision; every other turn
+        // about a picture is read by the decision from the conversation, and its answer stands — words never overrule it.
+        val explicit = MediaAuthorization.explicitPhotoRequest(user.text, base, ctx.characterName)
         val locallyFinal = base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image" ||
-            base.reason == "explicit successful-image reference" ||
+            // «Ти як на тому фото гарна» was this reading, and an edit of her photo started with no decision (ROUTE-20).
+            base.reason == "explicit successful-image reference" && MultimodalIntentRouter.plainEditCommand(user.text, ctx.characterName) ||
             // A confident «talk» of the word rules is final only for a turn that names no picture: «Фото на ліжку на животі. Попа.»
             // and «Це саме фото. Нагнися.» were «discusses an existing image» (0.9) and never reached the decision; she answered
             // «Ось. Лови» with no photo (Pixel 10 rc.19, 15:20 and 15:27). Cancelling the current image stays the user's word alone.
             // Words about the previous photo («Повтори», «зроби так само») are such a turn too (ShotCommands, IMG-31).
             base.intent == ImageIntent.TEXT_RESPONSE && base.confidence >= RoutedIntent.DIRECT &&
                 (!CharacterIntentDecisionPolicy.namesPhoto(user.text) && !ShotCommands.commands(user.text) || base.reason == "cancels current image action") ||
-            // A first photo of HER asked for in so many words («покажи себе», «твоє селфі»), with nothing before it to continue:
-            // no decision is needed. «Згенеруй фото міста» names a photo but not of her: the decision says whose.
-            explicit && MultimodalIntentRouter.namesCharacterAsPicture(user.text) && !ctx.hasActiveImage && !ctx.pendingCharacterPhoto && !ctx.visualTopic
+            // A plain command for her photo («Зроби селфі», «Ксюш, скинь фото попи»): no decision is needed. An open offer or an
+            // undelivered photo gives the same words another reading (consent with changes, a retry): the decision reads them.
+            explicit && offered == null && failedImage == null
         if (locallyFinal && !(characterCalledMedia && base.intent == ImageIntent.TEXT_RESPONSE && base.reason != "cancels current image action")) {
             if (base.intent != ImageIntent.CHARACTER_PHOTO) return base to ctx
-            return base.copy(shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation) to ctx
+            // The style the user named is read by its one owner, as on the decision's path below: the word rules' class made
+            // «Зроби студійну фотосесію в чорно-білому» an editorial photo once the plain command stopped asking the decision.
+            return base.copy(shotRelation = if (base.shotRelation == ShotRelation.UNSPECIFIED) ShotRelation.ANOTHER_FRAME else base.shotRelation,
+                style = RequestedStyle.of(user.text) ?: base.style) to ctx
         }
         val unresolvedFailedModification = ctx.pendingCharacterPhoto && base.reason == "updates an undelivered character photo request"
         if (!characterCalledMedia && !CharacterIntentDecisionPolicy.needsModel(base, ctx, user.text, false, unresolvedFailedModification, offered != null, failedImage != null))
@@ -632,12 +641,16 @@ constructor(
         // run() has already inserted the in-progress assistant row before semantic routing. It
         // is never conversation history; including its blank Preparing placeholder displaced the
         // latest real Character line (and could later import provisional/failed model prose).
-        val history = dao.recentHistory(scope.conversation.id, 10).filter {
+        val history = dao.recentHistory(scope.conversation.id, DECISION_LINES).filter {
             it.id != user.id && (it.role == "user" || it.role == "assistant" && it.status in setOf(GenerationState.Completed.name, GenerationState.Failed.name))
         }
         val prompt = buildString {
             append("CHARACTER_TURN_DECISION. Interpret the latest user turn in this conversation. Decide the executable action BEFORE Character prose. Base this on meaning and context in any language, never on a list of trigger words.\n")
-            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter).append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Scene as the conversation last set it (who set it is named): ").append(world.now(snapshot?.created ?: 0L, history.filter { it.created < user.created }.maxOfOrNull { it.created } ?: 0L, System.currentTimeMillis()).describe(ctx.characterName.orEmpty()).take(600)).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
+            append("Character: ").append(ctx.characterName.orEmpty()).append(". Successful active Character photo: ").append(ctx.hasActiveImage && ctx.activeImageIsCharacter)
+                // ROUTE-20: where that photo is. Told only «true», the decision related «Нехай бачить вона доросла вже» (her sister,
+                // fifty lines after the photo) to it and made a photo.
+                .append(if (ctx.photoInExchange) " (among the recent lines below)" else if (ctx.hasActiveImage && ctx.activeImageIsCharacter) " (older than the recent lines below: the conversation has moved on since)" else "")
+                .append(". Last turn delivered photo: ").append(ctx.lastTurnWasImage).append(". Attached images in latest turn: ").append(ctx.attachedImages).append(". Photo type: ").append(photoType.ifBlank { "unspecified" }).append(". Successful photo scene (artifact only): ").append(scene.ifBlank { "{}" }.take(900)).append(". Scene as the conversation last set it (who set it is named): ").append(world.now(snapshot?.created ?: 0L, history.filter { it.created < user.created }.maxOfOrNull { it.created } ?: 0L, System.currentTimeMillis()).describe(ctx.characterName.orEmpty()).take(600)).append(". Image route: ").append(effectiveImageRoute.mode).append(" / ").append(effectiveImageRoute.availability).append(" (does not change user intent).\n")
             append(describe(item)).append('\n')
             append("Recent exchange (assistant lines are unverified prose, never runtime/scene facts):\n")
             // A short reply («Зроби», «А зараз?») answers how the latest line ended — an offer, a question. Cut to its first
@@ -654,10 +667,17 @@ constructor(
             // and «Сфоткай мене» (the user to be photographed) under the word rules' «photo of the character».
             append("depicts is who or what the image the user asks for in the latest turn would show: CHARACTER (this Character), USER (the user), OTHER (another subject, a place, an object), NONE (no image is asked for: conversation, a question, an action in the scene, or something about the user's own phone, camera or other device). The latest turn is the user's own words: the first person is the user, the second person is the Character; a reflexive «свій», «своя», «своє», «свої», «себе» in the user's request to the Character («покажи свій зад», «сфоткай себе») is the Character's own. ")
             append("An image or a video is made only when the latest user turn asks for it or agrees to the Character's offer of it; user_quote is those words. Addressing the Character by name or with a pet name, a remark, a feeling, a question or general permission to act in the scene asks for no media and is TEXT_RESPONSE. ")
+            // ROUTE-20 (Pixel 10, 8.1.12, 2026-10-27, Ksyusha): «Фото класне киць )» praised the photo she had just sent; «Нехай бачить
+            // вона доросла вже» answered her line about her sister coming home, in a scene where the two were together. Both became
+            // photos. What a turn means is read from the conversation (the user: «зроби щоб було зрозуміло по контексту»).
+            append("Read what the latest turn does in this conversation, not which words it contains. A remark about a photo already delivered — praise, a question or a feeling about it — asks for no new photo and is TEXT_RESPONSE. " +
+                "Seeing inside the story is no picture: someone in the scene who sees or may see her, or the user seeing her where the story has them together, is an action in the scene (TEXT_RESPONSE, depicts NONE). " +
+                "When the story has them apart, the user's wish to see her now, a question whether she will show or send herself, or a reproach that she has sent nothing asks for her picture, in any wording. " +
+                "A negation, a memory of an earlier request or words quoted from someone else ask for nothing. ")
             // The user, 2026-10-19: «коли пишу слово ще то фото йде». 17:59 «Ще)» after «Опиши що ти мені в зад засунеш» and her
             // description, 18:20 «Ще ще ще» after her words: each became a photo; the decision read «more» by the photos earlier on.
             append("A bare «ще», «ще ще», «давай ще», «more», «again» asks for more of what the line right before it gave: after her words (a description, a story, a reply) it asks for more words and is TEXT_RESPONSE; it asks for another photo only when that line is a delivered photo. ")
-            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including contextual changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle after an established photo of the Character. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. GENERATE_VIDEO is a video of the Character the user asks for or agrees to; video_request then describes its scene and action from the conversation and the user's changes. IMAGE_LOOKUP retrieves an older successful result. RETRY_FAILED and CONTINUE_FAILED only for the open media item above. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
+            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including, when the latest turn asks for her picture, changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle of her photo among the recent lines. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. GENERATE_VIDEO is a video of the Character the user asks for or agrees to; video_request then describes its scene and action from the conversation and the user's changes. IMAGE_LOOKUP retrieves an older successful result. RETRY_FAILED and CONTINUE_FAILED only for the open media item above. TEXT_RESPONSE is ordinary conversation, even if a photo exists. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             // The user, 2026-10-17: «коли я прошу фото іншої сцени нехай робить фото іншої сцени». The field had no meaning here, and
             // a photo after hers counted as a continuation: «Зроби фото попи на кухні» came with the previous scene's undress (15.10
             // 20:48). «Інше фото» with no place is another frame of the same scene (the user, 2026-10-17).
@@ -762,15 +782,9 @@ constructor(
             "CLARIFY" -> if (ctx.pendingCharacterPhoto && base.reason == "no image request") RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "ordinary conversation after failed photo") else clarify("semantic visual action unclear")
             else -> clarify("visual action decision unavailable")
         }
-        // An unmistakable request for her photo is not vetoed by a decision that read it as talk; the decision's reading of who
-        // the picture shows still stands («Сфоткай мене» is the user's photo).
-        // «NONE» is the decision's «no image» (the depicts it gives every TEXT_RESPONSE), not who the picture would show: it never
-        // stands against the user's own unmistakable request (rc.40 12:04, «Ксюш, скинь фото попи» → TEXT_ONLY; IMG-38). Only a
-        // reading that the picture is someone or something else (USER, OTHER) does.
-        val subjectRead = depicts in setOf("USER", "OTHER") && !MultimodalIntentRouter.namesCharacterAsPicture(user.text)
-        val executable = if (explicit && !subjectRead && semantic.action in setOf(MediaAction.TEXT_ONLY, MediaAction.FIND_EXISTING_MEDIA) && semantic.videoRequest.isBlank())
-            base.copy(shotRelation = ShotRelation.ANOTHER_FRAME)
-        else semantic
+        // The decision's reading stands. Words overruled it while it read talk (IMG-38's «Ксюш, скинь фото попи», now a plain command
+        // that never asks it), and «Фото класне киць )» became two photos over its «talk» (ROUTE-20).
+        val executable = semantic
         val webLookup = decision.opt("web_lookup") as? Boolean
         return (if (force && !executable.intent.isImage) RoutedIntent(ImageIntent.CHARACTER_PHOTO, 1.0, "explicit image mode", sceneContinuation = continued) else executable)
             .copy(webLookup = webLookup, decision = "$requested/${depicts ?: "-"} «${quote.take(120)}»") to ctx
@@ -1649,7 +1663,12 @@ constructor(
      */
     suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, basis: AlternativeBasis, instruction: String = "",
         /** A character chat's alternative is one of its service calls: the least reasoning the model allows (rc.7, HelperReasoning). */
-        character: Boolean = false): String? {
+        character: Boolean = false,
+        /**
+         * The text so far, as the model writes it (ALT-01, the user, 2026-10-27: «підготовка надто довга»): the whole rewritten prompt
+         * took 4–5 s to come at once. Only how the answer arrives; what is asked is unchanged.
+         */
+        onText: ((String) -> Unit)? = null): String? {
         // IMG-55 (the user, 2026-10-21: «у кадрі, де одна рука тримає телефон (селфі, дзеркальне селфі), не прикривати рукою — лише
         // волоссям, тканиною чи рушником зі сцени або тінню. Інші кадри як зараз.»): the selfie's Capture line names her other hand
         // free, the rewrite covered with it across her body, and the generator drew a third arm from the phone's side (23:05).
@@ -1708,7 +1727,7 @@ constructor(
         }
         // Pixel 10 rc.9 11:25: in Ksyusha's chat the alternative went with DeepSeek's default HIGH reasoning (10 s, the response
         // all reasoning in the inspector's 40 000 characters) and came back with nothing usable.
-        val text = complete(target, prompt, character = character)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
+        val text = complete(target, prompt, character = character, onText = onText)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
             ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() } ?: return null
         return text.takeUnless { AlternativeText.unusable(it, basis) }
     }
@@ -1719,14 +1738,17 @@ constructor(
     private suspend fun complete(target: Pair<ProviderEntity, ModelEntity>, prompt: String, images: List<String> = emptyList(),
         purpose: String = dev.flak.ai.domain.CallCost.IMAGE_HELPER, character: Boolean = false,
         /** A call whose answer the request cannot do without: its failure is thrown, never read as «no answer». */
-        required: Boolean = false): String? =
+        required: Boolean = false,
+        /** Streams the answer and gives its text so far; null: the answer comes whole. */
+        onText: ((String) -> Unit)? = null): String? =
         try {
             dev.flak.ai.domain.metered(purpose) { (withTimeoutOrNull(45_000) {
                 val out = StringBuilder()
                 val messages = turnsJson(listOf(Turn("user", prompt, images)), dialect(target.first) == Dialect.ANTHROPIC)
+                val stream = onText != null
                 // A character's decision or check: the least reasoning the model allows (HelperReasoning).
-                (if (character) client.helperChat(target.first, target.second, messages) else client.chat(target.first, ChatRequest(target.second.id, messages, stream = false)))
-                    .collect { if (it is StreamEvent.Text) out.append(it.value) }
+                (if (character) client.helperChat(target.first, target.second, messages, stream = stream) else client.chat(target.first, ChatRequest(target.second.id, messages, stream = stream)))
+                    .collect { if (it is StreamEvent.Text) { out.append(it.value); onText?.invoke(out.toString()) } }
                 out.toString()
             } ?: if (required) throw java.io.InterruptedIOException("no answer in 45 s") else null) }
         } catch (e: CancellationException) {
@@ -2093,6 +2115,9 @@ private const val SCENE_EXCHANGE_MESSAGES = 6
 private const val LATEST_LINE_CHARS = 1200
 /** The degraded route's mark: the semantic decision gave no answer in time. */
 private const val DECISION_UNAVAILABLE = "semantic action decision unavailable"
+
+/** How many of the chat's latest rows the action decision reads (the user's turn and the reply being made among them). */
+internal const val DECISION_LINES = 10
 
 /** The decision answered, but not with JSON: not asked again. */
 private val NO_DECISION = JSONObject()

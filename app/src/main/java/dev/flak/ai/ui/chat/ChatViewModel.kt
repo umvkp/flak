@@ -1712,7 +1712,8 @@ constructor(
      */
     sealed interface Alternative {
         val messageId: String
-        data class Loading(override val messageId: String) : Alternative
+        /** [partial]: the text as the model writes it (ALT-01). */
+        data class Loading(override val messageId: String, val partial: String = "") : Alternative
         data class Ready(override val messageId: String, val text: String, val rejected: String = "", val inPlace: Boolean = false) : Alternative
         data class Manual(override val messageId: String, val text: String, val reason: String, val rejected: String = "", val inPlace: Boolean = false) : Alternative
     }
@@ -1721,67 +1722,66 @@ constructor(
 
     /**
      * One text-model request, only on the user's tap; nothing is sent to the image provider. A second tap
-     * while one is loading or shown does nothing (no second paid request).
+     * while one is loading or shown does nothing (no second paid request). The text shows as the model writes it (ALT-01).
      */
     fun suggestAlternative(message: Message) = launch {
         if (!alternative.compareAndSet(null, Alternative.Loading(message.id))) return@launch
+        prepareAlternative(message)
+    }
+
+    /** The suggestion for [message], while [alternative] is its Loading; the result replaces it. */
+    private suspend fun prepareAlternative(message: Message): Alternative? {
+        fun loading() = (alternative.value as? Alternative.Loading)?.takeIf { it.messageId == message.id }
         val basis = visual.alternativeBasis(message)
         if (basis == null) {
-            alternative.value = null
+            if (loading() != null) alternative.value = null
             notices.post(str(R.string.chat_alternative_failed))
-            return@launch
+            return null
         }
-        val text = try { visual.suggestAlternative(textModel(), basis, character = state.value.conversation?.kind == ConversationType.CHARACTER) }
-            catch (e: kotlinx.coroutines.CancellationException) { alternative.compareAndSet(Alternative.Loading(message.id), null); throw e }
+        val text = try {
+            visual.suggestAlternative(textModel(), basis, character = state.value.conversation?.kind == ConversationType.CHARACTER) { partial ->
+                alternative.update { now -> if (now is Alternative.Loading && now.messageId == message.id) now.copy(partial = dev.flak.ai.domain.HiddenBlocks.visible(partial).trim()) else now }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { if (loading() != null) alternative.value = null; throw e }
             catch (_: Exception) { null }
-        alternative.compareAndSet(Alternative.Loading(message.id),
-            if (text != null) Alternative.Ready(message.id, text, basis.rejectedPrompt, basis.inPlace)
-            else Alternative.Manual(message.id, basis.rejectedPrompt.ifBlank { basis.request }, basis.reason, basis.rejectedPrompt, basis.inPlace))
+        if (loading() == null) return null
+        val result = if (text != null) Alternative.Ready(message.id, text, basis.rejectedPrompt, basis.inPlace)
+            else Alternative.Manual(message.id, basis.rejectedPrompt.ifBlank { basis.request }, basis.reason, basis.rejectedPrompt, basis.inPlace)
+        alternative.value = result
+        return result
     }
 
     /**
      * The user's confirmed wording becomes one new image request, through the ordinary pipeline. Once
-     * per dialog (a double tap sends once), and never the refused prompt or the unedited request again.
+     * per dialog (a double tap sends once). The refused prompt is never sent again to the generator that refused it (IMG-05):
+     * «Створити» on it unchanged, when no suggestion came, prepares the alternative once more and creates that (ALT-01, the user,
+     * 2026-10-27: «Створити» без правок, без кнопок «Спробувати ще раз» і «Інший генератор»).
      */
     fun confirmAlternative(text: String) = launch {
         val current = alternative.value ?: return@launch
         if (current is Alternative.Loading || !alternative.compareAndSet(current, null)) return@launch
-        val unchanged = when (current) {
-            is Alternative.Ready -> dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected)
-            is Alternative.Manual -> dev.flak.ai.domain.visual.AlternativeText.same(text, current.text) || dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected)
-            else -> false
+        if (text.isBlank()) return@launch
+        val (unchanged, inPlace) = when (current) {
+            is Alternative.Ready -> dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected) to current.inPlace
+            is Alternative.Manual -> (dev.flak.ai.domain.visual.AlternativeText.same(text, current.text) || dev.flak.ai.domain.visual.AlternativeText.same(text, current.rejected)) to current.inPlace
+            else -> false to false
         }
-        if (text.isBlank() || unchanged) { notices.post(str(R.string.chat_alternative_unchanged)); return@launch }
-        val inPlace = when (current) {
-            is Alternative.Ready -> current.inPlace
-            is Alternative.Manual -> current.inPlace
-            else -> false
+        val wording = if (!unchanged) text.trim() else {
+            val failed = dao.message(current.messageId) ?: return@launch
+            alternative.value = Alternative.Loading(failed.id)
+            val again = prepareAlternative(failed) as? Alternative.Ready ?: return@launch
+            alternative.compareAndSet(again, null)
+            again.text
         }
         if (inPlace) {
             val failed = dao.message(current.messageId) ?: return@launch
-            engine.retryImageAsync(failed.id, failed.conversationId, editedPrompt = text.trim()) { notices.post(it) }
+            engine.retryImageAsync(failed.id, failed.conversationId, editedPrompt = wording) { notices.post(it) }
             return@launch
         }
-        sendImage(text.trim(), emptyList())
+        sendImage(wording, emptyList())
     }
 
     fun dismissAlternative() { alternative.value = null }
-
-    /** A suggestion that did not come is asked for again: one more text-model request, on the user's tap. */
-    fun retryAlternative() = launch {
-        val manual = alternative.value as? Alternative.Manual ?: return@launch
-        val message = dao.message(manual.messageId) ?: return@launch
-        if (alternative.compareAndSet(manual, null)) suggestAlternative(message).join()
-    }
-
-    /** The refused request, unchanged, to another generator: the generator picker as the failure card opens it. */
-    fun alternativeToOtherGenerator(pick: () -> Unit) = launch {
-        val manual = alternative.value as? Alternative.Manual ?: return@launch
-        val message = dao.message(manual.messageId) ?: return@launch
-        alternative.value = null
-        beginGeneratorChange(message)
-        pick()
-    }
 
     /** Stops a video the character started itself, leaving the chat's own turn alone (X4b). */
     fun stopOwnVideo(message: Message) = engine.cancel(dev.flak.ai.domain.ChatEngine.ownVideoKey(message.conversationId))

@@ -58,6 +58,12 @@ data class RouterContext(
     val lastTurnWasImage: Boolean = false,
     /** The active image is a photo of the current character. */
     val activeImageIsCharacter: Boolean = false,
+    /**
+     * Her latest delivered photo is among the lines the action decision reads ([DECISION_LINES]).
+     * [activeImageIsCharacter] stays true for the chat's whole life: «Нехай бачить вона доросла вже», about her sister, fifty lines
+     * after her photo, was asked of the decision as a photo turn and became one (ROUTE-20, Pixel 10, 2026-10-27 18:59).
+     */
+    val photoInExchange: Boolean = false,
     /** Recent turns discuss something visual (a logo, a room, an outfit, a scene…). */
     val visualTopic: Boolean = false,
     /** Images attached to the current message. */
@@ -458,6 +464,51 @@ object MultimodalIntentRouter {
 
     /** The character herself as the picture («покажи себе», «твоє фото», «селфі»); a bare «ти»/"you" is the one who acts, not the picture. */
     fun namesCharacterAsPicture(text: String) = selfObject.containsMatchIn(text)
+
+    /**
+     * What keeps a command from being plain: a negation anywhere («Не роби фото», «Скинь фото. Хоча ні»), a question, a condition
+     * or a time other than now, quoted or reported words. Such a turn is read by the decision (the user, 2026-10-27: «Навіть пряма
+     * команда може бути запереченням, цитатою або частиною іншого прохання»).
+     */
+    private val notPlain = Regex("(?iu)(\\?|[«»\"“”:]|(?<![\\p{L}])(не|ні|ни|нє|нет|no|not|don't|dont|never|ніколи|якщо|коли|як тільки|потім|пізніше|згодом|завтра|ввечері|увечері|вечером|если|когда|потом|if|when|later|tomorrow|tonight)(?![\\p{L}]))")
+    private val herself = Regex("(?iu)(?<![\\p{L}])(себе|yourself)(?![\\p{L}])")
+    private val wordRx = Regex("[\\p{L}\\p{N}'’ʼ]+")
+
+    /** The turn opens with [verb]: only an address or a connective comes before it («Ксюш, скинь…», «А тепер зроби…»). */
+    private fun opensWith(verb: Regex, text: String, characterName: String?): Boolean {
+        val first = verb.find(text) ?: return false
+        return wordRx.findAll(text.substring(0, first.range.first).lowercase()).all { it.value in LEAD_WORDS || MediaAuthorization.isAddress(it.value, characterName) }
+    }
+
+    /**
+     * A plain command for her picture, the fast path that needs no decision: the turn opens with a verb said to her that makes, shows
+     * or sends a picture, and names the picture or herself, with nothing that could turn it into something else — «Зроби селфі»,
+     * «Покажи себе», «Ксюш, скинь фото попи», «Скинь фото з роздягальні». Every other turn about a picture is read by the decision
+     * from the conversation, and its answer stands: «Фото класне киць )» (ROUTE-20, Pixel 10, 8.1.12, 2026-10-27 18:40) named the
+     * picture, the decision read praise, and the word rules made two photos over it.
+     */
+    fun plainPictureCommand(text: String, characterName: String?): Boolean {
+        val t = text.trim()
+        if (notPlain.containsMatchIn(t) || !commands(t) || !opensWith(create, t, characterName)) return false
+        // A verb that makes a picture of anything («Згенеруй фото міста», «Намалюй кота») is plainly hers only when it names her as
+        // the picture; whose picture it is otherwise is the decision's to read. A verb said to her that sends, shows or takes a
+        // photo asks for hers.
+        if (opensWith(makesAnyPicture, t, characterName)) return namesCharacterAsPicture(t)
+        return CharacterIntentDecisionPolicy.namesPhoto(t) || herself.containsMatchIn(t)
+    }
+
+    private val makesAnyPicture = Regex("$F${B}(згенеруй|згенеруйте|генеруй|створи|створіть|намалюй|намалюйте|візуалізуй|зобрази|draw|generate|create|render|paint|design|visuali[sz]e|sketch|imagine)${B}")
+
+    private val editOpening = Regex("$F${B}(візьми|використай|зміни|змініть|поміняй|заміни|прибери|видали|додай|редагуй|перероби|поверни|зроби|use|take|edit|change|replace|remove|add|make)${B}")
+
+    /**
+     * A plain command to change a photo the user points at («Візьми те фото і зміни сукню»). «Ти як на тому фото гарна» points at a
+     * photo and commands nothing: it was an edit of her photo started with no decision (ROUTE-20).
+     */
+    fun plainEditCommand(text: String, characterName: String?): Boolean {
+        val t = text.trim()
+        return !notPlain.containsMatchIn(t) && edit.containsMatchIn(t) && ImageReferentResolver.hasTargetedReference(t) && opensWith(editOpening, t, characterName)
+    }
 
     private val LEAD_WORDS = setOf("а", "і", "й", "и", "ну", "тепер", "теперь", "ось", "от", "вот", "ще", "ещё", "еще", "так", "ок", "окей", "ok", "okay", "now", "and", "so", "then", "also", "та", "також", "тоже")
 

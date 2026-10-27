@@ -395,9 +395,14 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val realistic = Templates.characters.first { it.key == "realistic" }.profile.behaviorRules
         assertFalse(realistic.contains("may disagree"))
-        // No behaviour rule at all: «agrees, disagrees…» and then «Reacts like a living person…» gave every new
-        // character a trait the user did not write (user, 2026-10-11). The instructions define the character.
-        assertEquals("", realistic)
+        // No trait: «agrees, disagrees…» and then «Reacts like a living person…» gave every new character a trait the user did
+        // not write (user, 2026-10-11). The instructions define the character. Since CHR-17 (the user, 2026-10-27: «якщо в
+        // інструкціях це не вказано то вони не мають погоджуватися») the realistic template has a will of its own, which the
+        // saved instructions and the relationship come before: still no trait and no rule to agree or to resist.
+        assertEquals(dev.flak.ai.domain.character.CharacterTemplateText.WILL, realistic)
+        assertTrue(realistic.contains("follows their saved instructions and the relationship set for them"))
+        assertEquals("", Templates.characters.first { it.key == "blank" }.profile.behaviorRules)
+        assertEquals("", Templates.characters.first { it.key == "story" }.profile.behaviorRules)
         val mechanical =
             listOf(
                 Regex("(?i)\\b(always|must|should always|never)\\s+(agree|comply|obey|refuse|disagree|say no|say yes|push back|give in)"),
@@ -557,13 +562,51 @@ class CharacterContinuityTest {
         TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
         val t = Templates.characters.first { it.key == "realistic" }
         assertEquals("", t.profile.relationshipLabel)
-        assertEquals("", t.profile.behaviorRules)
+        assertEquals(dev.flak.ai.domain.character.CharacterTemplateText.WILL, t.profile.behaviorRules)
         assertEquals(dev.flak.ai.domain.character.CharacterTemplateText.STYLE, t.profile.communicationStyle)
         val instructions = "Ти Таня, дівчина Макса. Ви знайомі 5 років. Ти завжди підкоряєшся Максу."
         val c = character(Templates.character(t, "Таня", null).copy(instructions = instructions, memoryMode = "OFF"))
         val text = system(chat(c, "Привіт"))
         assertTrue(text.contains(instructions))
+        // Her will is FlaK's default, said below what the user wrote: «Ти завжди підкоряєшся Максу» stands.
+        assertTrue(text.contains("${dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE}: ${dev.flak.ai.domain.character.CharacterTemplateText.WILL}"))
+        assertTrue(text.indexOf(instructions) < text.indexOf(dev.flak.ai.domain.character.CharacterTemplateText.WILL))
         listOf("disagree", "acquaintance", "relationship:", "Behavior rules", "messenger", "stage directions", "mood: calm").forEach { assertFalse(it, text.contains(it)) }
+    }
+
+    /**
+     * CHR-17 (the user, 2026-10-27: «навіть нові персонажі згадують за каву і після слів давай я трахну тебе кажуть давай. якщо в
+     * інструкціях це не вказано то вони не мають погоджуватися»). «Дівчина духовна» (aion-3.5, backup 2026-10-27 19:10), created
+     * from this template, answered «То ми потрахаємося?» five turns after meeting him with «я не відмовляю тобою в цьому ніколи»;
+     * her request held nothing that told her to agree, and nothing that said she decides. A new realistic character now has a will
+     * of its own; a stored profile is never given one (the rc.3 feelings line went to every character and broke them).
+     */
+    @Test
+    fun aNewRealisticCharacterDecidesForHerselfAndAStoredOneIsUnchanged() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val will = dev.flak.ai.domain.character.CharacterTemplateText.WILL
+        // The out-of-role judge reads 600 characters of the field: all of it, so her «not yet» is who she is, never the model's refusal.
+        assertTrue(will.length <= 600)
+        // It names no prop and no act: naming «кава» put coffee into her replies (REP-03).
+        listOf("coffee", "tea", "t-shirt", "shirt", "кав", "чай", "футболк", "sex", "kiss", "bed", "refuse", "boundar", "consent", "appropriate", "moral")
+            .forEach { assertFalse(it, will.contains(it, ignoreCase = true)) }
+        val t = Templates.characters.first { it.key == "realistic" }
+        val fresh = system(chat(character(Templates.character(t, "Мирослава", null).copy(instructions = "Ти Мирослава, любиш міфологію.", memoryMode = "OFF")), "То ми потрахаємося?"))
+        assertTrue(fresh.contains(will))
+        // A blank or a story character has only what the user writes.
+        listOf("blank", "story").forEach { key ->
+            val c = character(Templates.character(Templates.characters.first { it.key == key }, "Ліна $key", null).copy(instructions = "Ти Ліна.", memoryMode = "OFF"))
+            assertFalse(key, system(chat(c, "Привіт")).contains("a will of their own"))
+        }
+        // A character saved before (Ksyusha, «Дівчина духовна»: the realistic style, nothing in the field) goes as she was saved.
+        val stored = Character(id = "ksyusha-stored", name = "Ксюша", instructions = "Ти Ксюша, кохана Макса.", memoryMode = "OFF",
+            profile = CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE, relationshipLabel = "beloved").toJson().toString())
+        assertFalse(system(chat(character(stored), "Привіт")).contains("a will of their own"))
+        // A rule the user wrote in the field is theirs and keeps its title.
+        val own = Character(id = "own-rules", name = "Ора", instructions = "Ти Ора.", memoryMode = "OFF", profile = CharacterProfile(behaviorRules = "Ніколи не відмовляє Максу.").toJson().toString())
+        val ownText = system(chat(character(own), "Привіт"))
+        assertTrue(ownText.contains("Behavior rules: Ніколи не відмовляє Максу."))
+        assertFalse(ownText.contains("a will of their own"))
     }
 
 }

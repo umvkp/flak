@@ -25,32 +25,25 @@ import dev.flak.ai.R
 
 /**
  * The alternative wording for an image the provider refused. The user edits it and confirms; only
- * the confirmation starts a new request (docs/CONTENT_POLICY.md).
+ * the confirmation starts a new request (docs/CONTENT_POLICY.md). The text shows as the model writes it, and «Створити» works
+ * without an edit (ALT-01, the user, 2026-10-27: «Не потрібні кнопки … Просто альтернативний текст, який можна редагувати»).
  */
 @Composable
-fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> Unit, onDismiss: () -> Unit,
-    /** No suggestion came: ask the text model again (its answer differs each time). */
-    onRetry: (() -> Unit)? = null,
-    /** No suggestion came: the same request to another generator (IMG-05 keeps it from the one that refused it only). */
-    onOtherGenerator: (() -> Unit)? = null) {
+fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     val initial = when (state) {
         is ChatViewModel.Alternative.Ready -> state.text
         is ChatViewModel.Alternative.Manual -> state.text
         else -> null
     }
     val manual = state as? ChatViewModel.Alternative.Manual
-    val rejected = (state as? ChatViewModel.Alternative.Ready)?.rejected ?: manual?.rejected.orEmpty()
     var text by remember(state.messageId, initial) { mutableStateOf(initial.orEmpty()) }
-    // The refused prompt (or, when nothing could be suggested, the unedited request) is never sent again.
-    val changed = !dev.flak.ai.domain.visual.AlternativeText.same(text, rejected) &&
-        (manual == null || !dev.flak.ai.domain.visual.AlternativeText.same(text, manual.text))
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("alternative-dialog"),
         title = { Text(stringResource(R.string.chat_alternative_title)) },
-        text = { AlternativeContent(initial, text, manual?.reason, onRetry, onOtherGenerator) { text = it } },
+        text = { AlternativeBody(initial, text, manual?.reason, (state as? ChatViewModel.Alternative.Loading)?.partial.orEmpty()) { text = it } },
         confirmButton = {
-            TextButton({ onConfirm(text) }, enabled = initial != null && text.isNotBlank() && changed, modifier = Modifier.testTag("alternative-send")) {
+            TextButton({ onConfirm(text) }, enabled = canCreateAlternative(initial, text), modifier = Modifier.testTag("alternative-send")) {
                 Text(stringResource(R.string.chat_alternative_send))
             }
         },
@@ -58,35 +51,25 @@ fun AlternativeDialog(state: ChatViewModel.Alternative, onConfirm: (String) -> U
     )
 }
 
-/**
- * The dialog's text with, when no suggestion came ([manualReason] non-null), the ways on (the user, 2026-10-23: «Який сенс в
- * альтернативі якщо все одно треба дописувати там щось вручну»): another try, or the same request to another generator.
- */
-@Composable
-fun AlternativeContent(ready: String?, text: String, manualReason: String?, onRetry: (() -> Unit)?, onOtherGenerator: (() -> Unit)?, onText: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AlternativeBody(ready, text, manualReason, onText)
-        // One under the other: side by side in a dialog «Інший генератор» broke into three lines (Pixel 10, 8.0.9, 11:34).
-        if (ready != null && manualReason != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            onRetry?.let { androidx.compose.material3.OutlinedButton(it, Modifier.fillMaxWidth().testTag("alternative-retry")) { Text(stringResource(R.string.chat_alternative_retry), maxLines = 1) } }
-            onOtherGenerator?.let { androidx.compose.material3.OutlinedButton(it, Modifier.fillMaxWidth().testTag("alternative-other-generator")) { Text(stringResource(R.string.chat_alternative_other_generator), maxLines = 1) } }
-        }
-    }
-}
+/** «Створити» works once the text is written, edited or not (ALT-01): the refused prompt itself is never sent again (IMG-05). */
+fun canCreateAlternative(ready: String?, text: String) = ready != null && text.isNotBlank()
 
 /**
- * The dialog's content: progress until the text is ready, then the editable wording. [manualReason]
- * non-null: no suggestion could be made; it says so, with the provider's reason, above the request.
+ * The dialog's content: while the text is being written, a progress row and the text so far ([partial]); then the editable
+ * wording. [manualReason] non-null: no suggestion could be made; it says so, with the provider's reason, above the request.
  */
 @Composable
-fun AlternativeBody(ready: String?, text: String, manualReason: String? = null, onText: (String) -> Unit) {
+fun AlternativeBody(ready: String?, text: String, manualReason: String? = null, partial: String = "", onText: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (ready == null)
+        if (ready == null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.chat_alternative_loading), style = MaterialTheme.typography.bodyMedium)
             }
-        else {
+            if (partial.isNotBlank())
+                Text(partial, style = MaterialTheme.typography.bodyMedium, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().testTag("alternative-partial"))
+        } else {
             if (manualReason != null) {
                 Text(stringResource(R.string.chat_alternative_manual), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("alternative-manual"))
                 if (manualReason.isNotBlank())

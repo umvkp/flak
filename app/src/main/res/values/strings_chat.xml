@@ -507,7 +507,7 @@
     <string name="chat_model_own_caption">The model added this on its own: not kept as the character’s trait</string>
     <string name="chat_mark_development">Character’s development</string>
     <string name="chat_vm_choose_model_first">Choose a model for this chat first</string>
-    <string name="chat_alternative_manual">Could not suggest an alternative automatically. Try again, pick another generator (the same request can go to it), or edit the request — to this generator it goes only changed.</string>
+    <string name="chat_alternative_manual">Could not prepare an alternative. «Create» prepares it once more and creates the picture, or edit the text yourself.</string>
     <string name="chat_alternative_reason">Provider\'s reason: %1$s</string>
     <string name="chat_alternative_unchanged">The refused request was not sent again: change it first</string>
     <string name="chat_file_open_with">Open with</string>
@@ -517,8 +517,6 @@
     <string name="chat_vm_model_no_video">The selected model doesn\'t read video. Choose a model that accepts video input.</string>
     <string name="chat_vm_model_no_video_named">Model %1$s doesn\'t read video. Choose a model that accepts video input or remove the video.</string>
     <string name="chat_attached_video">Attached video</string>
-    <string name="chat_alternative_retry">Try again</string>
-    <string name="chat_alternative_other_generator">Another generator</string>
     <string name="chat_vm_voice_mic_unavailable">The microphone is unavailable: allow FlaK to record audio, or close an app that is using it.</string>
     <string name="chat_vm_voice_too_short">The voice message is too short: speak a little longer.</string>
     <string name="chat_vm_voice_not_understood_named">The voice message was not recognised, and %1$s does not hear audio. Pick a model that hears audio, or try again.</string>

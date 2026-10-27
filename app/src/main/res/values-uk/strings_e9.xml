@@ -236,6 +236,7 @@
     <string name="e9_character_likes">Подобається</string>
     <string name="e9_character_dislikes">Не подобається</string>
     <string name="e9_character_default_style_hint">Типовий стиль FlaK. Модель отримує його англійською, як написано; замініть своїм, щоб змінити манеру персонажа.</string>
+    <string name="e9_character_default_will_hint">Типова поведінка FlaK для реалістичного персонажа: власна воля (на що він погоджується, зокрема на близькість, вирішують ваші інструкції й обрані стосунки, а коли там про це нічого — він сам, як жива людина) і деталі дня без повторів. Модель отримує її англійською, як написано; змініть або зітріть, щоб це змінити.</string>
     <string name="e9_character_dislikes_hint">Через кому; перевірка якості позначить суперечності</string>
     <string name="e9_character_goals">Цілі</string>
     <string name="e9_character_behavior_rules">Правила поведінки</string>

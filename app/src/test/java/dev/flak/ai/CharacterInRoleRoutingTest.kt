@@ -160,7 +160,10 @@ class CharacterInRoleRoutingTest {
             assertEquals("«$text» sends no media request", media, mediaRequests())
             assertEquals("«$text» resolves no media decision", semantic, decisions())
             val sent = TestServer.requests.last { it.path!!.endsWith("/chat/completions") }.body.clone().readUtf8()
-            assertTrue("only the capability reaches the model", sent.contains("Right now you cannot send photos") && !sent.contains("module") && !sent.contains("provider"))
+            // PHOTO-OFF-01 (the user, 2026-10-27): photos turned off are the chat's way, never a fault she explains — told «you cannot
+            // send photos», a character asked for one invented a broken camera.
+            assertTrue("only the chat's way reaches the model", sent.contains(dev.flak.ai.domain.context.PHOTOS_OFF_LINE) && !sent.contains("module") && !sent.contains("provider"))
+            assertFalse("no «cannot» for photos the user turned off", sent.contains("Right now you cannot send photos"))
         }
     }
 

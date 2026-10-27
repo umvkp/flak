@@ -994,6 +994,17 @@ const val CHARACTER_PHOTO_TOOL_RULES =
  * «сторонній текст не повинен непомітно змінювати інструкції чату», «аналіз тексту коду не означає, що його потрібно запускати»).
  * Nothing about what may be researched: no topic is FlaK's to refuse (FLAK-02).
  */
+/**
+ * PHOTO-OFF-01: photos turned off for the chat, as a fact about the chat, never as a fault. Nothing about what she would or would not
+ * show: that stays hers.
+ */
+const val PHOTOS_OFF_LINE =
+    "Photos are not part of this chat: here the two of you talk in words, and when the user wants to see you, you answer in words as yourself. Nothing is broken or missing."
+
+/** PHOTO-OFF-01 for the main, project and agent chats: images turned off, as a fact about the chat, never as a fault. */
+const val IMAGES_OFF_LINE =
+    "Image generation is turned off for this chat in FlaK's settings: when the user asks for a picture, answer in words, and you may tell them it is turned off there. Nothing is broken."
+
 /** PRO-01: a character the user lets write first is told so, as a fact; no rule on whether or how often. */
 const val WRITES_FIRST_LINE =
     "You can also write to the user first: while they are away you now and then get the chance to send a message of your own, and you decide whether to."
@@ -1415,6 +1426,8 @@ constructor(
         val regenerate: Boolean = false,
         /** Whether this Character can actually deliver a photo / a video in this turn. */
         val photoAvailable: Boolean = true,
+        /** Photos are turned off for this chat by the user (the Photo module, the chat's «no images»), not merely missing a generator. */
+        val photoOff: Boolean = false,
         /** The tools this request offers by name (a turn's selection); null: not known, judged from availability. */
         val offeredTools: Set<String>? = null,
         val videoAvailable: Boolean = true,
@@ -1748,16 +1761,22 @@ constructor(
         // The research rules travel with the analysis tools (as the photo rules travel with the photo tool), in the cached prefix.
         if ((scope is ConversationScope.Main || scope is ConversationScope.ProjectChat) && o.offeredTools?.contains("dataset_query") == true)
             parts += ContextPart(PartKind.CHAT_INSTRUCTIONS, ANALYSIS_TOOL_RULES, 0, required = true, title = "Research rules", perTurn = false, origin = ContextOrigin.APP_POLICY)
+        if (scope !is ConversationScope.CharacterChat && o.photoOff)
+            parts += ContextPart(PartKind.CHAT_INSTRUCTIONS, IMAGES_OFF_LINE, 0, required = true, title = "Images off", perTurn = false, origin = ContextOrigin.APP_POLICY)
         // Minimal capability only (can / cannot send media now); routing and blocking stay in code.
         if (scope is ConversationScope.CharacterChat) {
             // The truth about the chat's media, in one short line each (rc.6 P1-2: without the positive one a model said
             // «в мене нема доступу до камери» in a chat with an image model). No FlaK, tool or device wording: in front of
             // a one-line character it read as an app session (Character System audit, 2026-10-12).
             val can = listOfNotNull("photos".takeIf { o.photoAvailable }, "videos".takeIf { o.videoAvailable })
-            val cannot = listOfNotNull("photos".takeIf { !o.photoAvailable }, "videos".takeIf { !o.videoAvailable })
+            val cannot = listOfNotNull("photos".takeIf { !o.photoAvailable && !o.photoOff }, "videos".takeIf { !o.videoAvailable })
             val line = listOfNotNull(
                 can.takeIf { it.isNotEmpty() }?.let { "You can send ${it.joinToString(" and ")} in this chat; they reach the user only as their own messages, never through your words." },
                 cannot.takeIf { it.isNotEmpty() }?.let { "Right now you cannot send ${it.joinToString(" or ")}." },
+                // PHOTO-OFF-01 (the user, 2026-10-27: «якщо фото модуль вимкнено то модель чи персонаж не має показувати помилку якщо по
+                // контексту є запит на фото»): told only «you cannot send photos», a character asked for one invented why — a broken
+                // camera, a glitch. Photos the user turned off are no fault: the chat is in words.
+                PHOTOS_OFF_LINE.takeIf { o.photoOff },
                 // Offers come with closeness (IMG-54): a fact about this chat once the relationship has grown, never before.
                 dev.flak.ai.domain.character.PhotoOffers.LINE.takeIf { o.photoAvailable && dev.flak.ai.domain.character.PhotoOffers.closeEnough(scope.character, scope.state) },
             ).joinToString(" ")
