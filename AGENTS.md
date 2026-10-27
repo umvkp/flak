@@ -65,7 +65,7 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 - MD-11: a Compose table has a 1 dp rule between columns over its whole height, 12 dp cell padding (`TABLE_CELL_PADDING`) and a header tone; «…20:01 UTC» ran into «12.10». Checked by pixels (`ChatRendererUiTest.columnsOfATableHaveARuleBetweenThem`).
 - XLSX-01: every cell is bordered and wraps at the top, the header row is bold on a fill, frozen and filtered (`autoFilter` + `_xlnm._FilterDatabase`), short rows are padded, columns ≤ 50. LibreOffice draws a cell without «s» in the Normal style (`cellStyleXfs`), Excel in `cellXfs` 0: both carry the border and wrap. Checked in LibreOffice.
 - A test that compares a ZIP it made twice is flaky (each entry stamps the time, byte 10): make the fixture once (`AttachmentHandlingTest`).
-- 8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), `releases/FlaK-8.1.9/`; full suite 2308 (3 skipped; the one failure was the ZIP-time flake, fixed and green alone), lint 0 errors. Not on Pixel 10: it was not on adb.
+- 8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), `releases/FlaK-8.1.9/`; full suite 2308 (3 skipped, 0 failures after the ZIP-time fix), lint 0 errors. On Pixel 10 over 8.1.8 (data kept, 2026-10-27 07:20): Kirk's table has its column rules and scrolls in one viewport, the file cards come under the text; Settings → Конфіденційність shows the six metadata switches; «Поділитися» of Kirk's XLSX logged «Автор і редактори, Дати, Назва й опис» removed (the share sheet was closed, nothing sent).
 
 ### File metadata (8.1.8, 2026-10-26, META-01, `docs/METADATA.md`)
 - `domain/privacy` is the one owner of a file's metadata.

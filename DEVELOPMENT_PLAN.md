@@ -90,11 +90,15 @@ From Kirk's chat (blocks 3 and 2, backup `backups/2026-10-27-agent-kirk/`):
 - MD-11: rules between table columns, 12 dp padding, a header tone.
 - XLSX-01: a bordered, wrapping grid with a frozen, filtered header.
 
-8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), in `releases/FlaK-8.1.9/`. Full suite 2308 (3 skipped, one ZIP-time flake fixed in the test), lint 0 errors.
+8.1.9/242: APK SHA-256 `4dcf32145a3fe9c23aa31a3f0c8885476c7b8c91d57dda15bee8690e1e164777` (GriM v2), in `releases/FlaK-8.1.9/`. Full suite 2308 (3 skipped, 0 failures), lint 0 errors.
 
-Not done yet:
-- Pixel 10 install and check (Kirk's chat, the metadata settings and a share): the phone was not on adb.
-- Merge into `main` and a GitHub Release wait for the user's «так».
+Pixel 10, 2026-10-27, installed over 8.1.8 with data kept:
+- Kirk's table: rules between columns, one horizontal viewport, the dates apart from the next column.
+- File cards come under the text.
+- Settings → Конфіденційність → «Метадані файлів»: six switches.
+- «Поділитися» of Kirk's XLSX: «Останні очищення» lists author, dates, title and description removed. The share sheet was closed and nothing was sent.
+
+Not done yet: the merge into `main` and a GitHub Release wait for the user's «так».
 
 ## 8.1.8 (2026-10-26)
 
