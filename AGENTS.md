@@ -59,6 +59,12 @@ FlaK applies no local censorship (`docs/CONTENT_POLICY.md`):
 
 ## Changelog
 
+### A reply's new lines eased in; a code block apart from the page (8.1.10, 2026-10-27)
+- UI-40 (the user's recording of Kirk: «екран гортається з ривками»): `followEnd` moved the list by a whole new line in one frame (51 of 70 moves). A gap within `glideStepPx` is now eased over the next frames (`easeToEnd`: `FOLLOW_TAU_S` 0.09 s, at least `MIN_EASE_PX`), stopping when following ends or an anchor is set. Never bring back a one-frame `scrollBy(gap)` while following (`ChatScrollControllerTest.followingTheEndANewLineIsEasedInNeverThrownInOneFrame`). In a Robolectric frame test, idle the main looper after each `advanceTimeByFrame()`, or the follower never runs.
+- MD-12: a code block on the page is `ChatSurfaceTokens.codeSurface()` (`surfaceContainerHigh`; `nestedSurface()` inside a reply bubble), the page is `ChatSurfaceTokens.page()`. Checked by pixels in every theme, contrast ≥ 1.15 (`ChatRendererUiTest.aCodeBlockOnThePageStandsApartFromItInEveryTheme`).
+- Measuring a screen recording: screenrecord writes frames only on change; decode with `ffmpeg -fps_mode passthrough` and read frame times with ffprobe.
+- 8.1.10/243: APK SHA-256 `9c62eb6e054e342252010260ec75c8cf5e2979e5c9270ad977840c07e94e6b67` (GriM v2), `releases/FlaK-8.1.10/`; full suite 2310 (3 skipped), lint 0. On Pixel 10 over 8.1.9 (data kept): a main-chat reply streamed under the anchored question with no list move; following during a stream and the code block tone not yet seen on the device.
+
 ### Kirk's report read as a document (8.1.9, 2026-10-27, backup `backups/2026-10-27-agent-kirk/`)
 - AGT-18: the open-plan note (`AgentProgress.openStepsNote`) tells the agent that the user already reads its answer and that what it writes now is added under it — only what the open steps add, never that answer again. «Give the finished result» made Kirk write the whole report twice in one reply (two «Висновок», two «Наступний крок»). Kirk's instruction is the user's and was not touched.
 - FILE-09: a generated file's card is drawn once the reply is settled (`!active && textSettled`, as the actions); drawn when the file was made, every streamed line pushed it down. A reply from the history shows it at once.

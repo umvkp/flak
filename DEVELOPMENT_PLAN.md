@@ -82,6 +82,18 @@ Previous: Current state (2026-10-14, 4.2.0-rc.24): a photo follows the scene the
 
 Previous: Current state (2026-10-14, 4.2.0-rc.23): memory retrieval meets a word in another case and keeps a negated fact apart (MEM-08, MEM-03); the device-action tool list no longer calls the contacts and calendar providers (U13). The rest of the Character System 5.0 P0 was already on HEAD (`docs/CHARACTER_SYSTEM_5_PLAN.md` § 6). Blocks keep their status.
 
+## 8.1.10 (2026-10-27)
+
+From the user's recording of Kirk's chat («екран гортається з ривками», «погане візуальне розділення … ось де промт»; block 2):
+- UI-40: following the end of a growing reply eases each new line in over the next frames (`ChatScrollController.easeToEnd`, τ 90 ms); before, 51 of the recording's 70 moves were one line thrown in one frame.
+- MD-12: a fenced code block on the page is `surfaceContainerHigh`, one tone above the page in every theme (`ChatSurfaceTokens.codeSurface`); in a reply bubble it keeps `nestedSurface`. Before, #070707 on #000000.
+
+8.1.10/243: APK SHA-256 `9c62eb6e054e342252010260ec75c8cf5e2979e5c9270ad977840c07e94e6b67` (GriM v2), in `releases/FlaK-8.1.10/`. Full suite 2310 (3 skipped, 0 failures), lint 0 errors.
+
+Pixel 10, 2026-10-27, installed over 8.1.9 with data kept; one main-chat request (DeepSeek V4.1 Flash), recorded:
+- The reply streamed under the anchored question for 28 s with no move of the list at all.
+- Not yet checked on the device: following the end while a reply streams (the reply had finished before the jump to the end), and the code block's tone on the phone.
+
 ## 8.1.9 (2026-10-27)
 
 From Kirk's chat (blocks 3 and 2, backup `backups/2026-10-27-agent-kirk/`):
