@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Checks that relative links and images in the curated Markdown entry points point at files that exist.
+"""Checks that relative links and images in the project's Markdown point at files that exist.
 
 Run from the repository root: python3 -I tools/check_md_links.py [file.md ...]
-Without arguments it checks the entry points below. Web links and anchors within a page are not fetched.
+Without arguments it checks every Markdown file of the project except test fixtures, which link to
+missing files on purpose. Web links and anchors within a page are not fetched.
 """
 import pathlib
 import re
 import sys
 
-ENTRY_POINTS = [
-    "README.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "docs/README.md",
-    ".github/pull_request_template.md",
-]
+# Not documentation: test inputs, build output, agent worktrees.
+SKIPPED = ("app/src/test/resources/", "app/src/androidTest/", "build/", ".claude/", ".git/", ".gradle/")
+
+
+def documentation():
+    root = pathlib.Path.cwd()
+    pages = []
+    for page in sorted(root.rglob("*.md")):
+        name = page.relative_to(root).as_posix()
+        if not any(name.startswith(prefix) or f"/{prefix}" in f"/{name}" for prefix in SKIPPED):
+            pages.append(name)
+    return pages
 
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|<img[^>]+src=\"([^\"]+)\"")
 FENCE = re.compile(r"^\s*(```|~~~)")
@@ -57,4 +63,4 @@ def main(paths):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:] or ENTRY_POINTS))
+    sys.exit(main(sys.argv[1:] or documentation()))
