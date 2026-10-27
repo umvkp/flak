@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import dev.flak.ai.ui.theme.LocalReferenceChatPalette
+import dev.flak.ai.ui.theme.LocalThemeLayout
 
 /**
  * Shared geometry for the chat's message document, floating controls and composer.
@@ -79,6 +81,20 @@ internal object ChatSurfaceTokens {
      */
     @Composable
     fun nestedSurface(): Color = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    /** The chat's page: black in FlaK's reference palettes (dark Default, Mint, the accent themes), the theme's surface otherwise. */
+    @Composable
+    fun page(): Color = if (LocalReferenceChatPalette.current) darkBackground else MaterialTheme.colorScheme.surface
+
+    /**
+     * A fenced code block's surface. Inside a reply bubble it sits below the bubble ([nestedSurface]); on the page (main, project
+     * and agent chats, or a theme that writes replies on the page) it is one tone above the page, as ChatGPT's. On the page the
+     * lowest tone was the page's own (MD-12, the user, 2026-10-27, of Kirk's prompt: «погане візуальне розділення» —
+     * #070707 on black, white on #F7FBF9): the block had no edge.
+     */
+    @Composable
+    fun codeSurface(): Color =
+        if (LocalThemeLayout.current.assistantBubble && LocalReplyBubble.current) nestedSurface() else MaterialTheme.colorScheme.surfaceContainerHigh
 
     /**
      * The words of a chat written on the page (main, project and agent chats: the reply and the user's bubble) are 17/24 sp on the

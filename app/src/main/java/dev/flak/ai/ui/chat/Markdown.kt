@@ -873,7 +873,7 @@ fun CodeBlock(language: String, code: String) {
         }
     val color = MaterialTheme.colorScheme.onSurface
     val visibleCode = remember(highlighted, code) { foregroundOnlyAnnotatedCode(highlighted, code) }
-    val codeBackground = ChatSurfaceTokens.nestedSurface()
+    val codeBackground = ChatSurfaceTokens.codeSurface()
     Surface(
         shape = RoundedCornerShape(ChatSurfaceTokens.codeRadius),
         color = codeBackground,

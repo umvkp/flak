@@ -316,7 +316,7 @@ fun ChatScreen(
     val keyboard = if (smoothKeyboard) rememberSmoothKeyboard() else null
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
-        containerColor = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface,
+        containerColor = ChatSurfaceTokens.page(),
     ) { padding ->
         // The chat uses a Column so the top bar is a real first child at the top of the layout,
         // not an alignment that Compose may relocate inside an AnimatedContent transition. The
@@ -381,7 +381,7 @@ fun ChatScreen(
                     )
                     }
             }
-            val surface = if (LocalReferenceChatPalette.current) ChatSurfaceTokens.darkBackground else MaterialTheme.colorScheme.surface
+            val surface = ChatSurfaceTokens.page()
             // UI-29 (the user, 2026-10-22: «частина повідомлення перекривається верхньою панеллю»): the list starts under the top bar
             // and its top edge cut a line in half — on the bar's own colour it read as hidden by the bar. The top edge fades as the
             // composer's does at the bottom (ChatGPT's); it takes no touch and moves nothing.
