@@ -99,7 +99,13 @@ Pixel 10, 2026-10-27, installed over 8.1.9 with data kept; one main-chat request
 
 - UI-40, continued: every step of a growing reply is eased; only a step that must stop at its beginning or is taller than the screen glides (`ChatScrollController.wantsGlide`). A glide took 220 ms, the reply grew past the glide threshold again meanwhile, and the follower pulsed from glide to glide (`ChatScrollControllerTest.aFastReplyIsFollowedAtASteadyPaceNotInGlides`: fails on 8.1.10 with 63–69 px frames and a stop).
 
-8.1.11/244: APK SHA-256 `8d972eda76828afe05864f5dfd6daadac34038261b6f1d8d1b1d0709a0248c19` (GriM v2), in `releases/FlaK-8.1.11/`. Full suite 2311 (3 skipped, 0 failures), lint 0 errors. Not yet on Pixel 10: it left USB before the install.
+8.1.11/244: APK SHA-256 `8d972eda76828afe05864f5dfd6daadac34038261b6f1d8d1b1d0709a0248c19` (GriM v2), in `releases/FlaK-8.1.11/`. Full suite 2311 (3 skipped, 0 failures), lint 0 errors.
+
+Pixel 10, 2026-10-27 14:00, installed over 8.1.10 with data kept; the same kind of DeepSeek request, the jump to the end pressed while it streamed (26 s of following, measured frame by frame against 8.1.10's 25 s):
+- the scroll log has no glide, only eases;
+- per frame: median 4 px, p95 8, max 29 (8.1.10: 5, 16, 70; 360-px-wide scale, a line is 21);
+- frames moving a line or more at once: 2 (8.1.10: 57); speed per 50 ms varies by 0.33 of its mean (8.1.10: 0.75).
+- Found, not fixed (MD): a lone «``» in the model's prose made the live tail close it as a code span, so the rest of the paragraph streamed in monospace for seconds and turned back to prose when the paragraph ended; the reflow moved the text above the end down once (`closeOpenSpans` in `StreamReveal.kt`; the final render is right).
 
 ## 8.1.9 (2026-10-27)
 
