@@ -95,6 +95,12 @@ Pixel 10, 2026-10-27, installed over 8.1.9 with data kept; one main-chat request
 - Not yet checked on the device: following the end while a reply streams (the reply had finished before the jump to the end), and the code block's tone on the phone.
 - Second request (DeepSeek, the jump to the end pressed while it streamed): the code block is #1B1E1E on the black page (MD-12 holds). Following moved up in every frame and never down, but 8.1.10 glided the reply 3–4 lines at a time every 0.24 s (`follow: glide gap=378…504`), so the thread pulsed; 38 frames in 25 s moved a line or more at once.
 
+## 8.1.12 (2026-10-27)
+
+- MD-13: a backtick run whose run never comes again is text once another code span follows it (CommonMark's reading), and an open span past 48 characters is text until its closer comes (`closeOpenSpans`, `MAX_OPEN_CODE` in `StreamReveal.kt`; both renderers take `liveTail`). The 8.1.11 device paragraph is the test (`StreamRevealTest.aLoneDoubleBacktickNeverTurnsTheRestOfAParagraphIntoCode`, fails on 8.1.11).
+
+8.1.12/245: APK SHA-256 `f3cdc70cc807828276203d534feb8f6a4249513c794e7782d7b3ec925e14e800` (GriM v2), in `releases/FlaK-8.1.12/`. Full suite 2312 (3 skipped, 0 failures), lint 0 errors. Installed on Pixel 10 over 8.1.11 (data kept); the live check waits for the phone to be unlocked.
+
 ## 8.1.11 (2026-10-27)
 
 - UI-40, continued: every step of a growing reply is eased; only a step that must stop at its beginning or is taller than the screen glides (`ChatScrollController.wantsGlide`). A glide took 220 ms, the reply grew past the glide threshold again meanwhile, and the follower pulsed from glide to glide (`ChatScrollControllerTest.aFastReplyIsFollowedAtASteadyPaceNotInGlides`: fails on 8.1.10 with 63–69 px frames and a stop).
