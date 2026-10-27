@@ -196,6 +196,37 @@ class ChatScrollControllerTest {
         assertEquals(listBottom - 20 * density, bottom(newest), 2f)
     }
 
+    /**
+     * UI-40 (Pixel 10 8.1.10, DeepSeek): a reply that comes faster than the follower was glided several lines at a time — the
+     * reply grew by three or four lines during each 220 ms glide, so the next step was a glide again, and the thread pulsed
+     * every 0.24 s. Followed at that speed, the list moves in every frame at a steady pace and stays near the end.
+     */
+    @Test fun aFastReplyIsFollowedAtASteadyPaceNotInGlides() {
+        show()
+        val newest = items.last().key
+        val line = 24
+        compose.mainClock.autoAdvance = false
+        var last = laidOutTop(newest)!!
+        val moves = mutableListOf<Int>()
+        for (frame in 0 until 160) {
+            // Four lines at once, then a line every three frames: more than a glide's step comes during each glide.
+            if (frame % 3 == 0) grown[newest] = (240 + 4 * line + frame / 3 * line).dp
+            compose.mainClock.advanceTimeByFrame()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val now = laidOutTop(newest)!!
+            moves += last - now
+            last = now
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val steady = moves.drop(60)
+        assertTrue("the thread only moves up: $moves", moves.all { it >= 0 })
+        assertTrue("it moves in every frame of the stream: $steady", steady.all { it > 0 })
+        val mean = steady.average()
+        assertTrue("no frame takes more than twice the steady pace (${mean}px): $steady", steady.all { it <= 2 * mean })
+        assertTrue("the end is reached", scroll.follow && scroll.atEnd)
+    }
+
     @Test fun aMessengerChatShowsTheUsersMessageAtTheEndInTheFrameItAppears() {
         show(anchorTurns = false)
         readOlder()

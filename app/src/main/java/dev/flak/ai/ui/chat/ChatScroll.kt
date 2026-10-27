@@ -235,15 +235,11 @@ class ChatScrollController(
                     // Never scrollToItem from here: it measures on the spot, and mid-layout the lazy list reused a node twice
                     // («node attached multiple times», RegenerateUiTest). A request is applied by the next measure.
                     gap == Int.MAX_VALUE -> { diag("follow: end not in view, to the last item now=$now"); list.requestScrollToItem(lastIndex.coerceAtLeast(0), END) }
-                    gap > glideStepPx -> {
+                    gap > glideStepPx && wantsGlide(gap) -> {
                         // A step taller than the screen at once — a reply held until it was whole, a long card — is shown from its
                         // beginning: followed to its end, the list threw the thread by a screen and more in a few frames and the
                         // user started reading from the end (ChatMotionAuditUiTest, rc.33). Its beginning stops at the top.
-                        val newest = list.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == list.layoutInfo.totalItemsCount - 1 }
-                        // Its beginning stops just under the top bar, as an anchored message does ([topLiftPx]): at the edge of the
-                        // list's top padding it stood 118 dp lower, and with the keyboard open half of a reply that would have fit
-                        // was under the composer (Pixel 10 rc.58, 16:00, Alina).
-                        val room = newest?.takeIf { readFromStart(it.key) }?.offset?.takeIf { it >= 0 }?.plus(topLiftPx) ?: Int.MAX_VALUE
+                        val room = room()
                         diag("follow: glide gap=$gap room=$room now=$now")
                         list.animateScrollBy(minOf(gap, room).toFloat(), tween(GLIDE_MS, easing = FastOutSlowInEasing))
                         if (room < gap) { diag("follow off: shown from its beginning gap=$gap room=$room"); follow = false }
@@ -261,16 +257,34 @@ class ChatScrollController(
      * Carries the list to a growing end over the next frames, each frame a part of what is left ([FOLLOW_TAU_S]), for as long as
      * the end keeps growing. Taken at once, every new line of a streamed reply threw the thread up by its height in one frame,
      * every 0.15–0.25 s, while the words above it faded in smoothly (UI-40, Pixel 10 8.1.9, Kirk: «екран гортається з
-     * ривками»; 51 of 70 moves in the user's recording were one whole line in one frame). A step that comes at once and is
-     * taller than [glideStepPx] — a card, a whole reply — is left to [followEnd]'s glide. The user's drag cancels it.
+     * ривками»; 51 of 70 moves in the user's recording were one whole line in one frame). Several lines at once are eased too:
+     * glided, they kept the follower busy for 220 ms while the reply grew by three or four lines more, so the next step was a
+     * glide again and the thread pulsed every 0.24 s (Pixel 10 8.1.10, DeepSeek: gaps of 378–504 px, one glide after another).
+     * Only a step [wantsGlide] — taller than the room or the screen, a card, a whole reply — is left to [followEnd]'s glide.
+     * The user's drag cancels it.
      */
+    /**
+     * Where the newest item's beginning would pass the top: its offset plus [topLiftPx] when it is read from its beginning and
+     * its top is in view, else no limit. Its beginning stops just under the top bar, as an anchored message does: at the edge
+     * of the list's top padding it stood 118 dp lower, and with the keyboard open half of a reply that would have fit was under
+     * the composer (Pixel 10 rc.58, 16:00, Alina).
+     */
+    private fun room(): Int {
+        val info = list.layoutInfo
+        val newest = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 }
+        return newest?.takeIf { readFromStart(it.key) }?.offset?.takeIf { it >= 0 }?.plus(topLiftPx) ?: Int.MAX_VALUE
+    }
+
+    /** A step that comes at once is glided only when it must stop at its beginning or is taller than the screen. */
+    private fun wantsGlide(gap: Int): Boolean = gap > room() || gap > list.layoutInfo.viewportSize.height
+
     private suspend fun easeToEnd() {
         list.scroll {
             var last = withFrameNanos { it }
             var left = 0f
             while (true) {
                 val gap = if (follow && anchor == null) below() else 0
-                if (gap <= 0 || gap == Int.MAX_VALUE || gap - left > glideStepPx) break
+                if (gap <= 0 || gap == Int.MAX_VALUE || gap - left > glideStepPx && wantsGlide(gap)) break
                 val now = withFrameNanos { it }
                 val seconds = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
                 last = now
