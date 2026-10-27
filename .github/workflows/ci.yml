@@ -91,7 +91,7 @@ jobs:
       - name: Debug build
         if: (success() || failure()) && steps.compile.outcome == 'success'
         run: ./gradlew --no-daemon :app:assembleDebug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-reports
