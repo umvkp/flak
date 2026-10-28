@@ -192,10 +192,10 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 | | Version | Tests | Lint |
 |---|---|---|---|
-| Latest GitHub Release | **8.1.13** (code 246) | 2321 (3 skipped) | 0 errors |
-| Source | **8.1.13** (code 246) | 2321 (3 skipped) | 0 errors |
+| Latest GitHub Release | **8.1.14** (code 247) | 2325 (3 skipped) | 0 errors |
+| Source | **8.1.14** (code 247) | 2325 (3 skipped) | 0 errors |
 
-Release 8.1.13 also carries 8.1.7–8.1.12, which were not released on their own. 8.1.13 is installed on a Pixel 10; its new behaviour has not yet been checked there. Each version is described in [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
+8.1.14 is installed on a Pixel 10 over 8.1.13; its new behaviour has not yet been checked there. Release 8.1.13 also carries 8.1.7–8.1.12, which were not released on their own. Each version is described in [CHANGELOG.md](CHANGELOG.md) and [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 GitHub Actions is not running at the moment because of the account's billing. Checks run locally before every release.
 

@@ -95,6 +95,14 @@ Pixel 10, 2026-10-27, installed over 8.1.9 with data kept; one main-chat request
 - Not yet checked on the device: following the end while a reply streams (the reply had finished before the jump to the end), and the code block's tone on the phone.
 - Second request (DeepSeek, the jump to the end pressed while it streamed): the code block is #1B1E1E on the black page (MD-12 holds). Following moved up in every frame and never down, but 8.1.10 glided the reply 3–4 lines at a time every 0.24 s (`follow: glide gap=378…504`), so the thread pulsed; 38 frames in 25 s moved a line or more at once.
 
+## 8.1.14 (2026-10-28)
+
+From the user's complaints of the night of 2026-10-28 (backup FlaK-backup-2026-10-28-014513):
+- CHR-18: the realistic character's «not yet» is light and keeps the warmth; the template names no will or orders. Verified by a live A/B (no worse, aion-3.5 lighter); not yet on the device.
+- IMG-79/80 (frozen, permitted): «Альтернатива» says her arms once; her face asked for is a close-up. Not yet checked with a live generator.
+
+8.1.14/247: APK SHA-256 `1126d9e6cab2bfeb4e77ea766f8a710849c4325d8b95df25c9d760403fdf1643` (GriM v2), in `releases/FlaK-8.1.14/`. Full suite 2325 (3 skipped), lint 0 errors. Installed on Pixel 10 over 8.1.13 (data kept). Branch pushed and GitHub Release `v8.1.14`; `main` waits for the user.
+
 ## 8.1.13 (2026-10-27)
 
 From the user's backup FlaK-backup-2026-10-27-191043 (Ksyusha, «Дівчина духовна»):

@@ -1,3 +1,10 @@
+## 8.1.14 (2026-10-28, VERSION_CODE 247): a light «not yet»; her arms said once; her face asked for is a close-up
+
+- CHR-18: the realistic template says closeness at the pace of how well the two know each other and a «not yet» lightly; no will, deciding or orders. Characters with the 8.1.13 text follow it; a text the user changed travels as written. Live A/B ($0.13): no worse anywhere, aion-3.5 lighter.
+- IMG-79/80 (frozen, permitted): «Альтернатива» says her arms once, in the pose; «Покажи мені лице» is a close-up of her face; `PoseWords.CLOSE` knows «лице». Fingerprint `c8949abd…`, tag `photo-frozen-8.1.14`.
+- APK SHA-256 `1126d9e6cab2bfeb4e77ea766f8a710849c4325d8b95df25c9d760403fdf1643` (GriM v2), `releases/FlaK-8.1.14/`; full suite 2325 (3 skipped), lint 0. Installed on Pixel 10 over 8.1.13 (data kept), not yet checked there: no live photo of IMG-79/80, no device chat with a realistic character. GitHub Release `v8.1.14`. `main` is still 8.1.13: merging the branch waits for the user.
+- Open: «his t-shirt» in the frozen brief's examples (needs the user's permission); a neutral CHR-14 identity line for the blank type and non-human characters (needs a live check); existing characters other than the 8.1.13-template ones keep their own texts.
+
 ## 8.1.13 (2026-10-27, VERSION_CODE 246): the conversation reads the photo; photos off are words; the alternative streams; a realistic character's will
 
 - From the user's backup FlaK-backup-2026-10-27-191043 (Ksyusha, «Дівчина духовна»). ROUTE-20: without the decision only a plain command makes her photo (`MultimodalIntentRouter.plainPictureCommand`); an asked decision's answer stands; it is told whether her last photo is among the lines it reads. PHOTO-OFF-01: photos off are a text turn in every chat. ALT-01: «Альтернатива» streams, one editable field, «Створити» works unedited, IMG-05 holds. CHR-17: a new realistic character's «Правила поведінки» is `CharacterTemplateText.WILL`; stored profiles unchanged.

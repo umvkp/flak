@@ -14,9 +14,11 @@ A native Android BYOK AI platform (package `dev.flak.ai`): the main chat, AI cha
 - Model choice: `ModelResolver` (`domain/context/Scope.kt`) is the one owner; the chat screen and its requests use the same rules (MODEL-01).
 - Regression barrier: `docs/BEHAVIOR_CONTRACTS.md` (each contract names its test). The frozen photo pipeline: `docs/PHOTO_FREEZE.md` (`MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText`).
 
-## Where the work stands (2026-10-27)
+## Where the work stands (2026-10-28)
 
-- Latest: 8.1.13/246, GitHub Release `v8.1.13` (Latest; it also carries 8.1.7–8.1.12, never released alone), installed on Pixel 10 over 8.1.12 (data kept). Full suite 2321 (3 skipped), lint 0 errors. `main` has 8.1.13 and the repository hygiene (umvkp/flak#4, umvkp/flak#3, then umvkp/flak#11 by fast-forward).
+- Latest: 8.1.14/247, GitHub Release `v8.1.14` (Latest), installed on Pixel 10 over 8.1.13 (data kept). Full suite 2325 (3 skipped), lint 0 errors. Branch `claude/flak-context-recovery-64b3a4`; `main` is 8.1.13 until the user merges.
+- 8.1.14 (2026-10-28): a realistic character's light «not yet» with no will or orders (CHR-18, live A/B), «Альтернатива» says her arms once and her face asked for is a close-up (IMG-79/80, frozen pipeline with the user's permission, tag `photo-frozen-8.1.14`).
+- 8.1.13/246: GitHub Release `v8.1.13` (it also carries 8.1.7–8.1.12, never released alone). Full suite 2321 (3 skipped), lint 0 errors. `main` has 8.1.13 and the repository hygiene (umvkp/flak#4, umvkp/flak#3, then umvkp/flak#11 by fast-forward).
 - 8.1.13 (2026-10-27): the photo route reads the conversation, not words (ROUTE-20: «Фото класне киць» made two photos), photos off are answered in words (PHOTO-OFF-01), «Альтернатива» streams with one editable field (ALT-01), a new realistic character has a will of its own (CHR-17). Open: «his t-shirt» in the frozen brief's examples (needs the user's permission).
 - 8.1.10–8.1.12: a following reply eased in and at a steady pace (UI-40), a code block apart from the page (MD-12), a lone backtick run never streams a paragraph as code (MD-13).
 - 8.1.7–8.1.9: files as ChatGPT draws them (FILE-08), file metadata cleaned before it leaves FlaK (META-01, `docs/METADATA.md`), Kirk's report once (AGT-18), table column rules (MD-11), a readable XLSX (XLSX-01).
