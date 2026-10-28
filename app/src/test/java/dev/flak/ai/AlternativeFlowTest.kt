@@ -268,6 +268,60 @@ class AlternativeFlowTest {
     }
 
     /**
+     * IMG-79 (the user, 2026-10-28: «Дозволяю обидві»). Ksyusha's prompt Seedream 5.0 Pro refused at 21:54, as it went out: the
+     * rewrite told the arm across her chest in the request, action, outfit, pose and light lines, each a little otherwise, and the
+     * photo came with three hands. Her arms are said once, in one place; the outfit line is hers as it was (the user: «outfit:
+     * undressed from the recent intimacy ти її не блокуй»).
+     */
+    @Test fun anAlternativeSaysHerArmsOnceInOnePlace() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        suspend fun askFor(prompt: String): String {
+            val c = Conversation.main().also { dao.save(it) }
+            val user = Message(conversationId = c.id, role = "user", text = "Покажи мені лице) ", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+            val payload = JSONObject().put("providerId", "or").put("modelId", "bytedance-seed/seedream-5-0-pro").put("prompt", prompt)
+                .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+            val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+                meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "CHARACTER_PHOTO")
+                    .put("originalIntent", user.text).put("finalPrompt", prompt)
+                    .put("request", JSONObject().put("intent", "CHARACTER_PHOTO").put("providerPayload", payload))).toString()).also { dao.save(it) }
+            session.open(c.id)
+            val vm = vm()
+            suggestion = "rewritten"
+            val before = helperBodies.size
+            vm.suggestAlternative(failed)
+            vm.waitFor { it is ChatViewModel.Alternative.Ready }
+            vm.dismissAlternative()
+            return helperBodies.drop(before).last()
+        }
+        val refused = "Subject: Ксюша, a young adult woman — her face exactly as in the face references (shape, features, eye colour, skin tone, age); the rest of her as Appearance says; expression, gaze, head angle and light are this photo's.\n" +
+            "Appearance: eyes: green; skin: natural; body: slender; features: full breasts.\nCurrent request: Покажи мені лице)\n" +
+            "Reference images, in order: 1: Ксюша's face — the identity to keep exactly, not its clothes.\n" +
+            "Requested for this photo: instead of the bathroom mirror shot, now a close view of her face in the bedroom as she pauses and turns to the camera\n" +
+            "Scene continuity: action: she pauses and turns her face toward the camera; outfit: undressed from the recent intimacy; bare shoulders and chest in view in this framing; pose: kneeling on the bed, torso lifted, turned so her face is toward the camera, shoulders relaxed, hands resting near her thighs; light: dim warm bedroom light from the side, soft on her face.\n" +
+            "Same place, a new moment: pose, expression and framing may change.\nOnly Ксюша is in the photo.\nPoint of view: the user takes it, behind the camera.\n" +
+            "Camera height: her eye level or lower, never above her.\nExpression: flushed cheeks and a small embarrassed smile, eyes bright, a bit of a guilty look for the camera\n" +
+            "Style: a candid photo in the place's own light, no retouching or studio look.\nAnatomy: two arms, two hands of five fingers and two legs per person; no extra or merged limbs."
+        val asked = askFor(refused)
+        assertTrue(asked, asked.contains("Her arms and hands are said once, in one place (the pose, where there is one)"))
+        assertTrue(asked, asked.contains("what her left hand does and what her right hand does, one thing each"))
+        assertTrue(asked, asked.contains("the other lines say what is covered without naming her arms or hands again (the Anatomy line stays as it is)"))
+        // What came before stays: a free hand only, two hands, never her face, every line of the same covered view, her clothing kept.
+        assertTrue(asked, asked.contains("A hand or arm covers only when it is free in the pose") && asked.contains("no hand ever covers her face"))
+        assertTrue(asked, asked.contains("Rewrite every line that says it (the request, composition, scene and clothing lines)"))
+        assertTrue(asked, asked.contains("keep the same person, scene, clothing, mood and style"))
+        assertTrue("the refused prompt goes as it was: $asked", asked.contains("outfit: undressed from the recent intimacy; bare shoulders and chest in view"))
+        // A selfie keeps IMG-55: no hand covers there, nothing to say once.
+        val selfie = askFor(refused.replace("Point of view: the user takes it, behind the camera.", "Capture: SELFIE — her front camera's own view from arm's length at her eye level."))
+        assertFalse(selfie, selfie.contains("Her arms and hands are said once"))
+        assertTrue(selfie, selfie.contains("no hand or arm covers anything"))
+        // A dressed frame keeps IMG-68: words change, nothing covered.
+        val dressed = askFor(refused.replace("undressed from the recent intimacy; bare shoulders and chest in view in this framing", "a soft oversized sleep t-shirt"))
+        assertFalse(dressed, dressed.contains("Her arms and hands are said once"))
+        assertTrue(dressed, dressed.contains("The frame below is dressed"))
+    }
+
+    /**
      * IMG-68 (the user, 2026-10-24: «Альтернатива», що для кадру в одязі змінює слова, а не прикриває). Ksyusha in a T-shirt and
      * shorts, refused by FLUX at 09:30 as adult content within 11 s: the rewrite covered her chest with her forearm and was refused
      * again. A dressed frame is rewritten in neutral words, its Appearance line's body words included, with nothing covered.

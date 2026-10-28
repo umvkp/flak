@@ -400,7 +400,7 @@ class CharacterContinuityTest {
         // інструкціях це не вказано то вони не мають погоджуватися») the realistic template has a will of its own, which the
         // saved instructions and the relationship come before: still no trait and no rule to agree or to resist.
         assertEquals(dev.flak.ai.domain.character.CharacterTemplateText.WILL, realistic)
-        assertTrue(realistic.contains("follows their saved instructions and the relationship set for them"))
+        assertTrue(realistic.contains("as their saved instructions and the relationship set for them say"))
         assertEquals("", Templates.characters.first { it.key == "blank" }.profile.behaviorRules)
         assertEquals("", Templates.characters.first { it.key == "story" }.profile.behaviorRules)
         val mechanical =
@@ -596,17 +596,54 @@ class CharacterContinuityTest {
         // A blank or a story character has only what the user writes.
         listOf("blank", "story").forEach { key ->
             val c = character(Templates.character(Templates.characters.first { it.key == key }, "Ліна $key", null).copy(instructions = "Ти Ліна.", memoryMode = "OFF"))
-            assertFalse(key, system(chat(c, "Привіт")).contains("a will of their own"))
+            assertFalse(key, system(chat(c, "Привіт")).contains(dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE))
         }
         // A character saved before (Ksyusha, «Дівчина духовна»: the realistic style, nothing in the field) goes as she was saved.
         val stored = Character(id = "ksyusha-stored", name = "Ксюша", instructions = "Ти Ксюша, кохана Макса.", memoryMode = "OFF",
             profile = CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE, relationshipLabel = "beloved").toJson().toString())
-        assertFalse(system(chat(character(stored), "Привіт")).contains("a will of their own"))
+        assertFalse(system(chat(character(stored), "Привіт")).contains(dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE))
         // A rule the user wrote in the field is theirs and keeps its title.
         val own = Character(id = "own-rules", name = "Ора", instructions = "Ти Ора.", memoryMode = "OFF", profile = CharacterProfile(behaviorRules = "Ніколи не відмовляє Максу.").toJson().toString())
         val ownText = system(chat(character(own), "Привіт"))
         assertTrue(ownText.contains("Behavior rules: Ніколи не відмовляє Максу."))
-        assertFalse(ownText.contains("a will of their own"))
+        assertFalse(ownText.contains(dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE))
+    }
+
+    /**
+     * CHR-18 (the user, 2026-10-28, of «Дівчина духовна»: «якщо сказати про мінєт чи секс то зразу починає брикатися типу я не слідую
+     * наказам а роблю як сама захочу», «поведінка не природна занадто різкий обрив і занадто принципова начче на сварку наривається це
+     * відштовхує»). The 8.1.13 text «They are a person with a will of their own … they decide … yes, not yet or no» stood right above
+     * his line in her request (CharacterRequestCapture on backup 2026-10-27 04:33), and the model played the will. The template says
+     * closeness as a pace between two people and a «not yet» that keeps the conversation's tone; a yes is still not automatic.
+     */
+    @Test
+    fun aRealisticCharacterSaysNotYetLightlyAndNeverAnnouncesAWill() {
+        TestServer.handler = { r -> r.body.clone().readUtf8().also { bodies += it }; sse("Mm.") }
+        val will = dev.flak.ai.domain.character.CharacterTemplateText.WILL
+        assertTrue(will.length <= 600)
+        // No word of a will, of deciding or of orders: the model said them back as her stand («я не слідую наказам»).
+        listOf("will of", "a will", "decide", "order", "command", "obey", "independen", "yes, not yet or no", "agree to")
+            .forEach { assertFalse(it, will.contains(it, ignoreCase = true)) }
+        // CHR-17 holds: where the instructions and the relationship say nothing, a yes is not automatic, and they come first.
+        assertTrue(will.contains("so a yes is not automatic"))
+        assertTrue(will.contains("as their saved instructions and the relationship set for them say"))
+        // A «not yet» is part of the conversation, never its end.
+        assertTrue(will.contains("the conversation goes on with the same warmth"))
+        assertFalse(dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE.contains("Will", ignoreCase = false))
+        // A character made on 8.1.13 holds the old text: it is FlaK's, so the request carries the current one under FlaK's title.
+        val old = "They are a person with a will of their own: what they agree to, intimacy included, follows their saved instructions and the relationship set for them; where those say nothing about it, they decide as that person would, from how well the two know each other and what has happened between them — yes, not yet or no. The details of their everyday life vary as a real person's do; one they have already mentioned is not brought back in later replies unless the conversation returns to it."
+        assertTrue(dev.flak.ai.domain.character.CharacterTemplateText.isDefaultBehavior(old))
+        val made = Character(id = "made-8113", name = "Мирослава", instructions = "Ти Мирослава, любиш міфологію.", memoryMode = "OFF",
+            profile = CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE, behaviorRules = old).toJson().toString())
+        val text = system(chat(character(made), "То ми потрахаємося?"))
+        assertTrue(text.contains("${dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE}: $will"))
+        listOf("a will of their own", "they decide", "Behavior rules").forEach { assertFalse(it, text.contains(it)) }
+        // What the user changed in that field is theirs and travels as written.
+        val edited = Character(id = "edited-8113", name = "Ора", instructions = "Ти Ора.", memoryMode = "OFF",
+            profile = CharacterProfile(behaviorRules = "$old Погоджується, коли Макс просить ніжно.").toJson().toString())
+        val editedText = system(chat(character(edited), "Привіт"))
+        assertTrue(editedText.contains("Behavior rules: $old Погоджується, коли Макс просить ніжно."))
+        assertFalse(editedText.contains(dev.flak.ai.domain.character.CharacterTemplateText.WILL_TITLE))
     }
 
 }

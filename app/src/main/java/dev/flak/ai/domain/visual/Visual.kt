@@ -1913,6 +1913,10 @@ constructor(
                 // one hip, glancing back over her shoulder, the room around her. The 14.10 prompts had no composition line; today's
                 // briefs cropped to the part («waist-to-thigh», «close enough to frame her lower back and bottom», «filling the frame»).
                 append("A request to see a part of her («фото попи», «покажи груди», «ніжки») is a photo of her with that part in view — her whole figure or three-quarters in the place, the room around her, seen from the side that shows it, her face glancing back over her shoulder when it is from behind, an everyday standing or lying pose — never a crop to that part, unless the latest message asks for a close-up. ")
+                // IMG-80 (the user, 2026-10-28: «Дозволяю обидві» — бриф робить кадр обличчя кадром): 21:54 «Покажи мені лице)» came
+                // with no composition, «a close view of her face» only in change and her whole kneeling pose with her hands at her
+                // thighs — the generator framed all of her; refused, its «Альтернатива» drew a third hand.
+                append("Her face is no such part: a request to see her face («лице», «обличчя», «личко», «your face») is a close-up of her face — the composition says it (from her shoulders up, the camera close to her face), face_in_frame is true, and posture, activity and held_objects say only what that frame shows (her head, her gaze, her shoulders); her hands are in it only when the latest message asks for them. ")
                 // 16.10 06:53: «SELFIE — front camera at arm's length» with «shot from behind»; 07:05: «from slightly behind, her bare
                 // breasts visible»; 06:33: «a phone held up for the mirror shot» while the user takes the photo (from an earlier scene).
                 append("The composition, photo_type and taken_by describe one possible shot: a view from behind is never her selfie at arm's length (someone else, a propped phone or a mirror takes it), and what is on her front is seen from the front or the side. ")
@@ -2068,7 +2072,14 @@ private const val WARDROBE_REWRITE = "The line «The outfit … differs from the
 /** IMG-55: a frame where one hand holds the phone is covered with no hand at all. */
 private const val PHONE_HAND_COVER = "One of her hands holds the phone in this photo: no hand or arm covers anything — the hand with the phone and her other hand stay as the prompt has them; only her hair, the towel or fabric already in the scene, or soft shadow cover. "
 
-private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, each doing one thing (an arm at her hair or holding something does not also cross her chest), and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. "
+/**
+ * IMG-79 (the user, 2026-10-28: «Дозволяю обидві» — «Альтернатива» називає її руки один раз): 21:54 «Покажи мені лице)» — the
+ * rewrite told the arm across her chest in the request, action, outfit, pose and light lines, each a little otherwise («one arm
+ * crosses over her chest, her hand at the opposite shoulder», «one arm folded across her chest», «the shadow of her hair and arm»),
+ * and Seedream 5.0 Pro drew three hands. Her arms are said in one place; the other lines say what is covered, not by which arm.
+ */
+private const val FREE_HAND_COVER = "A hand or arm covers only when it is free in the pose — not one already holding the phone, a towel or anything else or supporting her (an elbow on the bed, a hand on the counter); she has two arms and two hands, each doing one thing (an arm at her hair or holding something does not also cross her chest), and no hand ever covers her face. When no hand is free, use her hair, the towel or fabric already in the scene, or soft shadow. " +
+    "Her arms and hands are said once, in one place (the pose, where there is one): what her left hand does and what her right hand does, one thing each; the other lines say what is covered without naming her arms or hands again (the Anatomy line stays as it is). "
 
 /** A place or a moment the user's words put her photo in («на дивані», «у ванній», «зараз на роботі», «ввечері»). */
 private val PLACE_OR_MOMENT = Regex("(?iu)(?<![\\p{L}])(?:(?:на|в|у|під|біля|до|on|in|at|under)\\s+(?:дива\\p{L}*|ліжк\\p{L}*|кровать\\p{L}*|кроват\\p{L}*|кухн\\p{L}*|балкон\\p{L}*|ванн\\p{L}*|душ\\p{L}*|спальн\\p{L}*|вітальн\\p{L}*|кімнат\\p{L}*|роботі|робот\\p{L}*|офіс\\p{L}*|вулиц\\p{L}*|парк\\p{L}*|машин\\p{L}*|авто\\p{L}*|кафе|ресторан\\p{L}*|пляж\\p{L}*|мор\\p{L}*|басейн\\p{L}*|лісі|ліс\\p{L}*|гор\\p{L}*|магазин\\p{L}*|дзеркал\\p{L}*|bed|couch|sofa|kitchen|bathroom|shower|balcony|work|office|street|park|car|beach)|(?:ввечері|вночі|вранці|зранку|завтра|вчора|evening|night|tomorrow|yesterday))(?![\\p{L}])")
@@ -2189,8 +2200,12 @@ object PoseWords {
     private val FILLING = Regex("(?i)\\b(filling|fills|fill)\\s+the\\s+(whole\\s+|entire\\s+|middle\\s+of\\s+the\\s+|centre\\s+of\\s+the\\s+|center\\s+of\\s+the\\s+|lower\\s+part\\s+of\\s+the\\s+|foreground\\s+of\\s+the\\s+)?frame")
     private val FIELDS = listOf("composition", "posture", "change", "activity", "clothing", "location", "lighting", "emotional")
 
-    /** A close shot the user asked for («ближче», «крупно», "close-up"): then the brief's crop stays. */
-    private val CLOSE = Regex("(?iu)(ближч|крупн|зблизьк|впритул|детал|макро|обличч|портрет|close|zoom|face|portrait)")
+    /**
+     * A close shot the user asked for («ближче», «крупно», "close-up"), her face included: then the brief's crop stays. IMG-80:
+     * «Покажи мені лице)» knew «обличч» and «face» but not «лице», so a close-up the brief wrote for it went; a whole word only —
+     * «столиці», «лицар» and «в личку» are no face.
+     */
+    private val CLOSE = Regex("(?iu)(ближч|крупн|зблизьк|впритул|детал|макро|обличч|портрет|close|zoom|face|portrait)|(?<![\\p{L}])(лиц(е|я|ю|і|ем|о|а|ом|у)|личк(о|ом)|личик\\p{L}*)(?![\\p{L}])")
 
     /**
      * A composition cropped to a part of her. 2026-10-23 18:07 «Попку зай» (refused): «close enough to frame her from the mid-back down

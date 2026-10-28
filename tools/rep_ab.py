@@ -28,7 +28,8 @@ def main():
     done, spent, calls = set(), 0.0, 0
     if os.path.exists(out_path):
         for line in open(out_path):
-            r = json.loads(line); done.add((r["case"], r["arm"], r["sample"])); spent += r.get("cost") or 0; calls += 1
+            r = json.loads(line); spent += r.get("cost") or 0; calls += 1
+            if not r.get("error"): done.add((r["case"], r["arm"], r["sample"]))  # a failed request is asked again
     with open(out_path, "a") as out:
         for s in range(samples):
             for k, c in enumerate(cases):
@@ -50,6 +51,8 @@ def main():
                         with urllib.request.urlopen(rq, timeout=180) as resp: answer = json.loads(resp.read())
                         error = None
                     except urllib.error.HTTPError as e:
+                        if e.code in (401, 403):  # the key is refused: every other request would be refused too
+                            sys.exit(f"OpenRouter не прийняв ключ (HTTP {e.code}): нічого не надіслано й не списано. Перевір ключ на openrouter.ai/keys і запусти ще раз.")
                         answer = {}; error = clean(f"HTTP {e.code}: {e.read()[:300]!r}")
                     except Exception as e:
                         answer = {}; error = clean(type(e).__name__)

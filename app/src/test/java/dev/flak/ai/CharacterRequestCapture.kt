@@ -87,6 +87,13 @@ class CharacterRequestCapture {
                 else database.openHelper.readableDatabase.query("SELECT id FROM Conversation WHERE title=? ORDER BY updated DESC LIMIT 1",
                     arrayOf<Any>(case.getString("title"))).use { if (it.moveToFirst()) it.getString(0) else error("no chat ${case.getString("title")}") }
                 if (at > 0) database.openHelper.writableDatabase.execSQL("DELETE FROM Message WHERE conversationId=? AND created>=?", arrayOf<Any>(conversationId, at))
+                // «behaviorRules»: the chat's character with this text in the profile field (the realistic-character audit, 2026-10-28:
+                // the same moment with FlaK's default will and without it).
+                if (case.has("behaviorRules")) database.openHelper.writableDatabase.run {
+                    val owner = query("SELECT ownerId FROM Conversation WHERE id=?", arrayOf<Any>(conversationId)).use { it.moveToFirst(); it.getString(0) }
+                    val profile = query("SELECT profile FROM Character WHERE id=?", arrayOf<Any>(owner)).use { it.moveToFirst(); JSONObject(it.getString(0).ifBlank { "{}" }) }
+                    execSQL("UPDATE Character SET profile=? WHERE id=?", arrayOf<Any>(profile.put("behaviorRules", case.getString("behaviorRules")).toString(), owner))
+                }
                 val modelId = case.getString("model")
                 val raw = database.openHelper.readableDatabase.query("SELECT raw FROM ModelEntity WHERE id=? LIMIT 1", arrayOf<Any>(modelId))
                     .use { if (it.moveToFirst()) it.getString(0) else error("no $modelId in the backup") }

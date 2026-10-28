@@ -241,7 +241,7 @@
     <string name="e9_character_likes">Likes</string>
     <string name="e9_character_dislikes">Dislikes</string>
     <string name="e9_character_default_style_hint">FlaK\'s default style. The model gets it in English as written; replace it with your own to change how the character writes.</string>
-    <string name="e9_character_default_will_hint">FlaK\'s default for a realistic character: a will of their own (what they agree to, intimacy included, follows your instructions and the relationship you chose; where those say nothing, they decide for themselves, as a real person would) and everyday details that are not repeated. The model gets it in English as written; edit or clear it to change this.</string>
+    <string name="e9_character_default_will_hint">FlaK\'s default for a realistic character: closeness as between two real people (intimacy included, as your instructions and the relationship you chose say; where those say nothing, at the pace of how well you know each other, so a yes is not automatic, and a «not yet» comes lightly, without breaking off the conversation) and everyday details that are not repeated. The model gets it in English as written; edit or clear it to change this.</string>
     <string name="e9_character_dislikes_hint">Comma-separated; quality checks will flag contradictions</string>
     <string name="e9_character_goals">Goals</string>
     <string name="e9_character_behavior_rules">Behavior rules</string>

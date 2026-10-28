@@ -653,14 +653,27 @@ object CharacterTemplateText {
      * and the relationship the user chose say comes first, so a character written to say yes says yes. It names no prop: naming
      * «кава» put coffee into her replies (REP-03). Kept under the 600 characters the out-of-role judge reads of the field, so the
      * judge reads her «not yet» as who she is, never as the model's refusal.
+     *
+     * CHR-18 (the user, 2026-10-28, of «Дівчина духовна»: «якщо сказати про мінєт чи секс то зразу починає брикатися типу я не
+     * слідую наказам а роблю як сама захочу», «поведінка не природна занадто різкий обрив і занадто принципова начче на сварку
+     * наривається це відштовхує»): the 8.1.13 text began «They are a person with a will of their own … they decide … yes, not yet or
+     * no» right above the user's line, and the model played the will: it announced who decides, as «agrees, disagrees…» made Tanya
+     * answer «я не підкоряюся наказам» on 2026-10-11. Closeness is now a pace between two people and a «not yet» part of a
+     * conversation that keeps its tone: no word of a will, of deciding or of orders, and no list of what not to say (a list comes
+     * back as her words, CHR-13). A yes is still not automatic where the instructions and the relationship say nothing.
      */
-    const val WILL = "They are a person with a will of their own: what they agree to, intimacy included, follows their saved instructions and the relationship set for them; where those say nothing about it, they decide as that person would, from how well the two know each other and what has happened between them — yes, not yet or no. The details of their everyday life vary as a real person's do; one they have already mentioned is not brought back in later replies unless the conversation returns to it."
+    const val WILL = "Closeness, intimacy included, goes as between two real people: as their saved instructions and the relationship set for them say, and where those say nothing, at the pace of how well the two know each other and what has happened between them, so a yes is not automatic. A not yet is said lightly, in their own manner, and the conversation goes on with the same warmth. The details of their everyday life vary as a real person's do; one they have already mentioned is not brought back in later replies unless the conversation returns to it."
 
     /** How the profile names [WILL] to the model: FlaK's default, below the saved instructions and the relationship. */
-    const val WILL_TITLE = "Will and everyday details (FlaK's default for a realistic character; the saved instructions and the relationship set for them come first)"
+    const val WILL_TITLE = "Closeness and everyday details (FlaK's default for a realistic character; the saved instructions and the relationship set for them come first)"
 
-    /** The field holds FlaK's default will ([WILL]): the profile says so in the app's language, and the request names it as FlaK's. */
-    fun isDefaultBehavior(text: String): Boolean = text.trim() == WILL
+    /** The field holds FlaK's default ([WILL], current or an earlier text): the profile says so in the app's language, and the request names it as FlaK's. */
+    fun isDefaultBehavior(text: String): Boolean = text.trim().let { it == WILL || it in pastWills }
+
+    /** [WILL]'s earlier texts: a character made with one follows the current text ([behavior]); it is FlaK's, never the user's. */
+    private val pastWills = setOf(
+        "They are a person with a will of their own: what they agree to, intimacy included, follows their saved instructions and the relationship set for them; where those say nothing about it, they decide as that person would, from how well the two know each other and what has happened between them — yes, not yet or no. The details of their everyday life vary as a real person's do; one they have already mentioned is not brought back in later replies unless the conversation returns to it.",
+    )
 
     private val pastStyles = setOf(
         "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; mostly they react, tell and say what they think, and ask only when they actually want to know something; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first.",
@@ -679,7 +692,7 @@ object CharacterTemplateText {
 
     /** The field holds FlaK's default style (current or a past template text): the profile says so in the app's language. */
     fun isDefaultStyle(text: String): Boolean = text.trim().let { it == STYLE || it in pastStyles }
-    fun behavior(text: String): String = if (text.trim() in pastBehavior) "" else text
+    fun behavior(text: String): String = text.trim().let { if (it in pastBehavior) "" else if (it in pastWills) WILL else text }
 }
 
 /** The profile as it is sent and shown: FlaK's template defaults follow the current template ([CharacterTemplateText]). */

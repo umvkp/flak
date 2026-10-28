@@ -95,6 +95,19 @@ class PhotoNaturalnessTest {
         assertEquals("a close shot asked for stays", "close-up of her face at close range", asked.getString("composition"))
     }
 
+    /**
+     * IMG-80 (the user, 2026-10-28: «Дозволяю обидві»): «Покажи мені лице)» at 21:54 had no composition in its prompt. The close-up
+     * of her face the brief writes for it stays — «лице» is her face as «обличчя» is; a word that only contains those letters is not.
+     */
+    @Test fun herFaceAskedForKeepsItsCloseUp() {
+        val face = "close-up from her shoulders up, the camera close to her face, the warm bedroom light soft on her cheek"
+        for (request in listOf("Покажи мені лице) ", "Хочу бачити твоє личко", "Покажи лицо", "Покажи обличчя", "Show me your face"))
+            assertEquals(request, face, PoseWords.unasked(brief("composition" to face), request).getString("composition"))
+        // A part of her is still no crop (2026-10-18), and «столиці», «лицар», «в личку» name no face.
+        for (request in listOf("Покажи попу)", "Скинь фото зі столиці", "Ти моя лицарка", "Скинь фото в личку"))
+            assertFalse(request, PoseWords.unasked(brief("composition" to "close-up of her bottom"), request).has("composition"))
+    }
+
     @Test fun aPoseTheUserAskedForStays() {
         val o = PoseWords.unasked(brief("posture" to "on her knees, hips raised, back arched"), "Стань раком і прогнись")
         assertEquals("on her knees, hips raised, back arched", o.getString("posture"))

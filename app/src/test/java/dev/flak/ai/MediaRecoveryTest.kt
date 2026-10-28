@@ -1113,6 +1113,31 @@ class MediaRecoveryTest {
     }
 
     /**
+     * IMG-80 (the user, 2026-10-28: «Дозволяю обидві»). Ksyusha 21:54, «Покажи мені лице)» after a scene on the bed: the prompt had
+     * no composition, «a close view of her face» only in what changed and her whole kneeling pose with her hands at her thighs —
+     * the generator framed all of her. The brief is told her face is that close-up, and the close-up it writes reaches the prompt.
+     */
+    @Test fun herFaceAskedForIsACloseUpInThePrompt() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"bedroom","posture":"kneeling on the bed, torso lifted, hands resting near her thighs","clothing":"undressed from the recent intimacy","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Скинь фото").status)
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","location":"bedroom","activity":"she pauses and turns her face toward the camera","posture":"head turned toward the camera, shoulders relaxed","clothing":"undressed from the recent intimacy; bare shoulders in view in this framing","held_objects":"","emotional":"flushed cheeks and a small embarrassed smile","composition":"close-up from her shoulders up, the camera close to her face at her eye level","face_in_frame":true,"taken_by":"USER","change":"a close view of her face"}"""
+        assertEquals("Completed", send(c, "Покажи мені лице) ").status)
+        val prompt = imageBodies().last().getString("prompt")
+        assertTrue(prompt, prompt.contains("Composition: close-up from her shoulders up, the camera close to her face at her eye level (this framing comes first)."))
+        assertFalse("the close-up is not let go: $prompt", prompt.contains("framing may change"))
+        assertFalse("no pose from before the frame: $prompt", prompt.lines().filterNot { it.startsWith("Anatomy:") }.any { it.contains("kneeling") || it.contains("hand") })
+        assertTrue("her clothing as the brief wrote it: $prompt", prompt.contains("undressed from the recent intimacy"))
+        assertTrue(prompt, prompt.contains("Expression: flushed cheeks and a small embarrassed smile"))
+        val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
+        assertTrue(brief, brief.contains("Her face is no such part: a request to see her face («лице», «обличчя», «личко», «your face») is a close-up of her face"))
+        assertTrue(brief, brief.contains("posture, activity and held_objects say only what that frame shows"))
+        assertTrue("a part of her is still no crop", brief.contains("never a crop to that part, unless the latest message asks for a close-up"))
+    }
+
+    /**
      * IMG-21. Ksyusha's face reference was a full screen capture of a video app; sent whole, Seedream drew its interface, the
      * user's old prompt and the thumbnails into her photo. A face reference goes as the person: the head and shoulders around the
      * face; the user's file stays as it is.
@@ -1145,4 +1170,4 @@ class MediaRecoveryTest {
 }
 
 /** docs/PHOTO_FREEZE.md: change only with the user's explicit permission. 5.0.0-rc.28: the user's «Бриф rc.15 + точність»; 5.0.0-rc.30: the photo is of the current scene; then: undress as the camera sees it, no undressing unasked (2026-10-16). */
-private const val FROZEN_PHOTO_FINGERPRINT = "0c8facee0dd98a7de9a0d8a3148249c0bc452c05323aa010d3dee41b10b6b6e9"
+private const val FROZEN_PHOTO_FINGERPRINT = "c8949abd509299fe936f347d7e3177c3c15aed6368ff3d2ab3fcbfeadec52bae"
