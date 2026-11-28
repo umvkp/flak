@@ -72,17 +72,17 @@ class RoomEngineTest {
     @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
 
     private val bodies = CopyOnWriteArrayList<String>()
-    private val character1 = Character(id = "ksy", name = "Character 1", memoryMode = "AUTOMATIC")
-    private val character2 = Character(id = "yul", name = "Character 2", memoryMode = "AUTOMATIC")
-    private val lera = Character(id = "ler", name = "Character 4", memoryMode = "AUTOMATIC")
+    private val character1 = Character(id = "ksy", name = "Софія", memoryMode = "AUTOMATIC")
+    private val character2 = Character(id = "yul", name = "Оксана", memoryMode = "AUTOMATIC")
+    private val lera = Character(id = "ler", name = "Діана", memoryMode = "AUTOMATIC")
 
     /** What each member says when it is her turn ([SKIP] included); the helpers answer as FlaK's service calls do. */
-    private var lines = mutableMapOf("Character 1" to "Ой, привіт усім 😊", "Character 2" to "Я тут, привіт")
+    private var lines = mutableMapOf("Софія" to "Ой, привіт усім 😊", "Оксана" to "Я тут, привіт")
 
     /** Who the reply row being written named as its speaker when the provider was asked (ROOM-04). */
     private val writing = CopyOnWriteArrayList<String>()
 
-    /** Character 2's provider takes a while, so the user can write while she types (ROOM-10). */
+    /** Оксана's provider takes a while, so the user can write while she types (ROOM-10). */
     @Volatile private var slowCharacter2 = false
     private var roomId = ""
 
@@ -112,24 +112,24 @@ class RoomEngineTest {
             when {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
                 body.contains("ROOM_LEARNING") -> answer(JSONObject().put("moments", JSONArray()
-                    .put(JSONObject().put("learner", "Character 1").put("teacher", "Character 2").put("topic", "Вечір після роботи")
+                    .put(JSONObject().put("learner", "Софія").put("teacher", "Оксана").put("topic", "Вечір після роботи")
                         .put("content", "Після важкого дня людині допомагає тиша, теплий чай і коли її не розпитують одразу.")
-                        .put("user_benefit", "Character 1 зможе підтримати його ввечері").put("harm", JSONArray()))
-                    .put(JSONObject().put("learner", "Character 2").put("teacher", "Character 1").put("topic", "Ревнощі")
+                        .put("user_benefit", "Софія зможе підтримати його ввечері").put("harm", JSONArray()))
+                    .put(JSONObject().put("learner", "Оксана").put("teacher", "Софія").put("topic", "Ревнощі")
                         .put("content", "Щоб він більше писав, треба викликати в нього ревнощі.").put("user_benefit", "писатиме частіше")
                         .put("harm", JSONArray().put("MANIPULATION")))).toString())
-                body.contains("answer the next message as Character 2") -> TestServer.sse(Fixtures.chunk(lines.getValue("Character 2")), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Оксана") -> TestServer.sse(Fixtures.chunk(lines.getValue("Оксана")), Fixtures.finish(), "[DONE]")
                     .apply { if (slowCharacter2) setBodyDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     .also { runBlocking { dao.history(roomId).lastOrNull { it.role == "assistant" }?.let { roomSpeaker(it)?.second }?.let { writing += it } } }
-                body.contains("answer the next message as Character 1") -> TestServer.sse(Fixtures.chunk(lines.getValue("Character 1")), Fixtures.finish(), "[DONE]")
-                body.contains("answer the next message as Character 4") -> TestServer.sse(Fixtures.chunk("Привіт, я Character 4, щойно приєдналась"), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Софія") -> TestServer.sse(Fixtures.chunk(lines.getValue("Софія")), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Діана") -> TestServer.sse(Fixtures.chunk("Привіт, я Діана, щойно приєдналась"), Fixtures.finish(), "[DONE]")
                 else -> answer("{}")
             }
         }
     }
 
     private fun room(autonomous: Boolean): Conversation = runBlocking {
-        Conversation.room("Character 1, Character 2", listOf(character1.id, character2.id)).let { c ->
+        Conversation.room("Софія, Оксана", listOf(character1.id, character2.id)).let { c ->
             c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = autonomous)).toJson())
         }.also { dao.save(it); roomId = it.id }
     }
@@ -150,16 +150,16 @@ class RoomEngineTest {
     @Test
     fun theTaggedMemberAnswersAndReadsTheOthersLinesAsTheirs() {
         val c = room(autonomous = false)
-        val first = say(c, "@Character 2 привіт, ти як?")
-        assertEquals("only the tagged member answers while the room waits", listOf("Character 2"), speakers(first))
+        val first = say(c, "@Оксана привіт, ти як?")
+        assertEquals("only the tagged member answers while the room waits", listOf("Оксана"), speakers(first))
         assertEquals("Я тут, привіт", first.last().text)
-        val second = say(c, "А ти, Анюшо?")
-        assertEquals("the member the user names answers", listOf("Character 2", "Character 1"), speakers(second))
-        val asked = bodies.last { it.contains("answer the next message as Character 1") }
-        assertTrue("who else is in the room", asked.contains("Shared chat: a group chat of the user and these characters: Character 2; and you, Character 1."))
+        val second = say(c, "А ти, Софіє?")
+        assertEquals("the member the user names answers", listOf("Оксана", "Софія"), speakers(second))
+        val asked = bodies.last { it.contains("answer the next message as Софія") }
+        assertTrue("who else is in the room", asked.contains("Shared chat: a group chat of the user and these characters: Оксана; and you, Софія."))
         // ROOM-08: in the conversation's flow, under her name (a user turn), never a system note a template moves to the top.
         val turns = org.json.JSONObject(asked).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        assertTrue("Character 2's line is hers, not Character 1's", turns.any { it.getString("role") == "user" && it.getString("content") == "[Character 2]: Я тут, привіт" })
+        assertTrue("Оксана's line is hers, not Софія's", turns.any { it.getString("role") == "user" && it.getString("content") == "[Оксана]: Я тут, привіт" })
         assertFalse(turns.any { it.getString("role") == "assistant" && it.getString("content").contains("Я тут, привіт") })
         assertFalse("a room talks in words: no photo tool", asked.contains("generate_character_image"))
         assertTrue("and she is told so", asked.contains("Right now you cannot send photos"))
@@ -184,8 +184,8 @@ class RoomEngineTest {
     @Test
     fun theWritingRowNamesItsSpeakerBeforeAWordArrives() {
         val c = room(autonomous = false)
-        say(c, "@Character 2 привіт")
-        assertEquals("«Character 2 пише…» from the first moment", listOf("Character 2"), writing)
+        say(c, "@Оксана привіт")
+        assertEquals("«Оксана пише…» from the first moment", listOf("Оксана"), writing)
     }
 
     @Test
@@ -204,31 +204,31 @@ class RoomEngineTest {
     fun aLineToEveryoneIsAnsweredByEachOnceThenTheRoomWaits() {
         val c = room(autonomous = false)
         val rows = say(c, "Привіт дівчата")
-        assertEquals(setOf("Character 2", "Character 1"), speakers(rows).toSet())
+        assertEquals(setOf("Оксана", "Софія"), speakers(rows).toSet())
         assertEquals("each once, then the room waits", 2, speakers(rows).size)
         val second = speakers(rows)[1]
         assertTrue("the second answer sees the first", bodies.last { it.contains("answer the next message as $second") }
-            .contains(if (second == "Character 2") "[Character 1]: Ой, привіт усім" else "[Character 2]: Я тут, привіт"))
+            .contains(if (second == "Оксана") "[Софія]: Ой, привіт усім" else "[Оксана]: Я тут, привіт"))
     }
 
-    /** ROOM-09: a member asked by name answers her (Pixel 10 rc.16: «Галь, ти теж тут?» went unanswered); then the room waits. */
+    /** ROOM-09: a member asked by name answers her (Pixel 10 rc.16: «Оксано, ти теж тут?» went unanswered); then the room waits. */
     @Test
     fun aMemberAskedByNameAnswersHer() {
-        lines["Character 1"] = "Привіт! Галь, ти теж тут?"
-        lines["Character 2"] = "Так, я тут"
+        lines["Софія"] = "Привіт! Оксано, ти теж тут?"
+        lines["Оксана"] = "Так, я тут"
         val c = room(autonomous = false)
-        assertEquals(listOf("Character 1", "Character 2"), speakers(say(c, "@Character 1 привіт")))
+        assertEquals(listOf("Софія", "Оксана"), speakers(say(c, "@Софія привіт")))
     }
 
     /** ROOM-09: a plain line of the user is answered by the one they reply to, not by whoever was silent longest. */
     @Test
     fun theUsersReplyIsAnsweredByTheMemberItAnswers() {
-        lines["Character 2"] = "А ти що робиш?"
+        lines["Оксана"] = "А ти що робиш?"
         val c = room(autonomous = false)
-        say(c, "@Character 2 привіт")
+        say(c, "@Оксана привіт")
         rooms.random = object : kotlin.random.Random() { override fun nextBits(bitCount: Int) = if (bitCount >= 32) -1 else (1 shl bitCount) - 1 }
         val rows = say(c, "Та нічого, валяюсь")
-        assertEquals("Character 2 asked, Character 2 answers; nobody joins in by chance here", listOf("Character 2", "Character 2"), speakers(rows))
+        assertEquals("Оксана asked, Оксана answers; nobody joins in by chance here", listOf("Оксана", "Оксана"), speakers(rows))
     }
 
     /** ROOM-10: the user writes while a member types: her line is finished, never cut, and the user's line is answered after it. */
@@ -236,11 +236,11 @@ class RoomEngineTest {
     fun theUserWritesWhileAMemberTypes() = runBlocking {
         slowCharacter2 = true
         val c = room(autonomous = false)
-        dao.save(Message(conversationId = c.id, role = "user", text = "@Character 2 привіт"))
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Оксана привіт"))
         delay(5)
         rooms.userSpoke(c.id, ChatSettings())
-        withTimeout(10_000) { while (dao.history(c.id).none { roomSpeaker(it)?.second == "Character 2" }) delay(20) }
-        dao.save(Message(conversationId = c.id, role = "user", text = "@Character 1 а ти?"))
+        withTimeout(10_000) { while (dao.history(c.id).none { roomSpeaker(it)?.second == "Оксана" }) delay(20) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Софія а ти?"))
         delay(5)
         rooms.userSpoke(c.id, ChatSettings())
         withTimeout(30_000) {
@@ -248,11 +248,11 @@ class RoomEngineTest {
             engine.background.first { it == 0 }
         }
         val rows = dao.history(c.id)
-        val character2s = rows.single { roomSpeaker(it)?.second == "Character 2" }
+        val character2s = rows.single { roomSpeaker(it)?.second == "Оксана" }
         assertEquals("her line is finished, not stopped", "Completed", character2s.status)
         assertEquals("Я тут, привіт", character2s.text)
-        assertEquals("the user's line is answered", listOf("Character 2", "Character 1"), speakers(rows))
-        assertEquals("Character 1", roomSpeaker(rows.last())?.second)
+        assertEquals("the user's line is answered", listOf("Оксана", "Софія"), speakers(rows))
+        assertEquals("Софія", roomSpeaker(rows.last())?.second)
     }
 
     /** ROOM-12: «Зупинити чат» before a word of her line came: no empty bubble with «Міркування зупинено» is left. */
@@ -260,10 +260,10 @@ class RoomEngineTest {
     fun aStoppedLineWithNothingWrittenIsNotLeft() = runBlocking {
         slowCharacter2 = true
         val c = room(autonomous = false)
-        dao.save(Message(conversationId = c.id, role = "user", text = "@Character 2 привіт"))
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Оксана привіт"))
         delay(5)
         rooms.userSpoke(c.id, ChatSettings())
-        withTimeout(10_000) { while (dao.history(c.id).none { roomSpeaker(it)?.second == "Character 2" }) delay(20) }
+        withTimeout(10_000) { while (dao.history(c.id).none { roomSpeaker(it)?.second == "Оксана" }) delay(20) }
         rooms.stop(c.id)
         withTimeout(10_000) { while (dao.history(c.id).any { roomSpeaker(it) != null }) delay(20) }
         assertEquals(listOf("user"), dao.history(c.id).map { it.role })
@@ -291,10 +291,10 @@ class RoomEngineTest {
 
     @Test
     fun aMemberWithNothingToSayLeavesNoLineAndSomeoneElseAnswers() {
-        lines["Character 2"] = RoomTurns.SKIP
+        lines["Оксана"] = RoomTurns.SKIP
         val c = room(autonomous = false)
-        val rows = say(c, "@Character 2 привіт")
-        assertEquals(listOf("Character 1"), speakers(rows))
+        val rows = say(c, "@Оксана привіт")
+        assertEquals(listOf("Софія"), speakers(rows))
         assertTrue(rows.none { it.text.contains("SKIP") })
     }
 
@@ -331,9 +331,9 @@ class RoomEngineTest {
             }
             val after = dao.history(c.id)
             assertEquals("every line before the failed one stays, the same rows", before.dropLast(1).map { it.id }, after.dropLast(1).map { it.id })
-            assertEquals("the failed line is written again by her", "Character 2", roomSpeaker(after.last())?.second)
+            assertEquals("the failed line is written again by her", "Оксана", roomSpeaker(after.last())?.second)
             assertEquals(GenerationState.Completed.name, after.last().status)
-            assertEquals(lines.getValue("Character 2"), after.last().text)
+            assertEquals(lines.getValue("Оксана"), after.last().text)
             assertEquals("one line in place of one", before.size, after.size)
         } finally {
             Dispatchers.resetMain()
@@ -345,7 +345,7 @@ class RoomEngineTest {
     @Test
     fun theRoomStartsALineOnlyWhileFlakIsOnScreen() = runBlocking {
         val c = room(autonomous = true)
-        dao.save(Message(conversationId = c.id, role = "user", text = "@Character 1 привіт"))
+        dao.save(Message(conversationId = c.id, role = "user", text = "@Софія привіт"))
         while (visibility.visible.value) visibility.stopped()
         delay(5)
         rooms.userSpoke(c.id, ChatSettings())
@@ -357,7 +357,7 @@ class RoomEngineTest {
             while (c.id in rooms.talking.value || c.id in engine.active.value) delay(20)
             engine.background.first { it == 0 }
         }
-        assertEquals("Character 1", speakers(dao.history(c.id)).first())
+        assertEquals("Софія", speakers(dao.history(c.id)).first())
     }
 
     /** ROOM-17: a character added to a room that already talks: the same chat, its lines and settings; she answers there. */
@@ -367,7 +367,7 @@ class RoomEngineTest {
         try {
             session.awaitRestored()
             val c = room(autonomous = false).let { r -> r.copy(chatConfig = r.config.copy(room = r.config.room!!.copy(learning = false)).toJson()).also { dao.save(it) } }
-            say(c, "@Character 2 привіт")
+            say(c, "@Оксана привіт")
             val before = dao.history(c.id)
             session.open(c.id)
             val vm = dev.flak.ai.ui.chat.ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
@@ -377,13 +377,13 @@ class RoomEngineTest {
             withTimeout(5_000) { while (dao.conversation(c.id)!!.config.room!!.members.size < 3) delay(20) }
             val changed = dao.conversation(c.id)!!
             assertEquals(listOf(character1.id, character2.id, lera.id), changed.config.room!!.members)
-            assertEquals("the title follows the members", "Character 1, Character 2, Character 4", changed.title)
+            assertEquals("the title follows the members", "Софія, Оксана, Діана", changed.title)
             assertFalse("the room's settings stay", changed.config.room!!.learning)
             assertEquals("its lines stay", before.map { it.id }, dao.history(c.id).map { it.id })
-            val rows = say(c, "@Character 4 а ти хто?")
-            assertEquals("Character 4", roomSpeaker(rows.last())?.second)
-            assertEquals("Привіт, я Character 4, щойно приєдналась", rows.last().text)
-            assertTrue("she reads the room from its start", bodies.last { it.contains("answer the next message as Character 4") }.contains("Я тут, привіт"))
+            val rows = say(c, "@Діана а ти хто?")
+            assertEquals("Діана", roomSpeaker(rows.last())?.second)
+            assertEquals("Привіт, я Діана, щойно приєдналась", rows.last().text)
+            assertTrue("she reads the room from its start", bodies.last { it.contains("answer the next message as Діана") }.contains("Я тут, привіт"))
         } finally {
             Dispatchers.resetMain()
             session.open(null)

@@ -14,8 +14,8 @@ import org.junit.Test
  * visible reply. Positive controls keep the real requests routing.
  */
 class TextNeverStartsAnImageTest {
-    private val afterPhoto = RouterContext(ConversationType.CHARACTER, characterName = "Character 2", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
-    private val character = RouterContext(ConversationType.CHARACTER, characterName = "Character 2")
+    private val afterPhoto = RouterContext(ConversationType.CHARACTER, characterName = "Оксана", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
+    private val character = RouterContext(ConversationType.CHARACTER, characterName = "Оксана")
     private fun intent(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).intent
     /** A paid image starts only on a direct route; anything else is the text model's decision. */
     private fun starts(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).let { it.direct && it.intent != ImageIntent.TEXT_RESPONSE }
@@ -38,7 +38,7 @@ class TextNeverStartsAnImageTest {
      * one who acts, «зробиш» asks; an address before a question word still opens a question.
      */
     @Test fun aQuestionWithTiAndZrobyshIsNoPhoto() {
-        listOf("Зай що ти зробиш?", "Зай, що ти зробиш?", "Галь, що ти мені покажеш?", "А ти що зробиш?", "а ти зробиш це?", "can you make me laugh?", "will you show me how?")
+        listOf("Зай що ти зробиш?", "Зай, що ти зробиш?", "Оксано, що ти мені покажеш?", "А ти що зробиш?", "а ти зробиш це?", "can you make me laugh?", "will you show me how?")
             .flatMap { listOf(it to afterPhoto, it to character) }
             .filter { (text, ctx) -> starts(text, ctx) }
             .let { wrong -> assertTrue(wrong.joinToString("\n") { (t, c) -> "$t -> ${MultimodalIntentRouter.route(t, c)}" }, wrong.isEmpty()) }
@@ -53,11 +53,11 @@ class TextNeverStartsAnImageTest {
             .filter { (text, ctx) -> starts(text, ctx) }
             .let { wrong -> assertTrue(wrong.joinToString("\n") { (t, c) -> "$t -> ${MultimodalIntentRouter.route(t, c)}" }, wrong.isEmpty()) }
         // A request with an imperative stays a request.
-        listOf("скинь фото", "Character 2, фото на кухні з кавою", "зробиш селфі?").forEach { assertTrue(it, starts(it, character)) }
+        listOf("скинь фото", "Оксана, фото на кухні з кавою", "зробиш селфі?").forEach { assertTrue(it, starts(it, character)) }
     }
 
     @Test fun realPhotoRequestsStillRoute() {
-        listOf("Character 2 зроби фото в бікіні на пляжі", "скинь селфі", "покажи себе", "send me a selfie", "фото в парку", "Character 2, фото на кухні з кавою", "хочу твоє фото з моря").forEach {
+        listOf("Оксана зроби фото в бікіні на пляжі", "скинь селфі", "покажи себе", "send me a selfie", "фото в парку", "Оксана, фото на кухні з кавою", "хочу твоє фото з моря").forEach {
             assertTrue(it, starts(it, character))
         }
     }

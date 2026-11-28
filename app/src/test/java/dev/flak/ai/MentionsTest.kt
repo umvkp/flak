@@ -21,7 +21,7 @@ class MentionsTest {
 
     @Test fun anEmailOrALongerWordIsNotAMention() {
         assertNull(Mentions.find("пиши на a@researcher.com", all))
-        assertNull(Mentions.find("@Character 2 привіт", all))
+        assertNull(Mentions.find("@Маринам привіт", all))
         assertNull(Mentions.find("@Researchers", all))
         assertNull(Mentions.find("без згадок", all))
     }

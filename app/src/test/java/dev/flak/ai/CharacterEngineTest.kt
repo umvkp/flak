@@ -200,12 +200,12 @@ class CharacterEngineTest {
     fun qualityChecksFlagDriftWithoutRewriting() {
         val c =
             Character(
-                name = "Character 2",
+                name = "Оксана",
                 instructions = "Do not end every answer with a question.",
                 profile = CharacterProfile(dislikes = "rain, crowds").toJson().toString(),
             )
         assertTrue("ends_with_question" in QualityChecker.check(c, "Nice weather. Want to walk?", emptyList()))
-        assertTrue(QualityChecker.check(c, "Мене звати Character 8, привіт.", emptyList()).any { it.startsWith("name_drift") })
+        assertTrue(QualityChecker.check(c, "Мене звати Марина, привіт.", emptyList()).any { it.startsWith("name_drift") })
         assertTrue("assistant_phrasing" in QualityChecker.check(c, "Certainly! Here is", emptyList()))
         assertTrue(QualityChecker.check(c, "I love the rain so much", emptyList()).any { it.startsWith("contradicts_dislike") })
         assertTrue("repeated_opening" in QualityChecker.check(c, "Oh, you again! Good day", listOf("Oh, you again! Nice to see")))
