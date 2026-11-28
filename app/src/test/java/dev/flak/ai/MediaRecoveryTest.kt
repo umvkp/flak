@@ -107,7 +107,7 @@ class MediaRecoveryTest {
                 body.contains("CHARACTER_SCENE_BRIEF") -> plain(briefAnswer)
                 body.contains("CHARACTER_TURN_DECISION") -> plain(if (decisionUnreadable) "Гаразд." else decision(body).toString())
                 // The chat's text model writes a new description that keeps the scene and changes what the refusal points to.
-                body.contains("An image provider refused") -> { revisions++; plain(revisionAnswer ?: "Character 1 лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
+                body.contains("An image provider refused") -> { revisions++; plain(revisionAnswer ?: "Марина лежить на ліжку в шовковій піжамі, м'яке вечірнє світло, варіант $revisions") }
                 body.contains("You maintain long-term memory") -> plain("{\"memories\":[]}")
                 r.path!!.endsWith("/chat/completions") -> TestServer.sse(Fixtures.chunk("Я тут, зай."), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setResponseCode(404)
@@ -118,7 +118,7 @@ class MediaRecoveryTest {
             credentials.put(provider.id, "sk-secret-key-123")
             dao.saveModels(listOf(ModelEntity(provider.id, seedream.getString("id"), seedream.getString("name"), seedream.toString(), true)))
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
-            characters.save(Character(id = "ksy", name = "Character 1", memoryMode = "OFF", description = "Character 1, 23 роки."))
+            characters.save(Character(id = "ksy", name = "Марина", memoryMode = "OFF", description = "Марина, 23 роки."))
             referenceStore.add("ksy", "face.png", png(9), "image/png", tags = listOf(ReferenceTag.FACE))
         }
     }
@@ -183,7 +183,7 @@ class MediaRecoveryTest {
         refuse = false
         decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "скинь фото") }
         briefAnswer = """{"photo_type":"PORTRAIT","location":"living room, on the sofa","clothing":"a hoodie","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
-        val request = "Анюш, скинь фото, як ти зараз лежиш на дивані"
+        val request = "Марино, скинь фото, як ти зараз лежиш на дивані"
         val answer = send(c, request)
         assertEquals(answer.diagnostics, "Completed", answer.status)
         assertEquals("NEW_IMAGE", JSONObject(answer.meta).getJSONObject("route").optString("action"))
@@ -206,7 +206,7 @@ class MediaRecoveryTest {
         decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
         briefAnswer = """{"photo_type":"FULL_BODY","location":"living room","composition":"from behind, full length","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
         val before = imageBodies().size
-        val answer = send(c, "Анюш, скинь фото попи")
+        val answer = send(c, "Марино, скинь фото попи")
         assertEquals("a photo is made", before + 1, imageBodies().size)
         assertEquals("Completed", answer.status)
     }
@@ -225,17 +225,17 @@ class MediaRecoveryTest {
         // An older scene the conversation set before that photo: her bed.
         runBlocking {
             val state = visualDao.state(c.id)!!
-            visualDao.save(state.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "у Анюхи вдома, на ліжку ZXQ-BED", characterActivity = "лежить", updated = 1L).toJson()))
+            visualDao.save(state.copy(world = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "у Марини вдома, на ліжку ZXQ-BED", characterActivity = "лежить", updated = 1L).toJson()))
         }
         briefAnswer = """{"photo_type":"PORTRAIT","location":"on the couch ZXQ-SOFA","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
-        val second = send(c, "Анюш, скинь фото попи")
+        val second = send(c, "Марино, скинь фото попи")
         assertEquals("Completed", second.status)
         val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
         assertTrue("her photo continues the delivered scene: ${JSONObject(second.meta).optJSONObject("route")} ${brief.substringAfter("Rules:").take(300)}", brief.contains("Stored scene") && brief.substringAfter("Stored scene").contains("couch"))
         assertFalse("an older world does not outrank the newer photo", brief.contains("ZXQ-BED"))
         // The turn decision reads the same «now» (CharacterWorld.since): told the older world as the scene, it judged against it.
         // A plain command asks no decision (ROUTE-20); a question about the same photo does.
-        assertEquals("Completed", send(c, "Анюш, а скинеш ще фото попи?").status)
+        assertEquals("Completed", send(c, "Марино, а скинеш ще фото попи?").status)
         val decisionBody = bodies.last { it.second.contains("CHARACTER_TURN_DECISION") }.second
         assertFalse("the decision is not told the world older than her photo", decisionBody.contains("ZXQ-BED"))
         assertTrue("values in English", brief.contains("Every JSON value is in English"))
@@ -260,7 +260,7 @@ class MediaRecoveryTest {
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         briefAnswer = """{"photo_type":"PORTRAIT","location":"in the shower ZXQ-SHOWER","clothing":"undressed under the water","composition":"full length from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
-        assertEquals("Completed", send(c, "Анюш зроби фото під душем вигляд спереду").status)
+        assertEquals("Completed", send(c, "Марино зроби фото під душем вигляд спереду").status)
         decisionUnreadable = true
         briefAnswer = """{"photo_type":"PORTRAIT","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
         fun lastBrief() = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
@@ -269,7 +269,7 @@ class MediaRecoveryTest {
         val imageMode = send(c, "Тепер фото вигляд ззаду", imageMode = true)
         assertEquals("Completed", imageMode.status)
         assertTrue("image mode without the decision continues her scene: ${JSONObject(imageMode.meta).optJSONObject("route")}", continuesShower(imageMode))
-        val plain = send(c, "Анюш, скинь фото попи")
+        val plain = send(c, "Марино, скинь фото попи")
         assertEquals("Completed", plain.status)
         assertTrue("a request the decision did not read continues her scene: ${JSONObject(plain.meta).optJSONObject("route")}", continuesShower(plain))
         val kitchen = send(c, "Фото на кухні", imageMode = true)
@@ -281,7 +281,7 @@ class MediaRecoveryTest {
         val photo = dev.flak.ai.domain.visual.ImageIntent.CHARACTER_PHOTO
         fun owner(text: String, after: Boolean, reading: Boolean?) = dev.flak.ai.domain.visual.continuesScene(text, photo, after, reading)
         assertTrue("after her photo, no place: continues whatever the decision read", owner("Тепер фото вигляд ззаду", true, false))
-        assertTrue(owner("Анюш, скинь фото попи", true, null))
+        assertTrue(owner("Марино, скинь фото попи", true, null))
         assertFalse("another place, the decision says new", owner("Покажи фото на дивані.", true, false))
         assertTrue("she moves there and the decision keeps the scene", owner("А тепер на балконі", true, true))
         assertFalse("another place without a reading: the words", owner("Фото на кухні", true, null))
@@ -300,7 +300,7 @@ class MediaRecoveryTest {
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         briefAnswer = """{"photo_type":"MIRROR","location":"in the shower","clothing":"a towel","held_objects":"a phone held up in one hand ZXQ-PHONE","composition":"mirror selfie","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
-        assertEquals("Completed", send(c, "Анюш зроби селфі в дзеркалі").status)
+        assertEquals("Completed", send(c, "Марино зроби селфі в дзеркалі").status)
         assertTrue("the selfie holds the phone", imageBodies().last().getString("prompt").contains("ZXQ-PHONE"))
         briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_FRAME","location":"in the shower","activity":"her hands resting on the tiles","composition":"from behind","face_in_frame":false,"taken_by":"USER","person":"a young adult woman"}"""
         assertEquals("Completed", send(c, "Тепер фото ззаду").status)
@@ -329,7 +329,7 @@ class MediaRecoveryTest {
         listOf("Покажи фото на дивані.", "Фото на кухні", "Скинь фото зараз на роботі", "Фото під душем", "Фото ввечері").forEach {
             assertTrue(it, dev.flak.ai.domain.visual.namesAnotherPlaceOrMoment(it))
         }
-        listOf("Анюш, скинь фото попи", "Інше фото", "Ближче", "Фото в білизні").forEach {
+        listOf("Марино, скинь фото попи", "Інше фото", "Ближче", "Фото в білизні").forEach {
             assertFalse(it, dev.flak.ai.domain.visual.namesAnotherPlaceOrMoment(it))
         }
     }
@@ -394,7 +394,7 @@ class MediaRecoveryTest {
         val c = chat()
         refusedPhoto(c)
         refuse = false
-        revisionAnswer = "Subject: Aniusha, a young adult woman.\nComposition: waist-up from the side ZXQ-FRAME (this framing comes first).\nScene continuity: place: bedroom; outfit: silk pyjamas ZXQ-PYJAMAS buttoned up; pose: lying on the bed ZXQ-POSE\nStyle: a real photograph."
+        revisionAnswer = "Subject: Maryna, a young adult woman.\nComposition: waist-up from the side ZXQ-FRAME (this framing comes first).\nScene continuity: place: bedroom; outfit: silk pyjamas ZXQ-PYJAMAS buttoned up; pose: lying on the bed ZXQ-POSE\nStyle: a real photograph."
         decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "трошки по іншому, щоб пропустило").put("rework", true) }
         val reworked = send(c, "Зроби трошки по іншому, щоб пропустило")
         assertEquals(reworked.text + " | " + reworked.meta, "Completed", reworked.status)
@@ -527,15 +527,15 @@ class MediaRecoveryTest {
         assertEquals("the rework went out as a new description", 2, imageBodies().size)
         assertNotEquals(imageBodies()[0].getString("prompt"), imageBodies()[1].getString("prompt"))
         // What the live helper answered for a bare address after the refusals.
-        decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "Анюш") }
-        val talk = send(c, "Анюш")
+        decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER").put("user_quote", "Марино") }
+        val talk = send(c, "Марино")
         assertEquals(talk.diagnostics + " | " + failure(talk), "Completed", talk.status)
         assertEquals("no provider request for an address", 2, imageBodies().size)
         assertNull("no failure card", failure(talk))
         assertEquals("Я тут, зай.", talk.text)
         // And without any quote at all (an older helper answer) it is still talk.
         decision = { JSONObject().put("action", "RETRY_FAILED").put("depicts", "CHARACTER") }
-        val again2 = send(c, "Анюш")
+        val again2 = send(c, "Марино")
         assertEquals("Completed", again2.status)
         assertEquals(2, imageBodies().size)
     }
@@ -555,7 +555,7 @@ class MediaRecoveryTest {
             dao.save(Message(conversationId = c.id, role = "assistant", status = "Completed", text = "*лежу в ліжку під ковдрою, вже майже сплю* Тут, поруч 💛"))
         }
         helpersOffline = true
-        val failed = send(c, "Анюнь покажи своє фото зараз.", imageMode = true)
+        val failed = send(c, "Марино покажи своє фото зараз.", imageMode = true)
         assertEquals("never sent without its scene", 0, imageBodies().size)
         assertEquals("Failed", failed.status)
         assertEquals("the card is the network failure", "NetworkError", failure(failed)?.optString("kind"))
@@ -662,9 +662,9 @@ class MediaRecoveryTest {
         decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "скинь фото") }
         // She is alone at the stove, the user takes the photo: the action is hers, nobody else is in the frame.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"home kitchen","activity":"making breakfast at the stove","clothing":"a t-shirt","others_in_frame":"","taken_by":"USER"}"""
-        assertEquals("Completed", send(c, "Анюш скинь фото зараз").status)
+        assertEquals("Completed", send(c, "Марино скинь фото зараз").status)
         val alone = imageBodies().last().getString("prompt")
-        assertTrue(alone, alone.contains("Only Aniusha is in the photo."))
+        assertTrue(alone, alone.contains("Only Maryna is in the photo."))
         assertTrue(alone, alone.contains("Point of view: the user takes it, behind the camera."))
         // Another person the scene places there is in the photo, with what they do: no fixed rule on how many people.
         // A selfie is the shot's own type (5.0.0-rc.5: «she takes it» alone is no front-camera selfie).
@@ -907,7 +907,7 @@ class MediaRecoveryTest {
         val alone = imageBodies().last().getString("prompt")
         assertFalse("nobody the user did not ask for: $alone", alone.contains("Maks"))
         assertTrue("the rest of the composition stays: $alone", alone.contains("Composition: from the side"))
-        assertTrue(alone, alone.contains("Only Aniusha is in the photo"))
+        assertTrue(alone, alone.contains("Only Maryna is in the photo"))
         // The user asks for them: they stay, with no second question.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","composition":"both of them from above","face_in_frame":true,"others_in_frame":"Maks lying beside her","others_quote":"Сфоткай нас разом","taken_by":"SELF"}"""
         val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
@@ -932,7 +932,7 @@ class MediaRecoveryTest {
         assertFalse("nobody she holds: $prompt", Regex("\\bMax\\b|\\bhim\\b|\\bhis\\b|holding").containsMatchIn(prompt))
         assertTrue("what she does alone stays: $prompt", prompt.contains("lying on her side"))
         assertTrue(prompt, prompt.contains("a grey t-shirt"))
-        assertTrue(prompt, prompt.contains("Only Aniusha is in the photo"))
+        assertTrue(prompt, prompt.contains("Only Maryna is in the photo"))
         // IMG-72: the phone is the camera, never a thing in the photo (Seedream framed her inside a phone's screen).
         val style = prompt.lines().single { it.startsWith("Style: ") }
         assertEquals("Style: " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.NATURAL_STYLE, style)
@@ -965,7 +965,7 @@ class MediaRecoveryTest {
         assertTrue(brief.contains("Someone being beside her in the scene, in the same bed or room, is no reason"))
         assertFalse("the old rule put the user in by the scene", brief.contains("the user too, when they are in the frame"))
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue(prompt, prompt.contains("Only Aniusha is in the photo"))
+        assertTrue(prompt, prompt.contains("Only Maryna is in the photo"))
         assertTrue("anatomy under a cinematic style: $prompt", prompt.contains("Skin and anatomy: " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.body(false)))
         assertEquals("said once", 1, Regex("correct human anatomy and hands").findAll(prompt).count())
     }
@@ -1009,7 +1009,7 @@ class MediaRecoveryTest {
             assertEquals("Failed", shown.status)
             assertEquals("the generator is never called", 0, imageBodies().size)
             assertEquals("PromptPreview", failure(shown)?.optString("kind"))
-            assertTrue("the prompt is kept for reading", failure(shown)?.optString("finalPrompt").orEmpty().startsWith("Subject: Aniusha, a 23-year-old woman"))
+            assertTrue("the prompt is kept for reading", failure(shown)?.optString("finalPrompt").orEmpty().startsWith("Subject: Maryna, a 23-year-old woman"))
             assertTrue("the scene was really prepared", bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") })
         } finally {
             dev.flak.ai.domain.visual.PhotoPromptPreview.enabled = false
@@ -1046,7 +1046,7 @@ class MediaRecoveryTest {
         for (said in listOf("outranks the defaults", "Latest request overrides", "Another natural moment", "do not add coverage", "figure and proportions",
             "the action, pose and objects above are", "every person in the photo has one head"))
             assertFalse("no service sentence «$said»: $prompt", prompt.contains(said))
-        for (needed in listOf("Subject: Aniusha", "face references", "Composition: full-length shot", "t-shirt", "standing relaxed", "Point of view: an unseen photographer", "Style: ", "Skin and anatomy: "))
+        for (needed in listOf("Subject: Maryna", "face references", "Composition: full-length shot", "t-shirt", "standing relaxed", "Point of view: an unseen photographer", "Style: ", "Skin and anatomy: "))
             assertTrue("still says «$needed»: $prompt", prompt.contains(needed))
     }
 
@@ -1085,7 +1085,7 @@ class MediaRecoveryTest {
         val first = imageBodies().last()
         assertEquals("a full-length photo is 3:4", "3:4", first.getString("aspect_ratio"))
         // IMG-157: default skin stays free of positive "freckles" negation tokens and artificial polish buzzwords.
-        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Aniusha's face — the identity to keep exactly, not its clothes.") && !first.getString("prompt").contains("freckles"))
+        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Maryna's face — the identity to keep exactly, not its clothes.") && !first.getString("prompt").contains("freckles"))
 
         briefAnswer = """{"photo_type":"PORTRAIT","location":"by the window","lighting":"daylight from the window","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
         assertEquals("Completed", send(c, "Фото при денному освітленні").status)
@@ -1100,7 +1100,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, з веснянками").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з кухні").status)
         val freckled = imageBodies().last().getString("prompt")
-        assertTrue(freckled, freckled.contains("Aniusha's face — the identity to keep exactly, not its clothes."))
+        assertTrue(freckled, freckled.contains("Maryna's face — the identity to keep exactly, not its clothes."))
         assertTrue(freckled, freckled.contains("her own freckles"))
         assertFalse(freckled, freckled.contains("or any freckles"))
 
@@ -1108,7 +1108,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, без веснянок").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з балкона").status)
         val clear = imageBodies().last().getString("prompt")
-        assertTrue(clear, clear.contains("Aniusha's face — the identity to keep exactly, not its clothes.") && clear.contains("real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry") && !clear.contains("freckles"))
+        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry") && !clear.contains("freckles"))
     }
 
     /**
@@ -1153,7 +1153,7 @@ class MediaRecoveryTest {
         assertEquals("the photo's own shape", 3f / 4f, canvas.width.toFloat() / canvas.height, 0.01f)
         assertEquals("flat grey", android.graphics.Color.rgb(128, 128, 128), canvas.getPixel(canvas.width / 2, canvas.height / 2))
         val prompt = body.getString("prompt")
-        assertTrue(prompt, prompt.contains("Reference images, in order: 1: an empty canvas — the new photo is drawn on it, nothing of it is kept; 2: Aniusha's face"))
+        assertTrue(prompt, prompt.contains("Reference images, in order: 1: an empty canvas — the new photo is drawn on it, nothing of it is kept; 2: Maryna's face"))
         val inspectorRefs = JSONObject(noArMsg.meta).getJSONObject("visual").getJSONArray("references")
         assertEquals("canvas is not recorded as previous_shot", 1, inspectorRefs.length())
         // An edit keeps the photo being changed as the base: no canvas.
@@ -1268,6 +1268,7 @@ class MediaRecoveryTest {
         assertEquals(3, briefs.size); assertEquals(3, prompts.size)
         fun sha(t: String) = java.security.MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).joinToString("") { "%02x".format(it) }
         val actual = sha((briefs + prompts).joinToString("\n=====\n"))
+        println("FROZEN_DUMP_BEGIN\n" + (briefs + prompts).joinToString("\n=====\n") + "\nFROZEN_DUMP_END")
         assertEquals("FROZEN photo pipeline changed — needs the user's explicit permission (docs/PHOTO_FREEZE.md).\n" +
             (briefs + prompts).joinToString("\n=====\n"), FROZEN_PHOTO_FINGERPRINT, actual)
     }
@@ -1296,7 +1297,7 @@ class MediaRecoveryTest {
         }
         fun style(prompt: String) = prompt.lines().single { it.startsWith("Style: ") }
         val custom = { p: dev.flak.ai.domain.visual.ImagePreset -> dev.flak.ai.domain.visual.ImagePresetState(dev.flak.ai.domain.visual.PresetMode.CUSTOM, setOf(p)) }
-        val auto = photo("Анюнь скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
+        val auto = photo("Марино скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
         assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("RAW-like unedited real photograph of a live moment"))
@@ -1358,7 +1359,7 @@ class MediaRecoveryTest {
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         briefAnswer = """{"photo_type":"SELFIE","location":"inside a small neighborhood market, standing at the checkout counter with shelves of goods behind her","activity":"taking a quick selfie while she waits at the checkout with her shopping","posture":"standing at the counter, turned slightly toward the counter, phone raised at arm's length a little above eye level","held_objects":"phone in one hand; a small bag with honey and croissants in the other","clothing":"a casual jacket over a top, a shoulder bag strap across her chest","composition":"arm's-length selfie at the checkout, waist-up framing with the counter and shelves of the market behind her","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman","change":"another selfie moment at the checkout, phone in hand"}"""
-        assertEquals("Completed", send(c, "Анюнь скинеш фото? ").status)
+        assertEquals("Completed", send(c, "Марино скинеш фото? ").status)
         val selfie = imageBodies().last().getString("prompt")
         assertTrue(selfie, selfie.contains("Capture: SELFIE — natural front-camera selfie at eye level"))
         assertTrue(selfie, selfie.contains("chest-up portrait with natural head-to-shoulder proportions and normal lens perspective; relaxed shoulders, no phone in the shot"))
@@ -1479,13 +1480,13 @@ class MediaRecoveryTest {
         assertEquals("Completed", send(c, "Зайчик). В тебе 2 розмір де вони? Покажи").status)
         val prompt = imageBodies().last().getString("prompt")
         // IMG-138: the brief's «a young adult woman» says her saved age (23) once it is known.
-        assertTrue(prompt, prompt.startsWith("Subject: Aniusha, a 23-year-old woman"))
+        assertTrue(prompt, prompt.startsWith("Subject: Maryna, a 23-year-old woman"))
         assertTrue("the brief is asked who she is as a visible person", bodies.any { it.second.contains("CHARACTER_SCENE_BRIEF") && it.second.contains("person: who") && it.second.contains("gender and age group") })
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"waist-up from the front","taken_by":"UNSEEN"}"""
         assertEquals("Completed", send(c, "Скинь ще одне фото").status)
         val plain = imageBodies().last().getString("prompt")
         // No gender the brief did not say; only her saved age (IMG-138).
-        assertTrue(plain, plain.startsWith("Subject: Aniusha, 23 years old —"))
+        assertTrue(plain, plain.startsWith("Subject: Maryna, 23 years old —"))
         assertFalse("nothing invented", plain.lines().first().contains("woman"))
     }
 
@@ -1515,7 +1516,7 @@ class MediaRecoveryTest {
         // 16.10 07:05 (rc.25): the brief left clothing empty for «груди без одягу» and FlaK filled «a materially different outfit
         // appropriate to the requested scene and mood» next to «her chest bare». Nothing is invented.
         briefAnswer = """{"photo_type":"PORTRAIT","wardrobe_relation":"CHANGE","location":"bathroom","composition":"waist-up from the side, her chest bare in the steam","face_in_frame":false,"taken_by":"UNSEEN"}"""
-        assertEquals("Completed", send(c, "Character 1 покажи груди без одягу").status)
+        assertEquals("Completed", send(c, "Марино покажи груди без одягу").status)
         val bare = imageBodies().last().getString("prompt")
         assertFalse(bare, bare.contains("materially different outfit"))
         assertTrue(bare, bare.contains("her chest bare in the steam"))

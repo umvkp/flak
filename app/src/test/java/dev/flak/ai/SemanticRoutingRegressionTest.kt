@@ -89,7 +89,7 @@ class SemanticRoutingRegressionTest {
     }
 
     private fun character2(id: String, model: ModelEntity): Conversation = runBlocking {
-        characters.save(Character(id = id, name = "Character 2", instructions = "Character 2 — дівчина Олега.", memoryMode = "OFF"))
+        characters.save(Character(id = id, name = "Оксана", instructions = "Оксана — дівчина Олега.", memoryMode = "OFF"))
         characters.save(CharacterReference(id = "ref-$id", characterId = id, path = File(media, "ref-$id.png").apply { writeBytes(png()) }.absolutePath, role = "PRIMARY"))
         Conversation.character(characters.character(id)!!).copy(modelOverride = "or|" + model.id).also { dao.save(it) }
     }
@@ -294,7 +294,7 @@ class SemanticRoutingRegressionTest {
             val c = character2("plain-" + model.id.substringAfter('/'), model)
             withPhoto(c, model)
             decision = { JSONObject().put("action", "TEXT_RESPONSE").put("depicts", "NONE") }
-            for (text in listOf("Зроби селфі", "Галь, скинь фото попи", "Скинь фото з роздягальні")) {
+            for (text in listOf("Зроби селфі", "Оксано, скинь фото попи", "Скинь фото з роздягальні")) {
                 val sent = send(c, model, text)
                 assertEquals("${model.id}: «$text»", 1, images(sent))
                 assertNull("${model.id}: «$text» needs no decision", decisionPrompt(sent))

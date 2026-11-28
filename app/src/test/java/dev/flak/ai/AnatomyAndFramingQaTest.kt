@@ -109,7 +109,7 @@ class AnatomyAndFramingQaTest {
             credentials.put(provider.id, "sk-test")
             dao.saveModels(listOf(ModelEntity(provider.id, seedream.getString("id"), seedream.getString("name"), seedream.toString(), true)))
             model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
-            characters.save(Character(id = "ksy", name = "Character 1", memoryMode = "OFF", description = "Character 1, 23 роки."))
+            characters.save(Character(id = "ksy", name = "Марина", memoryMode = "OFF", description = "Марина, 23 роки."))
             referenceStore.add("ksy", "face.png", png(10), "image/png", tags = listOf(ReferenceTag.FACE))
         }
     }
@@ -305,7 +305,7 @@ class AnatomyAndFramingQaTest {
             assertEquals("cropped frame triggers wider retry", 2, imageBodies().size)
             val secondPrompt = imageBodies()[1].getString("prompt")
             assertTrue("wider framing instruction added: $secondPrompt", secondPrompt.contains("Framing adjustment:"))
-            assertTrue("face/identity kept: $secondPrompt", secondPrompt.contains("Subject: Aniusha"))
+            assertTrue("face/identity kept: $secondPrompt", secondPrompt.contains("Subject: Maryna"))
             assertTrue("place kept: $secondPrompt", secondPrompt.contains("living room by the window"))
             assertTrue("pose kept: $secondPrompt", secondPrompt.contains("standing by the window"))
             assertTrue("lighting kept: $secondPrompt", secondPrompt.contains("daylight from the window"))

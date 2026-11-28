@@ -112,30 +112,30 @@ class MediaLedgerTest {
     }
 
     @Test fun anAddressIsNeverTheWordsOfAMediaRequest() {
-        listOf("Анюш", "Анюнь", "Character 1", "зай", "Анюш, зай").forEach {
-            assertFalse(it, MediaAuthorization.grounded(it, it, "Character 1"))
+        listOf("Марино", "Маринко", "Марина", "зай", "Марино, зай").forEach {
+            assertFalse(it, MediaAuthorization.grounded(it, it, "Марина"))
         }
-        assertTrue(MediaAuthorization.grounded("перероби фото", "Анюш, перероби фото, щоб пропустило", "Character 1"))
-        assertTrue(MediaAuthorization.grounded("давай", "давай", "Character 1"))
-        assertFalse("words the user did not write", MediaAuthorization.grounded("скинь фото", "Анюш", "Character 1"))
-        assertFalse("Character 2's name forms", MediaAuthorization.grounded("Галь", "Галь", "Character 2"))
+        assertTrue(MediaAuthorization.grounded("перероби фото", "Марино, перероби фото, щоб пропустило", "Марина"))
+        assertTrue(MediaAuthorization.grounded("давай", "давай", "Марина"))
+        assertFalse("words the user did not write", MediaAuthorization.grounded("скинь фото", "Марино", "Марина"))
+        assertFalse("Оксана's name forms", MediaAuthorization.grounded("Оксано", "Оксано", "Оксана"))
     }
 
     @Test fun onlyANamedPictureIsAnExplicitPhotoRequest() {
-        val ctx = RouterContext(ConversationType.CHARACTER, characterName = "Character 1")
+        val ctx = RouterContext(ConversationType.CHARACTER, characterName = "Марина")
         fun explicit(text: String) = MediaAuthorization.explicitPhotoRequest(text, MultimodalIntentRouter.route(text, ctx), ctx.characterName)
         assertTrue(explicit("Покажи себе"))
         assertTrue(explicit("Скинь фото"))
         // ROUTE-20: a plain command only; a named picture in praise, a negation, a memory, a quote or a condition is the decision's.
         assertTrue(explicit("Зроби селфі"))
-        assertTrue(explicit("Анюш, скинь фото попи"))
+        assertTrue(explicit("Марино, скинь фото попи"))
         listOf("Фото класне киць )", "Гарне фото", "Селфі класне", "Хочу фото", "Не роби фото", "Пам'ятаєш, я просив зробити фото?",
             "Вона сказала: скинь фото", "Скинь фото коли будеш вдома", "Скинь фото?").forEach { assertFalse(it, explicit(it)) }
         // A verb that makes a picture of anything is plainly hers only when it names her: whose «фото міста» is, the decision reads.
         assertFalse(explicit("Згенеруй фото міста"))
         assertFalse(explicit("Намалюй кота"))
         assertFalse(explicit("Зай роби все на свій розсуд"))
-        assertFalse(explicit("Анюш"))
+        assertFalse(explicit("Марино"))
         assertFalse(explicit("Зай що ти зробиш?"))
     }
 }
