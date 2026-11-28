@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The launcher's adaptive icon stays in mipmap-anydpi-v26: beside the density PNGs of tools/brand.py an unversioned
+         folder makes the XML and PNG icons clash (IconXmlAndPng), and BrandIdentityUiTest reads this path. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

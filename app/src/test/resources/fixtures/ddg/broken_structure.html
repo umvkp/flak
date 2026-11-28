@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head><title>Something went wrong</title></head>
+<body>
+<!--
+  A deliberately unrecognizable page: not DuckDuckGo's known results container ("#links",
+  ".results", ".result"), not a rate-limit/anti-bot interstitial, not a "no results" page either.
+  Simulates DDG changing its HTML result-page markup entirely (e.g. a full redesign), which the
+  parser must report as PARSE_ERROR rather than silently returning an empty result list.
+-->
+<main id="app-root" class="new-layout">
+  <section class="search-outcomes-v2">
+    <article class="outcome-card">
+      <header><h3>Jetpack Compose | Android Developers</h3></header>
+      <p>Jetpack Compose is Android's modern toolkit for building native UI.</p>
+      <footer>developer.android.com</footer>
+    </article>
+  </section>
+</main>
+</body>
+</html>

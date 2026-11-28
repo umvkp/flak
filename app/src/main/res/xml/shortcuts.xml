@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LAUNCH-01: the launcher icon's long press. The same action and extra as the widget (Launches); characters are added at run time (AppShortcuts). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new_chat" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_chat" android:shortcutLongLabel="@string/shortcut_new_chat">
+        <intent android:action="dev.flak.ai.action.LAUNCH" android:targetPackage="dev.flak.ai" android:targetClass="dev.flak.ai.MainActivity">
+            <extra android:name="dev.flak.ai.extra.WHAT" android:value="ask" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="temporary_chat" android:enabled="true" android:icon="@drawable/ic_shortcut_temporary"
+        android:shortcutShortLabel="@string/shortcut_temporary" android:shortcutLongLabel="@string/shortcut_temporary_long">
+        <intent android:action="dev.flak.ai.action.LAUNCH" android:targetPackage="dev.flak.ai" android:targetClass="dev.flak.ai.MainActivity">
+            <extra android:name="dev.flak.ai.extra.WHAT" android:value="temporary" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="voice" android:enabled="true" android:icon="@drawable/ic_shortcut_voice"
+        android:shortcutShortLabel="@string/shortcut_voice" android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent android:action="dev.flak.ai.action.LAUNCH" android:targetPackage="dev.flak.ai" android:targetClass="dev.flak.ai.MainActivity">
+            <extra android:name="dev.flak.ai.extra.WHAT" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="camera" android:enabled="true" android:icon="@drawable/ic_shortcut_camera"
+        android:shortcutShortLabel="@string/shortcut_camera" android:shortcutLongLabel="@string/shortcut_camera_long">
+        <intent android:action="dev.flak.ai.action.LAUNCH" android:targetPackage="dev.flak.ai" android:targetClass="dev.flak.ai.MainActivity">
+            <extra android:name="dev.flak.ai.extra.WHAT" android:value="camera" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connectors_title">Конектори</string>
+    <string name="connectors_subtitle">Підключайте сторонні сервіси, щоб використовувати їх у FLAK. Токени зберігаються зашифрованими на цьому пристрої й не передаються на наші сервери.</string>
+    <string name="connectors_section_coming_soon">Скоро</string>
+    <string name="connectors_more_title">Інші конектори</string>
+    <string name="connectors_more_subtitle">GitHub, Notion, Slack, OneDrive — у наступних релізах.</string>
+
+    <string name="connectors_google_connected">Підключено</string>
+    <string name="connectors_connecting">Підключення…</string>
+    <string name="connectors_expired">Потрібне перепідключення</string>
+    <string name="connectors_not_connected">Не підключено</string>
+    <string name="connectors_status_connected">Підключено</string>
+    <string name="connectors_status_connecting">Підключення</string>
+    <string name="connectors_status_expired">Термін минув</string>
+    <string name="connectors_status_error">Помилка</string>
+    <string name="connectors_status_off">Вимкнено</string>
+
+    <string name="connectors_google_title">Google</string>
+    <string name="connectors_google_not_connected">Не підключено</string>
+    <string name="connectors_connect">Підключити</string>
+    <string name="connectors_reconnect">Перепідключити</string>
+
+
+    <string name="connectors_service_drive">Drive</string>
+    <string name="connectors_service_docs">Docs</string>
+    <string name="connectors_service_sheets">Sheets</string>
+
+    <string name="connectors_disconnect">Відключити</string>
+    <string name="connectors_confirm_new">Показувати нові документи й таблиці перед створенням</string>
+    <string name="connectors_confirm_new_hint">Читання ніколи не питає. Зміна наявного документа чи таблиці завжди показується спершу; якщо вимкнути, новий документ чи таблиця створюється без перегляду.</string>
+
+    <string name="connectors_help_body">Drive — доступ до читання (агенти можуть завантажити файл чи таблицю у свої дані). Docs і Sheets можуть створювати й змінювати документи й таблиці за вашим запитом, з попереднім переглядом і підтвердженням кожної зміни. Якщо Google підключено до версії 6.0.0-rc.5, підключіть ще раз, щоб дозволити запис у Docs. Google Play services керує дозволами й оновленням токенів; токени надсилаються лише до API Google. Відключіть конектор, щоб відкликати доступ.</string>
+    <string name="connectors_android_setup">Для авторизації потрібен Android-клієнт у Google Cloud для dev.flak.ai та сертифіката релізу, увімкнені API Drive/Docs/Sheets і дозволений тестовий акаунт або опублікований екран згоди. Вставлений Web Client ID чи custom-scheme redirect не підтримується.</string>
+    <string name="sheets_confirm_title">Підтвердити запис у Google Sheets (оновлення може перезаписати клітинки)</string>
+    <string name="sheets_confirm_write">Записати</string>
+    <string name="docs_confirm_title">Підтвердити зміну в Google Документах</string>
+    <string name="docs_confirm_write">Змінити документ</string>
+
+    <string name="connectors_picker_drive_title">Google Drive</string>
+    <string name="connectors_picker_docs_title">Google Docs</string>
+    <string name="connectors_picker_sheets_title">Google Sheets</string>
+    <string name="connectors_picker_search_placeholder">Пошук файлів</string>
+    <string name="connectors_picker_loading">Завантаження…</string>
+    <string name="connectors_picker_empty_title">Файлів не знайдено</string>
+    <string name="connectors_picker_empty_body">Спробуйте інший запит або перевірте, що в акаунті є файли цього типу.</string>
+    <string name="connectors_picker_error_title">Не вдалося завантажити файли</string>
+    <string name="connectors_picker_more_hint">Показано перші 100 файлів. Уточніть пошук, щоб побачити інші.</string>
+
+    <string name="connectors_picker_pick_body">Агенти з увімкненими інструментами Google читають цей файл за його ID: %1$s</string>
+    <string name="connectors_picker_copy_for_agent">Копіювати для агента</string>
+    <string name="connectors_picker_copied">Скопійовано: назву й ID</string>
+    <string name="connectors_picker_open">Відкрити в Google</string>
+    <string name="connectors_picker_close">Закрити</string>
+    <string name="google_auth_not_configured">Google не впізнав FlaK (DEVELOPER_ERROR). У Google Cloud Console → APIs &amp; Services → Credentials потрібен OAuth-клієнт типу Android з пакетом %1$s і SHA-1 %2$s — у тому проєкті, де ввімкнено Drive, Docs і Sheets API.</string>
+    <string name="google_auth_cancelled">Google закрив вхід без дозволу. Якщо ви не натискали «Скасувати»: перевірте, що в Google Cloud є Android OAuth-клієнт для %1$s із SHA-1 %2$s, а ваш акаунт доданий у Test users екрана згоди OAuth, поки застосунок у режимі тестування.</string>
+    <string name="google_auth_network">Немає зв’язку з Google. Перевірте мережу й спробуйте ще раз.</string>
+    <string name="google_auth_no_account">На телефоні немає облікового запису Google. Додайте його в налаштуваннях Android і спробуйте ще раз.</string>
+    <string name="google_auth_unregistered">Google відхилив авторизацію (код 8, UNREGISTERED_ON_API_CONSOLE): цей застосунок не зареєстрований у Google Cloud. У Google Cloud Console → APIs &amp; Services → Credentials потрібен OAuth-клієнт типу Android з пакетом %1$s і SHA-1 %2$s — у тому проєкті, де на екрані згоди OAuth ваш акаунт доданий у Test users.</string>
+    <string name="google_auth_failed">Google відхилив авторизацію (код %1$d).</string>
+    <string name="connectors_setup_ids">Для Google Cloud: пакет %1$s · SHA-1 %2$s</string>
+</resources>

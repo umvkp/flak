@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LAUNCH-01: one row of 4 cells by default (ask, dictate, camera, gallery); narrower: ask and dictate; two cells high: ask above, every button below (FlakWidget). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="31"
+    android:initialLayout="@layout/widget_flak"
+    android:previewLayout="@layout/widget_flak"
+    android:previewImage="@drawable/ic_flak_mark"
+    android:description="@string/widget_description"
+    android:minWidth="280dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="40dp"
+    android:maxResizeHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0" />

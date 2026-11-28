@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LAUNCH-01: a launcher shortcut's icon, in the launcher icon's own pair (paper and ink; values-night flips them). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground><inset android:drawable="@drawable/ic_widget_camera" android:inset="36%"/></foreground>
+</adaptive-icon>

@@ -1,0 +1,14 @@
+{
+ "data": {
+  "most_uncensored": "venice-uncensored-1-2",
+  "default_vision": "qwen-3-8-27b",
+  "most_intelligent": "grok-4-7",
+  "default_reasoning": "kimi-k3",
+  "app_default": "deepseek-v4-1-flash-1017-uncensored",
+  "default": "deepseek-v4-1-flash-1017-uncensored",
+  "function_calling_default": "deepseek-v4-1-flash-1017-uncensored",
+  "default_code": "deepseek-v4-pro-0813"
+ },
+ "object": "list",
+ "type": "text"
+}

@@ -1,0 +1,36 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.jks
+.idea/
+release/
+dist/
+**/.DS_Store
+/*.png
+/FLAK-v*-release.apk*
+/FLAK-v*-source.tar.gz
+/FLAK-v*-source.zip
+
+# Local signing material and secrets
+*.keystore
+*.p12
+*.pfx
+signing.env
+.env
+.env.*
+
+# Build outputs, captures, and dumps
+*.apk
+*.aab
+*.ap_
+captures/
+.cxx/
+.externalNativeBuild/
+*.hprof
+*.log
+
+# Local release outputs and temporary state
+/releases/
+/.loop/
+__pycache__/

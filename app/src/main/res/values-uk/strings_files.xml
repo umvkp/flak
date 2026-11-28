@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_exported_by">Експортовано з FlaK</string>
+    <string name="export_messages_word">Повідомлень</string>
+    <string name="export_attachment_image">Зображення</string>
+    <string name="export_attachment_file">Файл</string>
+    <string name="export_attachment_video">Відео</string>
+    <string name="export_attachment_voice">Голосове повідомлення</string>
+    <string name="export_no_reply">без відповіді</string>
+    <string name="export_untitled">Чат без назви</string>
+    <string name="chat_export_txt">Експорт TXT</string>
+    <string name="chat_save_txt">Зберегти чат як TXT…</string>
+    <string name="file_card_open">Відкрити</string>
+    <string name="file_card_save">Зберегти як…</string>
+    <string name="file_card_share">Поділитися</string>
+    <string name="file_saved">Збережено: %1$s</string>
+    <string name="file_save_failed">Не вдалося зберегти файл</string>
+    <string name="file_export_done">%1$s · повідомлень: %2$d</string>
+</resources>

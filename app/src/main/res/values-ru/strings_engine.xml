@@ -1,0 +1,6 @@
+<resources>
+    <string name="chat_default_title">Чат</string>
+    <string name="engine_clarify_photo_or_text">Уточни, пожалуйста: создать новое фото или ответить текстом?</string>
+    <string name="engine_existing_image">Вот изображение из этого чата.</string>
+    <string name="engine_no_result">Запрос завершился без результата</string>
+</resources>

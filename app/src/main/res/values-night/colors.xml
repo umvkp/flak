@@ -1,0 +1,12 @@
+<resources>
+    <color name="ic_launcher_background">@color/brand_ink</color>
+    <color name="ic_launcher_mark">@color/brand_paper</color>
+    <color name="splash_background">@color/brand_ink</color>
+    <color name="splash_mark">@color/brand_paper</color>
+    <color name="window_background">#0E1514</color>
+    <!-- LAUNCH-01: the home screen widget, in FlaK's neutral pair (light; values-night: dark). -->
+    <color name="widget_surface">#FF1C1C1C</color>
+    <color name="widget_pill">#FF2E2E2E</color>
+    <color name="widget_content">#FFF2F2F2</color>
+    <color name="widget_hint">#FFB0B0B0</color>
+</resources>

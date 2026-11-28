@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_ws_copy_context">Копировать контекст</string>
+    <string name="agent_ws_copy_work">Копировать работу</string>
+    <string name="agent_ws_copy_result">Копировать результат</string>
+    <string name="agent_ws_export_result">Экспортировать результат</string>
+    <string name="agent_ws_export_all">Экспортировать всё (ZIP)</string>
+    <string name="agent_ws_import">Импортировать агента или рабочее пространство</string>
+    <string name="agent_ws_copied">%1$s скопирован</string>
+    <string name="agent_ws_exported">Рабочее пространство экспортировано</string>
+    <string name="agent_ws_imported">Рабочее пространство «%1$s» импортировано</string>
+    <string name="agent_ws_failed">Рабочее пространство: %1$s</string>
+    <string name="agent_ws_no_file">Не удалось открыть файл</string>
+</resources>

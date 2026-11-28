@@ -1,0 +1,28 @@
+# Text is stored and checked out with LF. Windows scripts are kept byte for byte (gradlew.bat is CRLF).
+* text=auto eol=lf
+*.bat -text
+*.cmd -text
+
+# Binary files: never diffed or converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.heic binary
+*.ico binary
+*.jar binary
+*.apk binary
+*.aab binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.mp3 binary
+*.mp4 binary
+*.wav binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.zip binary

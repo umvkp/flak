@@ -1,0 +1,4 @@
+<resources>
+    <item name="markdown_link_handler" type="id" />
+    <item name="markdown_rendered" type="id" />
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LAUNCH-01: the home screen widget, the launcher shortcuts and «Поділитися». -->
+<resources>
+    <string name="widget_description">Спросить FlaK, надиктовать, сфотографировать или прикрепить файл с главного экрана</string>
+    <string name="widget_ask">Спросить FlaK</string>
+    <string name="widget_voice">Диктовать</string>
+    <string name="widget_camera">Камера</string>
+    <string name="widget_gallery">Галерея</string>
+    <string name="widget_file">Файл</string>
+    <string name="widget_temporary">Временный чат</string>
+    <string name="shortcut_new_chat">Новый чат</string>
+    <string name="shortcut_temporary">Временный</string>
+    <string name="shortcut_temporary_long">Временный чат</string>
+    <string name="shortcut_voice">Диктовать</string>
+    <string name="shortcut_voice_long">Надиктовать FlaK</string>
+    <string name="shortcut_camera">Камера</string>
+    <string name="shortcut_camera_long">Фото для FlaK</string>
+    <string name="launch_character_missing">Этого персонажа уже нет в FlaK</string>
+</resources>

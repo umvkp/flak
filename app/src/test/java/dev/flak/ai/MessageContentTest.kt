@@ -1,0 +1,109 @@
+package dev.flak.ai
+
+import dev.flak.ai.ui.chat.MessageBlock
+import dev.flak.ai.ui.chat.MessageContent
+import dev.flak.ai.ui.chat.ProseKind
+import dev.flak.ai.ui.chat.proseBlocks
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MessageContentTest {
+    @Test fun parsesMixedDocumentIntoSemanticBlocks() {
+        val content = MessageContent.parse("""# Heading
+
+A **bold** paragraph with `inline code`.
+
+- [x] Done
+- [ ] Pending
+
+> A quote.
+
+```kotlin
+val value = 1
+```
+
+| Model | Provider |
+| --- | --- |
+| Alpha | OpenRouter |
+""")
+        assertEquals(6, content.blocks.size)
+        assertEquals(ProseKind.HEADING, (content.blocks[0] as MessageBlock.Prose).kind)
+        assertEquals(ProseKind.PARAGRAPH, (content.blocks[1] as MessageBlock.Prose).kind)
+        assertEquals(ProseKind.CHECKLIST, (content.blocks[2] as MessageBlock.Prose).kind)
+        assertEquals(ProseKind.BLOCK_QUOTE, (content.blocks[3] as MessageBlock.Prose).kind)
+        assertEquals("val value = 1", (content.blocks[4] as MessageBlock.Code).rawCode)
+        assertEquals(listOf("Model", "Provider"), (content.blocks[5] as MessageBlock.Table).headers)
+    }
+
+    @Test fun completedBlockIdsStayStableWhenStreamingTailGrows() {
+        val first = MessageContent.parse("First paragraph.\n\nSecond", streaming = true)
+        val next = MessageContent.parse("First paragraph.\n\nSecond paragraph continues", streaming = true)
+        assertEquals(first.blocks.first().id, next.blocks.first().id)
+        assertEquals(first.blocks.last().id, next.blocks.last().id)
+    }
+
+    @Test fun repeatedIdenticalBlocksHaveDistinctStableIds() {
+        val content = MessageContent.parse("Same\n\nSame")
+        assertEquals(2, content.blocks.size)
+        assertTrue(content.blocks[0].id != content.blocks[1].id)
+        assertEquals(content.blocks.map { it.id }, MessageContent.parse("Same\n\nSame").blocks.map { it.id })
+    }
+
+    @Test fun streamingTailBecomesFinalBlockOnlyAtStructuralCompletion() {
+        val growing = MessageContent.parse("Intro\n\n```kotlin\nval x =", streaming = true)
+        val next = MessageContent.parse("Intro\n\n```kotlin\nval x = 1", streaming = true)
+        assertEquals(growing.blocks.first().id, next.blocks.first().id)
+        assertEquals(growing.blocks.last().id, next.blocks.last().id)
+        val completed = MessageContent.parse("Intro\n\n```kotlin\nval x = 1\n```", streaming = false)
+        assertEquals(growing.blocks.first().id, completed.blocks.first().id)
+        assertTrue(growing.blocks.last().id != completed.blocks.last().id)
+    }
+
+    @Test fun looseNestedListsRetainNumberingAndContinuationParagraphs() {
+        val source = "1. First item\n   wrapped explanation\n\n   More detail in the same item.\n\n2. Second item\n   - Nested bullet\n\n3. Third item\n\nFinal paragraph."
+        val blocks = proseBlocks(source)
+        assertEquals(2, blocks.size)
+        assertEquals(source.substringBefore("\n\nFinal paragraph."), blocks.first())
+        assertEquals("Final paragraph.", blocks.last())
+        val parsed = MessageContent.parse(source)
+        assertEquals(ProseKind.ORDERED_LIST, (parsed.blocks.first() as MessageBlock.Prose).kind)
+    }
+
+    /**
+     * Pixel 10 (2026-10-06): models often write a heading, its paragraph and lists without blank
+     * lines. Inside one block Markwon puts a full empty line between them, so the heading sat
+     * farther from its own text than from the section above. Each part is its own block now, and
+     * every gap comes from ChatSurfaceTokens.
+     */
+    @Test fun headingsParagraphsAndListTypeChangesSplitWithoutBlankLines() {
+        val source = "# Аналіз системи\nЗвичайний абзац.\n## Списки\n- Перший\n- Другий\n  - вкладений\n1. Крок перший\n2. Крок другий\n> Цитата"
+        val blocks = proseBlocks(source)
+        assertEquals(listOf("# Аналіз системи", "Звичайний абзац.", "## Списки", "- Перший\n- Другий\n  - вкладений", "1. Крок перший\n2. Крок другий", "> Цитата"), blocks)
+        assertEquals(listOf("Intro paragraph", "- a\n- b"), proseBlocks("Intro paragraph\n- a\n- b"))
+    }
+
+    @Test fun nestedItemsAndContinuationLinesNeverBreakAListOrItsNumbering() {
+        val source = "1. First\n   - nested bullet\n   wrapped line\n2. Second\n3. Third"
+        assertEquals(listOf(source), proseBlocks(source))
+        // A loose list of one kind stays one document; a different kind after a blank line does not merge.
+        assertEquals(listOf("- a\n\n- b"), proseBlocks("- a\n\n- b"))
+        assertEquals(listOf("- a", "1. b"), proseBlocks("- a\n\n1. b"))
+    }
+
+    @Test fun allSixHeadingLevelsStaySeparateFromFollowingParagraphs() {
+        val source = (1..6).joinToString("\n\n") { "${"#".repeat(it)} Heading $it" }
+        val parsed = MessageContent.parse("$source\n\nPlain text.")
+        assertEquals(7, parsed.blocks.size)
+        assertTrue(parsed.blocks.take(6).all { (it as MessageBlock.Prose).kind == ProseKind.HEADING })
+        assertEquals(ProseKind.PARAGRAPH, (parsed.blocks.last() as MessageBlock.Prose).kind)
+    }
+
+    @Test fun streamingMixedFormattingKeepsCompletedParagraphId() {
+        val first = MessageContent.parse("Український **жирний** абзац 🙂\n\n> Quote with *italic*", streaming = true)
+        val next = MessageContent.parse("Український **жирний** абзац 🙂\n\n> Quote with *italic* and `code`", streaming = true)
+        assertEquals(first.blocks.first().id, next.blocks.first().id)
+        assertEquals(first.blocks.last().id, next.blocks.last().id)
+        assertEquals(ProseKind.BLOCK_QUOTE, (next.blocks.last() as MessageBlock.Prose).kind)
+    }
+}

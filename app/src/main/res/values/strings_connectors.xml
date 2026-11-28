@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Connectors hub -->
+    <string name="connectors_title">Connectors</string>
+    <string name="connectors_subtitle">Connect third-party services to use them in FLAK. Tokens are stored encrypted on this device and never sent to our servers.</string>
+    <string name="connectors_section_coming_soon">Coming soon</string>
+    <string name="connectors_more_title">More connectors</string>
+    <string name="connectors_more_subtitle">GitHub, Notion, Slack, OneDrive — coming in a future release.</string>
+
+    <!-- Status strings -->
+    <string name="connectors_google_connected">Connected</string>
+    <string name="connectors_connecting">Connecting…</string>
+    <string name="connectors_expired">Reconnect required</string>
+    <string name="connectors_not_connected">Not connected</string>
+    <string name="connectors_status_connected">Connected</string>
+    <string name="connectors_status_connecting">Connecting</string>
+    <string name="connectors_status_expired">Expired</string>
+    <string name="connectors_status_error">Error</string>
+    <string name="connectors_status_off">Off</string>
+
+    <!-- Google connector -->
+    <string name="connectors_google_title">Google</string>
+    <string name="connectors_google_not_connected">Not connected</string>
+    <string name="connectors_connect">Connect</string>
+    <string name="connectors_reconnect">Reconnect</string>
+
+    <!-- Scopes -->
+
+    <!-- Services -->
+    <string name="connectors_service_drive">Drive</string>
+    <string name="connectors_service_docs">Docs</string>
+    <string name="connectors_service_sheets">Sheets</string>
+
+    <!-- Disconnect -->
+    <string name="connectors_disconnect">Disconnect</string>
+    <string name="connectors_confirm_new">Preview new documents and spreadsheets</string>
+    <string name="connectors_confirm_new_hint">Reading never asks. A change to an existing Doc or spreadsheet is always shown first; turned off, a new one is created without its preview.</string>
+
+    <!-- Help -->
+    <string name="connectors_help_body">Drive is read access (agents can load a file or a spreadsheet into their data). Docs and Sheets can create and change documents and spreadsheets on your request, with a preview and confirmation before each change. If Google was connected before 6.0.0-rc.5, connect again to allow writing to Docs. Google Play services handles consent and token refresh; tokens are sent only to Google APIs. Disconnect to revoke access.</string>
+    <string name="connectors_android_setup">Google authorization requires a Cloud Android client for dev.flak.ai and the release signing certificate, enabled Drive/Docs/Sheets APIs, and an authorized test account or published consent screen. A pasted Web client ID or custom-scheme redirect is not supported.</string>
+    <string name="sheets_confirm_title">Confirm Google Sheets write (update may overwrite cells)</string>
+    <string name="sheets_confirm_write">Write</string>
+    <string name="docs_confirm_title">Confirm the change to Google Docs</string>
+    <string name="docs_confirm_write">Change the document</string>
+
+    <!-- Drive picker -->
+    <string name="connectors_picker_drive_title">Google Drive</string>
+    <string name="connectors_picker_docs_title">Google Docs</string>
+    <string name="connectors_picker_sheets_title">Google Sheets</string>
+    <string name="connectors_picker_search_placeholder">Search files</string>
+    <string name="connectors_picker_loading">Loading…</string>
+    <string name="connectors_picker_empty_title">No files found</string>
+    <string name="connectors_picker_empty_body">Try a different search, or check that the account has files of this type.</string>
+    <string name="connectors_picker_error_title">Couldn’t load files</string>
+    <string name="connectors_picker_more_hint">Showing the first 100 files. Refine your search to see more.</string>
+
+    <!-- Settings: Connectors entry -->
+    <string name="connectors_picker_pick_body">Agents with Google tools enabled read this file by its ID: %1$s</string>
+    <string name="connectors_picker_copy_for_agent">Copy for an agent</string>
+    <string name="connectors_picker_copied">Copied: name and ID</string>
+    <string name="connectors_picker_open">Open in Google</string>
+    <string name="connectors_picker_close">Close</string>
+    <string name="google_auth_not_configured">Google did not recognise FlaK (DEVELOPER_ERROR). Google Cloud Console → APIs &amp; Services → Credentials needs an OAuth client of type Android with package %1$s and SHA-1 %2$s, in the project where the Drive, Docs and Sheets APIs are enabled.</string>
+    <string name="google_auth_cancelled">Google closed the sign-in without access. If you did not tap Cancel: check that Google Cloud has an Android OAuth client for %1$s with SHA-1 %2$s, and that your account is listed under Test users of the OAuth consent screen while the app is in testing.</string>
+    <string name="google_auth_network">No connection to Google. Check the network and try again.</string>
+    <string name="google_auth_no_account">There is no Google account on this phone. Add one in Android settings and try again.</string>
+    <string name="google_auth_unregistered">Google refused the authorization (code 8, UNREGISTERED_ON_API_CONSOLE): this app is not registered in Google Cloud. Google Cloud Console → APIs &amp; Services → Credentials needs an OAuth client of type Android with package %1$s and SHA-1 %2$s, in the project whose OAuth consent screen lists your account under Test users.</string>
+    <string name="google_auth_failed">Google refused the authorization (code %1$d).</string>
+    <string name="connectors_setup_ids">For Google Cloud: package %1$s · SHA-1 %2$s</string>
+</resources>
