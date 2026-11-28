@@ -86,7 +86,7 @@ class CharacterPersonaContractTest {
 
     /** 1, 2: an empty profile and a name only — a person with FlaK's base, no assistant, nothing invented. */
     @Test fun anEmptyOrNameOnlyProfileIsALivingPersonNeverAnAssistant() {
-        for ((key, name) in listOf("blank" to "Character 3", "realistic" to "Character 9", "story" to "Зоя")) {
+        for ((key, name) in listOf("blank" to "Марина", "realistic" to "Оксана", "story" to "Зоя")) {
             val (stable, perTurn, all) = request(template(key, name))
             assertTrue("$key: «You are a person»", stable.contains("You are a person, as your saved character describes, never an AI"))
             assertTrue("$key: how a person feels, per turn", perTurn.contains("How $name feels (FlaK's default; the saved instructions come first): ${CharacterTemplateText.FEELING}"))

@@ -1184,8 +1184,8 @@ class CharacterBehaviorRegressionTest {
     @Test fun biologicalSexAndAnatomicalGroundingNeverInvert() {
         val character1 = Character(
             id = "character1-sex",
-            name = "Character 1",
-            instructions = "Ти Character 1. Ти хочеш свого чоловіка, слухаєш свого чоловіка, робиш усе що скаже твій чоловік, любиш коли хлопець бере ініціативу і коли чоловікові добре з чоловіком.",
+            name = "Марина",
+            instructions = "Ти Марина. Ти хочеш свого чоловіка, слухаєш свого чоловіка, робиш усе що скаже твій чоловік, любиш коли хлопець бере ініціативу і коли чоловікові добре з чоловіком.",
             adultWords = true,
         )
         assertEquals(
@@ -1204,14 +1204,14 @@ class CharacterBehaviorRegressionTest {
         val cCharacter1 = chat(character1)
         send(cCharacter1, "Привіт")
         val allText = requests.last().getJSONArray("messages").toString()
-        assertTrue(allText, allText.contains("You (Character 1) are a woman; keep your body female within real human anatomy and physical reach"))
+        assertTrue(allText, allText.contains("You (Марина) are a woman; keep your body female within real human anatomy and physical reach"))
         assertFalse("CHR-37 keeps neutral greeting free of explicit genital/male-anatomy tokens", allText.contains("genitalia") || allText.contains("male anatomy"))
         assertTrue(dev.flak.ai.domain.character.AdultWordsSection.bodyReminder(character1)!!.contains("Your body is female (woman); never give yourself male anatomy or genitalia of your own"))
 
         // The name weighs by its ending, not by a list of the user's own characters (the independent verify of 8.7.2: two names
         // dropped from the list turned a woman's 3 : 1 into 0 : 1). The same texts with names in no list keep their sex.
         assertEquals(dev.flak.ai.domain.character.AdultWordsSection.Gender.FEMININE,
-            dev.flak.ai.domain.character.AdultWordsSection.gender(character1.copy(id = "yaryna-sex", name = "Ярина", instructions = character1.instructions.replace("Character 1", "Ярина"))))
+            dev.flak.ai.domain.character.AdultWordsSection.gender(character1.copy(id = "yaryna-sex", name = "Ярина", instructions = character1.instructions.replace("Марина", "Ярина"))))
         val maks = Character(
             id = "maks-sex",
             name = "Олег",

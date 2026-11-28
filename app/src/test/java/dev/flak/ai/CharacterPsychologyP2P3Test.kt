@@ -128,7 +128,7 @@ class CharacterPsychologyP2P3Test {
         )
         assertEquals(
             AdultWordsSection.Gender.MASCULINE,
-            AdultWordsSection.gender(Character(id = "g-m", name = "Character 1", profile = CharacterProfile(gender = "male").toJson().toString())),
+            AdultWordsSection.gender(Character(id = "g-m", name = "Марина", profile = CharacterProfile(gender = "male").toJson().toString())),
         )
         assertEquals(
             AdultWordsSection.Gender.UNKNOWN,
@@ -147,7 +147,7 @@ class CharacterPsychologyP2P3Test {
         )
         assertEquals(AdultWordsSection.Gender.UNKNOWN, AdultWordsSection.gender(falsePositiveHost))
 
-        val femaleAroused = Character(id = "f-ar", name = "Character 8", adultWords = true)
+        val femaleAroused = Character(id = "f-ar", name = "Софія", adultWords = true)
         val withBody = AdultWordsSection.now(femaleAroused, "Ukrainian", AdultWordsSection.Moment.AROUSED, includeBody = true)!!
         val withoutBody = AdultWordsSection.now(femaleAroused, "Ukrainian", AdultWordsSection.Moment.AROUSED, includeBody = false)!!
         assertTrue(withBody.contains("Пам'ятай, що ти жінка"))
