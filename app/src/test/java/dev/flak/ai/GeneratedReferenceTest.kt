@@ -137,7 +137,7 @@ class GeneratedReferenceTest {
         assertEquals(setOf(1), match.keys)
     }
 
-    @Test fun theProfileFlagsCharacter 2sGeneratedSelfieAndLeavesItEnabled() = runBlocking {
+    @Test fun theProfileFlagsCharacter2sGeneratedSelfieAndLeavesItEnabled() = runBlocking {
         val generated = file("1b10fc56.jpg", seedream)
         val copy = file("66532471.jpg", seedream.copyOf())
         characters.save(Character(id = "character2", name = "Character 2"))

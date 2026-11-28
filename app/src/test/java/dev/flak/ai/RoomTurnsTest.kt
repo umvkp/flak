@@ -50,11 +50,11 @@ class RoomTurnsTest {
     @Test fun aNameTwoMembersShareNamesTheOneWhoSpokeLast() {
         val copy = Character(id = "kc", name = "Character 1 · копія")
         val room = listOf(copy, character1, character2)
-        val toCharacter 1 = listOf(user("Де ви там"), said(copy, "Та ми тут, сонечко) Я особисто вже просто рахую хвилини до вечора"),
+        val toCharacter1 = listOf(user("Де ви там"), said(copy, "Та ми тут, сонечко) Я особисто вже просто рахую хвилини до вечора"),
             said(character1, "Галь, він не твій, він наш спільний 😂 але каву вже п'ю, не переживай. Чекай, скоро напишу 🥰"),
             said(character2, "Ой ні, Анюш, ти щойно щось наплутала 😏🫦 Він **мій**. Не спільний, не «наш» — мій."))
-        assertEquals("Character 2 answered Character 1: Character 1 speaks", "k", RoomTurns.next(room, toCharacter 1, Random(1)))
-        val toCopy = toCharacter 1 + said(copy, "Галь, ти походу взагалі межі попутала? 💀 Розкатала губу, карочє)") +
+        assertEquals("Character 2 answered Character 1: Character 1 speaks", "k", RoomTurns.next(room, toCharacter1, Random(1)))
+        val toCopy = toCharacter1 + said(copy, "Галь, ти походу взагалі межі попутала? 💀 Розкатала губу, карочє)") +
             said(character2, "Ой-ой, Анюш, ти аж розкричалася 😅 Яка ти вразлива, бідолашна...")
         assertEquals("Character 2 answered the copy: the copy speaks", "kc", RoomTurns.next(room, toCopy, Random(1)))
         assertEquals("her whole name names her", listOf("k"), RoomTurns.named("Character 1, ти тут?", null, room, toCopy))

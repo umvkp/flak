@@ -1201,8 +1201,8 @@ class CharacterBehaviorRegressionTest {
         assertTrue(nowUk, nowUk.contains("Пам'ятай, що ти жінка з жіночим тілом (груди, піхва, клітор — твої; член/хуй — чоловіка, у тебе свого члена немає)"))
 
         runBlocking { characters.save(character1) }
-        val cCharacter 1 = chat(character1)
-        send(cCharacter 1, "Привіт")
+        val cCharacter1 = chat(character1)
+        send(cCharacter1, "Привіт")
         val allText = requests.last().getJSONArray("messages").toString()
         assertTrue(allText, allText.contains("You (Character 1) are a woman; keep your body female within real human anatomy and physical reach"))
         assertFalse("CHR-37 keeps neutral greeting free of explicit genital/male-anatomy tokens", allText.contains("genitalia") || allText.contains("male anatomy"))
