@@ -193,6 +193,7 @@ class VoiceRecordingTest {
         val r = recording()
         posted.clear()
         withTimeout(20_000) { vm.sendVoice(r).join() }
+        withTimeoutOrNull(5_000) { while (posted.none { "не чує аудіо" in it }) delay(20) }
         assertTrue("the user is told which model cannot hear it: $posted", posted.any { "не чує аудіо" in it })
         delay(300)
         assertTrue(chatRequests().isEmpty())

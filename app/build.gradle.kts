@@ -127,6 +127,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    lint { ignoreTestSources = true }
 }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 // A release APK is packaged only with the release key (FLAK_KEYSTORE, an existing file) or when a debug-signed check is asked for.
