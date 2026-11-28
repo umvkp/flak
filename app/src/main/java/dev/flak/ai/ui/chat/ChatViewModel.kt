@@ -273,41 +273,75 @@ constructor(
      * loaded device it showed late and the composer kept the text meanwhile (SendScrollUiTest, CI red
      * since rc.15). The saved row has the same id, so the list keeps its item and nothing jumps.
      */
-    private data class Echo(val chat: String?, val message: Message)
-    private val echo = MutableStateFlow<Echo?>(null)
-
     /**
-     * A character chat's «Пише…» row from the tap until the engine writes the reply under the same id (UI-23). Pixel 10 rc.19,
-     * Character 2 (20:00:05, 20:00:18): the sent message glided up 153 px and stopped, and 0.3–0.5 s later the reply row came and the
-     * list glided again by 263 px — a stop and a second start («дьоргана анімація під час відправки повідомлення»). Shown with
-     * the message, both glide up as one; the reply row then takes its place without a move.
+     * Atomic turn state combining the echoed user message and a character chat's «Пише…» row from the tap until the
+     * engine writes the reply under the same id (UI-23). Merging `echo` + `pendingReply` avoids non-atomic frames and
+     * works even on cold-start before `state` finishes loading `owner` and `model`.
      */
-    private data class PendingReply(val chat: String?, val forMessage: String, val message: Message)
-    private val pendingReply = MutableStateFlow<PendingReply?>(null)
+    private data class PendingTurn(
+        val chat: String?,
+        val message: Message,
+        val replyId: String? = null,
+        val reply: Message? = null,
+        val pendingCharacterReply: Boolean = false,
+    )
+    private val pendingTurn = MutableStateFlow<PendingTurn?>(null)
+    @Volatile private var prewarmedChatId: String? = null
+    private val prewarmedImageJson = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val prewarmedImages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun resetPrewarmIfChatChanged(chatId: String?) {
+        if (prewarmedChatId != chatId) {
+            prewarmedChatId = chatId
+            prewarmedImageJson.clear()
+            prewarmedImages.clear()
+        }
+    }
+
+    private fun prewarmImageBounds(rows: List<Message>) {
+        if (prewarmedImageJson.size > 512) prewarmedImageJson.clear()
+        if (prewarmedImages.size > 1024) prewarmedImages.clear()
+        val paths = ArrayList<String>()
+        for (msg in rows) {
+            val raw = msg.images
+            if (raw.isBlank() || raw == "[]" || !prewarmedImageJson.add(raw)) continue
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: continue
+            for (i in 0 until arr.length()) {
+                val path = arr.optString(i).substringAfter('|')
+                if (path.isNotEmpty() && prewarmedImages.add(path)) paths.add(path)
+            }
+        }
+        if (paths.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                for (path in paths) dev.flak.ai.domain.visual.MediaBoundsCache.measureAndCache(path)
+            }
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val messages =
+    private val rawMessages =
         combine(
-            combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) },
+            combine(session.current, window, ::Pair).flatMapLatest { (id, limit) ->
+                resetPrewarmIfChatChanged(id)
+                if (id == null) flowOf(emptyList())
+                else dao.recentMessages(id, limit).onEach { prewarmImageBounds(it) }
+            },
             session.current,
-            echo,
-            pendingReply,
-        ) { rows, current, pending, reply ->
+            pendingTurn,
+        ) { rows, current, turn ->
+            val turnActive = turn != null && (turn.chat == null || turn.chat == current)
+            val hasEchoInRows = turn != null && rows.any { it.id == turn.message.id }
+            val hasReplyInRows = turn?.replyId != null && rows.any { it.id == turn.replyId }
+            if (turn != null && hasEchoInRows && (turn.replyId == null || hasReplyInRows)) {
+                pendingTurn.compareAndSet(turn, null)
+            }
             val shown = when {
-                pending == null -> rows
-                // Saved and emitted: the row itself is shown from now on.
-                rows.any { it.id == pending.message.id } -> { echo.compareAndSet(pending, null); rows }
-                pending.chat == null || pending.chat == current -> rows + pending.message
-                else -> rows
+                !turnActive -> rows
+                hasEchoInRows -> rows
+                else -> rows + turn.message
             }
-            when {
-                reply == null -> shown
-                // The engine wrote the reply: its own row from now on, under the same id.
-                rows.any { it.id == reply.message.id } -> { pendingReply.compareAndSet(reply, null); shown }
-                // Under the message it answers, in the chat it was sent in.
-                (reply.chat == null || reply.chat == current) && shown.lastOrNull()?.id == reply.forMessage -> shown + reply.message
-                else -> shown
-            }
+            val activeTurn = turn?.takeIf { turnActive && !hasReplyInRows && shown.lastOrNull()?.id == it.message.id }
+            Triple(shown, current, activeTurn)
         }
 
     /** Message id → state of its latest voice delivery (GENERATING, FAILED, …) in the open chat. */
@@ -425,7 +459,7 @@ constructor(
     val state: StateFlow<ChatUiState> =
         combine(
                 conversation,
-                messages,
+                rawMessages,
                 // Stop follows the engine's job registry for the OPEN chat id, not the conversation
                 // row: re-saving the row (model / settings change) can never flip it back to Send.
                 combine(session.current, engine.active) { id, active -> id != null && id in active }.distinctUntilChanged(),
@@ -437,9 +471,27 @@ constructor(
                     session.pending,
                     owner,
                 ) { (a, m, at), search, providers, pending, ownerInfo -> ComposerExtras(a, m, at, search, providers, pending) to ownerInfo },
-            ) { c, msgs, running, snapshot, composed ->
+            ) { c, (shown, _, activeTurn), running, snapshot, composed ->
                 val (extras, owner) = composed
                 val (text, image, video, research, settings, imageRouting) = snapshot
+                val pendingReplyMsg = activeTurn?.let { turn ->
+                    turn.reply ?: turn.replyId?.takeIf {
+                        turn.pendingCharacterReply && (c?.kind ?: owner.type) == ConversationType.CHARACTER
+                    }?.let { replyId ->
+                        text?.let { model ->
+                            Message(
+                                id = replyId,
+                                conversationId = c?.id ?: turn.chat.orEmpty(),
+                                role = "assistant",
+                                status = GenerationState.Preparing.name,
+                                model = model.entity.id,
+                                provider = model.providerName,
+                                created = turn.message.created + 1,
+                            )
+                        }
+                    }
+                }
+                val msgs = if (pendingReplyMsg != null) shown + pendingReplyMsg else shown
                 val info = text?.info
                 val config = c?.config ?: extras.pending.config
                 // In a character chat the character's own web access is the switch unless the chat sets one (ChatSettings.resolve).
@@ -545,18 +597,6 @@ constructor(
                 // summary so it never lingers as an orphan once nothing is left in the group.
                 if (id != null) dev.flak.ai.domain.background.Notifications.cancelResult(context, id)
             }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            state
-                .map { uiState ->
-                    uiState.messages.flatMap { msg ->
-                        runCatching { JSONArray(msg.images) }.getOrNull()?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
-                    }.distinct()
-                }
-                .distinctUntilChanged()
-                .collect { values ->
-                    values.forEach { v -> dev.flak.ai.domain.visual.MediaBoundsCache.measureAndCache(v.substringAfter('|')) }
-                }
         }
         viewModelScope.launch {
             prefs.values.distinctUntilChanged().collect { s ->
@@ -924,7 +964,9 @@ constructor(
             rooms?.stop(conversationId)
             engine.cancel(conversationId)
         }
-        pendingReply.value = null
+        pendingTurn.value?.let {
+            pendingTurn.compareAndSet(it, it.copy(replyId = null, reply = null, pendingCharacterReply = false))
+        }
     }
 
     /** Rooms whose members are talking now (the play/pause action). */
@@ -1449,19 +1491,32 @@ constructor(
         // own paths (they write different rows).
         // In a character chat a video asked for in words is an ordinary turn: the character's turn decides it (docs/CHARACTER_ENGINE.md § 4.4).
         // Read from the state already on screen: nothing may stand between the tap and the shown message (SendEchoTest).
-        val characterChat = (state.value.conversation?.kind ?: state.value.ownerType) == ConversationType.CHARACTER
+        val snap = state.value
+        val characterChat = (snap.conversation?.kind ?: snap.ownerType) == ConversationType.CHARACTER
+        val stateLoadedForChat = snap.conversation != null || snap.ownerType != ConversationType.MAIN || snap.model != null
+        val canBeCharacter = characterChat || !stateLoadedForChat
         val sent = if (mode.value == ComposerMode.CHAT && !(files.isEmpty() && isClearCommand(text)) &&
             (characterChat || !CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
             Message(conversationId = session.current.value.orEmpty(), role = "user", text = text,
                 images = JSONArray(files.filter { it.isImage }.map { it.value }).toString()).also { m ->
                 clearComposer()
-                echo.value = Echo(session.current.value, m)
                 // A character answers every line: her «Пише…» comes with the message (UI-23), with the model it will be written by.
                 // Not for «@агент» (another participant answers) — the engine says who.
-                state.value.model?.takeIf { characterChat && !text.contains('@') }?.let { model ->
-                    pendingReply.value = PendingReply(session.current.value, m.id, Message(conversationId = m.conversationId, role = "assistant",
-                        status = GenerationState.Preparing.name, model = model.entity.id, provider = model.providerName, created = m.created + 1))
-                }
+                // If `state` hasn't finished cold-starting yet, pre-allocate `replyId` so `state` attaches «Пише…» atomically
+                // as soon as `owner`/`model` arrive instead of letting the user row jump when the reply arrives later.
+                val wantsReply = canBeCharacter && !text.contains('@')
+                val replyId = if (wantsReply) uid() else null
+                val reply = if (characterChat && replyId != null) snap.model?.let { model ->
+                    Message(id = replyId, conversationId = m.conversationId, role = "assistant",
+                        status = GenerationState.Preparing.name, model = model.entity.id, provider = model.providerName, created = m.created + 1)
+                } else null
+                pendingTurn.value = PendingTurn(
+                    chat = session.current.value,
+                    message = m,
+                    replyId = replyId,
+                    reply = reply,
+                    pendingCharacterReply = wantsReply,
+                )
             }
         else null
         var saved = false
@@ -1471,8 +1526,7 @@ constructor(
             // Not sent (no model chosen, a model without vision, an error): the text comes back to the
             // composer unless something was typed meanwhile, and the shown message goes.
             if (sent != null && !saved) {
-                echo.compareAndSet(echo.value?.takeIf { it.message.id == sent.id }, null)
-                pendingReply.value?.takeIf { it.forMessage == sent.id }?.let { pendingReply.compareAndSet(it, null) }
+                pendingTurn.value?.takeIf { it.message.id == sent.id }?.let { pendingTurn.compareAndSet(it, null) }
                 if (draft.value.isEmpty() && attachments.value.isEmpty()) {
                     draftEditRevision++
                     draft.value = text
@@ -1833,7 +1887,7 @@ constructor(
         val target = agentTarget ?: if (roomChat) null else textModel()
         val c = ensureConversation()
         // The shown message belongs to this chat from now on (it was shown before the chat existed).
-        if (sent != null) echo.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { echo.compareAndSet(it, it.copy(chat = c.id)) }
+        if (sent != null) pendingTurn.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { pendingTurn.compareAndSet(it, it.copy(chat = c.id)) }
         // In a shared chat the member typing finishes her line and the room answers the user after it (RoomEngine, ROOM-10).
         if (c.id in engine.active.value && !(roomChat && agentTarget == null)) {
             engine.cancelAndJoin(c.id)
@@ -1878,15 +1932,30 @@ constructor(
             )
         )
         consumeDraft(c, text.ifBlank { files.firstOrNull()?.name ?: if (voice != null) str(R.string.chat_vm_voice_title) else "" }, clearField = sent == null && voice == null)
-        if (target == null) rooms?.userSpoke(c.id, chatSettings())
-        else {
+        if (target == null) {
+            pendingTurn.value?.takeIf { it.message.id == sent?.id }?.let {
+                pendingTurn.compareAndSet(it, it.copy(replyId = null, reply = null, pendingCharacterReply = false))
+            }
+            rooms?.userSpoke(c.id, chatSettings())
+        } else {
             // The reply is written under the «Пише…» row already shown (UI-23); the row goes when the turn ends without it.
-            val reply = pendingReply.value?.takeIf { sent != null && it.forMessage == sent.id && agentTarget == null }
-            if (reply != null && reply.chat == null) pendingReply.compareAndSet(reply, reply.copy(chat = c.id))
+            val turn = pendingTurn.value?.takeIf { sent != null && it.message.id == sent.id && agentTarget == null }
+            val replyId = if (turn != null && (turn.reply != null || (turn.pendingCharacterReply && c.kind == ConversationType.CHARACTER))) {
+                turn.replyId.orEmpty()
+            } else ""
+            if (turn != null && replyId.isEmpty() && (turn.replyId != null || turn.pendingCharacterReply)) {
+                pendingTurn.compareAndSet(turn, turn.copy(replyId = null, reply = null, pendingCharacterReply = false))
+            } else if (turn != null && turn.chat == null) {
+                pendingTurn.compareAndSet(turn, turn.copy(chat = c.id))
+            }
             val job = engine.generate(dao.conversation(c.id) ?: c, target.first, target.second,
-                chatSettings().copy(answerId = reply?.message?.id.orEmpty()))
-            if (job == null) pendingReply.value?.takeIf { it.forMessage == sent?.id }?.let { pendingReply.compareAndSet(it, null) }
-            else job.invokeOnCompletion { pendingReply.value?.takeIf { it.forMessage == sent?.id }?.let { pendingReply.compareAndSet(it, null) } }
+                chatSettings().copy(answerId = replyId))
+            val clearReply = {
+                pendingTurn.value?.takeIf { it.message.id == sent?.id }?.let {
+                    pendingTurn.compareAndSet(it, it.copy(replyId = null, reply = null, pendingCharacterReply = false))
+                }
+            }
+            if (job == null) clearReply() else job.invokeOnCompletion { clearReply() }
         }
         return true
     }

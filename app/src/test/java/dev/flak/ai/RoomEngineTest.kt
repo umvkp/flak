@@ -83,7 +83,7 @@ class RoomEngineTest {
     private val writing = CopyOnWriteArrayList<String>()
 
     /** Character 2's provider takes a while, so the user can write while she types (ROOM-10). */
-    @Volatile private var slowCharacter 2 = false
+    @Volatile private var slowCharacter2 = false
     private var roomId = ""
 
     @Before
@@ -119,7 +119,7 @@ class RoomEngineTest {
                         .put("content", "Щоб він більше писав, треба викликати в нього ревнощі.").put("user_benefit", "писатиме частіше")
                         .put("harm", JSONArray().put("MANIPULATION")))).toString())
                 body.contains("answer the next message as Character 2") -> TestServer.sse(Fixtures.chunk(lines.getValue("Character 2")), Fixtures.finish(), "[DONE]")
-                    .apply { if (slowCharacter 2) setBodyDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    .apply { if (slowCharacter2) setBodyDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     .also { runBlocking { dao.history(roomId).lastOrNull { it.role == "assistant" }?.let { roomSpeaker(it)?.second }?.let { writing += it } } }
                 body.contains("answer the next message as Character 1") -> TestServer.sse(Fixtures.chunk(lines.getValue("Character 1")), Fixtures.finish(), "[DONE]")
                 body.contains("answer the next message as Character 4") -> TestServer.sse(Fixtures.chunk("Привіт, я Character 4, щойно приєдналась"), Fixtures.finish(), "[DONE]")
@@ -234,7 +234,7 @@ class RoomEngineTest {
     /** ROOM-10: the user writes while a member types: her line is finished, never cut, and the user's line is answered after it. */
     @Test
     fun theUserWritesWhileAMemberTypes() = runBlocking {
-        slowCharacter 2 = true
+        slowCharacter2 = true
         val c = room(autonomous = false)
         dao.save(Message(conversationId = c.id, role = "user", text = "@Character 2 привіт"))
         delay(5)
@@ -258,7 +258,7 @@ class RoomEngineTest {
     /** ROOM-12: «Зупинити чат» before a word of her line came: no empty bubble with «Міркування зупинено» is left. */
     @Test
     fun aStoppedLineWithNothingWrittenIsNotLeft() = runBlocking {
-        slowCharacter 2 = true
+        slowCharacter2 = true
         val c = room(autonomous = false)
         dao.save(Message(conversationId = c.id, role = "user", text = "@Character 2 привіт"))
         delay(5)

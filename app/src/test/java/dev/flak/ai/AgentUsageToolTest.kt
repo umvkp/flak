@@ -71,7 +71,7 @@ class AgentUsageToolTest {
         dao.save(Usage(conversationId = chat, provider = provider.name, model = model, raw = raw.toString(), latencyMs = 100, kind = kind))
     }
 
-    @Test fun markInCharacter 2sChatReadsHerRecordedUsageInsteadOfGuessing() {
+    @Test fun markInCharacter2sChatReadsHerRecordedUsageInsteadOfGuessing() {
         val mark = Agent(id = "mark", name = "Марк", instruction = "KIRK_INSTRUCTION", tools = "calculator,current_datetime,web_search,url_reader",
             model = "${provider.id}|google/gemini-3.8-flash")
         val character2 = Character(id = "character2", name = "Character 2", instructions = "Ти Character 2.")

@@ -90,7 +90,7 @@ class AgentCostLayoutTest {
 
     private fun messages(body: String) = JSONObject(body).getJSONArray("messages").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
 
-    @Test fun markInACharacter 2ChatAnswersOnItsModelWithItsInstructionLeadingAndNeverBecomesHerMemory() {
+    @Test fun markInACharacter2ChatAnswersOnItsModelWithItsInstructionLeadingAndNeverBecomesHerMemory() {
         val mark = Agent(id = "mark", name = "Mark", instruction = "KIRK_INSTRUCTION", model = "${provider.id}|${agentModel.id}")
         val ch = Character(id = "layout-character2", name = "Character 2", instructions = "Ти Character 2.")
         runBlocking { dao.save(mark); characters.save(ch) }
