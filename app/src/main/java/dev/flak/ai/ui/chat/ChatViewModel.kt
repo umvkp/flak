@@ -286,13 +286,26 @@ constructor(
         val pendingCharacterReply: Boolean = false,
     )
     private val pendingTurn = MutableStateFlow<PendingTurn?>(null)
+    @Volatile private var prewarmedChatId: String? = null
+    private val prewarmedImageJson = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val prewarmedImages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    private fun resetPrewarmIfChatChanged(chatId: String?) {
+        if (prewarmedChatId != chatId) {
+            prewarmedChatId = chatId
+            prewarmedImageJson.clear()
+            prewarmedImages.clear()
+        }
+    }
+
     private fun prewarmImageBounds(rows: List<Message>) {
+        if (prewarmedImageJson.size > 512) prewarmedImageJson.clear()
+        if (prewarmedImages.size > 1024) prewarmedImages.clear()
         val paths = ArrayList<String>()
         for (msg in rows) {
-            if (msg.images.isBlank() || msg.images == "[]") continue
-            val arr = runCatching { JSONArray(msg.images) }.getOrNull() ?: continue
+            val raw = msg.images
+            if (raw.isBlank() || raw == "[]" || !prewarmedImageJson.add(raw)) continue
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: continue
             for (i in 0 until arr.length()) {
                 val path = arr.optString(i).substringAfter('|')
                 if (path.isNotEmpty() && prewarmedImages.add(path)) paths.add(path)
@@ -308,11 +321,14 @@ constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val rawMessages =
         combine(
-            combine(session.current, window, ::Pair).flatMapLatest { (id, limit) -> if (id == null) flowOf(emptyList()) else dao.recentMessages(id, limit) },
+            combine(session.current, window, ::Pair).flatMapLatest { (id, limit) ->
+                resetPrewarmIfChatChanged(id)
+                if (id == null) flowOf(emptyList())
+                else dao.recentMessages(id, limit).onEach { prewarmImageBounds(it) }
+            },
             session.current,
             pendingTurn,
         ) { rows, current, turn ->
-            prewarmImageBounds(rows)
             val turnActive = turn != null && (turn.chat == null || turn.chat == current)
             val hasEchoInRows = turn != null && rows.any { it.id == turn.message.id }
             val hasReplyInRows = turn?.replyId != null && rows.any { it.id == turn.replyId }
@@ -459,10 +475,12 @@ constructor(
                 val (extras, owner) = composed
                 val (text, image, video, research, settings, imageRouting) = snapshot
                 val pendingReplyMsg = activeTurn?.let { turn ->
-                    turn.reply ?: if (turn.pendingCharacterReply && (c?.kind ?: owner.type) == ConversationType.CHARACTER) {
+                    turn.reply ?: turn.replyId?.takeIf {
+                        turn.pendingCharacterReply && (c?.kind ?: owner.type) == ConversationType.CHARACTER
+                    }?.let { replyId ->
                         text?.let { model ->
                             Message(
-                                id = turn.replyId ?: uid(),
+                                id = replyId,
                                 conversationId = c?.id ?: turn.chat.orEmpty(),
                                 role = "assistant",
                                 status = GenerationState.Preparing.name,
@@ -471,7 +489,7 @@ constructor(
                                 created = turn.message.created + 1,
                             )
                         }
-                    } else null
+                    }
                 }
                 val msgs = if (pendingReplyMsg != null) shown + pendingReplyMsg else shown
                 val info = text?.info
@@ -1478,7 +1496,7 @@ constructor(
         val stateLoadedForChat = snap.conversation != null || snap.ownerType != ConversationType.MAIN || snap.model != null
         val canBeCharacter = characterChat || !stateLoadedForChat
         val sent = if (mode.value == ComposerMode.CHAT && !(files.isEmpty() && isClearCommand(text)) &&
-            (canBeCharacter || !CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
+            (characterChat || !CharacterIntentDecisionPolicy.requestsVideoGeneration(text)) && !MultimodalIntentRouter.cancelsImageAction(text, hasPendingAction = true))
             Message(conversationId = session.current.value.orEmpty(), role = "user", text = text,
                 images = JSONArray(files.filter { it.isImage }.map { it.value }).toString()).also { m ->
                 clearComposer()

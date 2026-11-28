@@ -107,4 +107,4 @@ jobs:
           cache-read-only: false
       - name: Lint
         if: success() || failure()
-        run: ./gradlew --no-daemon :app:lintDebug --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -Dkotlin.daemon.jvmargs="-Xmx2g"
+        run: ./gradlew --no-daemon --info :app:lintDebug --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs="-Xmx2g"

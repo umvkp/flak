@@ -33,6 +33,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -228,5 +229,134 @@ class SendEchoTest {
         assertEquals("the text comes back", "Ти тут?", vm.draft.value)
         withTimeout(2_000) { while (shown(vm, "Ти тут?") != 0) delay(10) }
         assertTrue(dao.conversations().first().none { conv -> dao.history(conv.id).any { it.text == "Ти тут?" } })
+    }
+
+    @Test fun mainChatColdStartVideoRequestRoutesToVideoAndClearsDraft() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        val rawVideo = """{"id":"google/veo-3.1-lite","name":"Google: Veo 3.1 Lite","_api":"videos","supported_durations":[4,6,8],"supported_resolutions":["720p","1080p"],"supported_aspect_ratios":["16:9","9:16"]}"""
+        val videoProvider = ProviderEntity(id = "video", name = "OpenRouter", baseUrl = TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+        val videoModel = ModelEntity(id = "google/veo-3.1-lite", providerId = videoProvider.id, name = "Google: Veo 3.1 Lite", raw = rawVideo)
+        dao.save(videoProvider)
+        dao.saveModels(listOf(videoModel))
+        credentials.put(videoProvider.id, "test-video-key")
+        models.select(ModelSlot.VIDEO, videoModel)
+        models.clear(ModelSlot.TEXT)
+        TestServer.handler = { r -> when {
+            r.method == "POST" && r.path!!.endsWith("/videos") -> MockResponse().setResponseCode(202).setBody("""{"id":"job_main_video","status":"pending"}""")
+            r.path!!.contains("/content") -> MockResponse().setHeader("Content-Type", "video/mp4").setBody(okio.Buffer().write(byteArrayOf(0, 0, 0, 24) + "ftypisom0000".toByteArray()))
+            r.path!!.contains("/videos/") -> MockResponse().setBody("""{"status":"completed"}""")
+            else -> TestServer.sse(Fixtures.chunk("Ok."), Fixtures.finish(), "[DONE]")
+        } }
+        session.awaitRestored()
+        session.open(null)
+        val vm = chatViewModel().also { v -> v.viewModelScope.launch { v.state.collect {} } }
+        withTimeout(5_000) { while (vm.state.value.videoModel == null) delay(10) }
+        assertNull(vm.state.value.conversation)
+        assertEquals(ConversationType.MAIN, vm.state.value.ownerType)
+        assertNull(vm.state.value.model)
+
+        val prevPollMs = dev.flak.ai.domain.ChatEngine.videoPollMs
+        dev.flak.ai.domain.ChatEngine.videoPollMs = 20
+        try {
+            vm.updateDraft("зроби відео про море")
+            withTimeout(15_000) { vm.send().join() }
+            withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
+            val convId = session.current.value!!
+            val userRows = dao.history(convId).filter { it.role == "user" }
+            assertEquals(1, userRows.size)
+            assertEquals("{\"mode\":\"video\"}", userRows.single().meta)
+            assertTrue(TestServer.requests.any { it.method == "POST" && it.path!!.endsWith("/videos") })
+            assertTrue(TestServer.requests.none { it.path!!.endsWith("/chat/completions") })
+            assertEquals("draft stays cleared after video send", "", vm.draft.value)
+            assertEquals("no phantom echo row left alongside the video row", 1, vm.state.value.messages.count { it.role == "user" })
+            val assistantMeta = dao.history(convId).lastOrNull { it.role == "assistant" }?.meta.orEmpty()
+            val videoPath = runCatching { org.json.JSONObject(assistantMeta).optString("video").substringAfter('|') }.getOrDefault("")
+            if (videoPath.isNotEmpty()) java.io.File(videoPath).delete()
+        } finally {
+            dev.flak.ai.domain.ChatEngine.videoPollMs = prevPollMs
+        }
+    }
+
+    @Test fun characterChatColdStartFirstMessageAttachesPendingReplyUnderSameId() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        TestServer.semanticFixture = true
+        val releaseReply = java.util.concurrent.CountDownLatch(1)
+        TestServer.handler = {
+            releaseReply.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            TestServer.sse(Fixtures.chunk("Тут я."), Fixtures.finish(), "[DONE]")
+        }
+        try {
+            session.awaitRestored()
+            val ch = Character(id = "cold-char", name = "Cold Character", memoryMode = "OFF").also { characters.save(it) }
+            val c = Conversation.character(ch).copy(modelOverride = "or|anthropic/claude-opus-5.5").also { dao.save(it) }
+            session.open(c.id)
+            val vm = chatViewModel()
+            assertNull(vm.state.value.conversation)
+            assertEquals(ConversationType.MAIN, vm.state.value.ownerType)
+            assertNull(vm.state.value.model)
+
+            vm.updateDraft("Привіт")
+            vm.send()
+            val seenAssistantIds = java.util.concurrent.CopyOnWriteArraySet<String>()
+            var maxAssistantRows = 0
+            vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                vm.state.collect { s ->
+                    val assistants = s.messages.filter { it.role == "assistant" }
+                    maxAssistantRows = maxOf(maxAssistantRows, assistants.size)
+                    assistants.forEach { seenAssistantIds += it.id }
+                }
+            }
+            withTimeout(5_000) { while (vm.state.value.messages.none { it.role == "assistant" }) delay(5) }
+            val pendingId = vm.state.value.messages.last { it.role == "assistant" }.id
+            releaseReply.countDown()
+            withTimeout(10_000) { while (dao.history(c.id).none { it.role == "assistant" && it.status == "Completed" }) delay(10) }
+            val savedAssistant = dao.history(c.id).single { it.role == "assistant" }
+            assertEquals("final reply uses the cold-start pending id", pendingId, savedAssistant.id)
+            assertEquals("single stable assistant id across all state emissions", setOf(savedAssistant.id), seenAssistantIds)
+            assertEquals("never two assistant rows", 1, maxAssistantRows)
+        } finally {
+            releaseReply.countDown()
+        }
+    }
+
+    @Test fun mainChatColdStartTextMessageDoesNotShowCharacterWritingRow() = runBlocking {
+        Fixtures.seedProvider(dao, prefs)
+        val releaseReply = java.util.concurrent.CountDownLatch(1)
+        TestServer.handler = {
+            releaseReply.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            TestServer.sse(Fixtures.chunk("Привіт!"), Fixtures.finish(), "[DONE]")
+        }
+        try {
+            session.awaitRestored()
+            val c = Conversation.main().also { dao.save(it) }
+            session.open(c.id)
+            val vm = chatViewModel()
+            assertNull(vm.state.value.conversation)
+            assertEquals(ConversationType.MAIN, vm.state.value.ownerType)
+            assertNull(vm.state.value.model)
+
+            vm.updateDraft("Привіт")
+            vm.send()
+            val seenAssistantIds = java.util.concurrent.CopyOnWriteArraySet<String>()
+            var maxAssistantRows = 0
+            vm.viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                vm.state.collect { s ->
+                    val assistants = s.messages.filter { it.role == "assistant" }
+                    maxAssistantRows = maxOf(maxAssistantRows, assistants.size)
+                    assistants.forEach { seenAssistantIds += it.id }
+                }
+            }
+            withTimeout(5_000) { while (shown(vm, "Привіт") == 0) delay(5) }
+            releaseReply.countDown()
+            withTimeout(10_000) { while (dao.history(c.id).none { it.role == "assistant" && it.status == "Completed" }) delay(10) }
+            val savedAssistant = dao.history(c.id).single { it.role == "assistant" }
+            assertEquals("no synthetic character placeholder id ever emitted in main chat", setOf(savedAssistant.id), seenAssistantIds)
+            assertEquals("never two assistant rows", 1, maxAssistantRows)
+            assertEquals(1, dao.history(c.id).count { it.role == "user" && it.text == "Привіт" })
+            assertEquals(1, vm.state.value.messages.count { it.role == "user" && it.text == "Привіт" })
+            assertEquals("", vm.draft.value)
+        } finally {
+            releaseReply.countDown()
+        }
     }
 }
