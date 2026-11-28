@@ -630,6 +630,7 @@ constructor(
                     }
                 }
                 try { cm.registerDefaultNetworkCallback(callback) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { trySend(Unit) }
                 awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
             }.first()

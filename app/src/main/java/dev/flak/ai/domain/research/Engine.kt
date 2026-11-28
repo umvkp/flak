@@ -649,7 +649,9 @@ class ResearchEngine(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                dev.flak.ai.domain.background.JobLog.warn("RESEARCH_CITATION_REPAIR_FAILED", error = e)
+            }
         }
         val summaryResult = CitationValidator.validate(summary, byNumber, evidence, chunks)
         summary = summaryResult.report

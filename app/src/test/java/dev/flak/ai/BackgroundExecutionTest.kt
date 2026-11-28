@@ -1059,4 +1059,23 @@ class BackgroundExecutionTest {
         assertTrue(shadow.isForegroundStopped)
         assertTrue(shadow.isStoppedBySelf)
     }
+
+    @Test
+    fun destroyingServiceCancelsObserverWithoutLoggingObserverFailure() {
+        val c = chat()
+        runtime.begin(RunningJob("j-destroy", c.id, GenerationJob.KIND_CHAT, "OpenRouter", "claude-opus"))
+        val controller = Robolectric.buildService(GenerationService::class.java).create()
+        controller.get().onStartCommand(Intent(app, GenerationService::class.java), 0, 1)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        JobLog.events.clear()
+
+        controller.destroy()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertTrue(
+            "destroying the service must cancel its observer without logging SERVICE_OBSERVER_FAILED (was: ${JobLog.events})",
+            JobLog.events.none { it.startsWith("SERVICE_OBSERVER_FAILED") },
+        )
+        runtime.end("j-destroy")
+    }
 }

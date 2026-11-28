@@ -1150,6 +1150,8 @@ constructor(
             try {
                 if (targetJobId.isNotBlank()) requestCancellationById(targetJobId, id)
                 else requestCancellation(id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (failure: Exception) {
                 dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_MARK_FAILED", detail = "conversation=$id reason=${failure.javaClass.simpleName}")
             } finally {
@@ -1181,6 +1183,8 @@ constructor(
             try {
                 if (targetJobId.isNotBlank()) requestCancellationById(targetJobId, id)
                 else requestCancellation(id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (failure: Exception) {
                 dev.flak.ai.domain.background.JobLog.event("JOB_CANCEL_MARK_FAILED", detail = "conversation=$id reason=${failure.javaClass.simpleName}")
             } finally {
@@ -3574,7 +3578,7 @@ constructor(
                         // Web learning: separate and best-effort, so it can never cost the memory extraction below.
                         try { webLearning.afterAnswer(scope.character, c, provider, model) }
                         catch (e: CancellationException) { throw e }
-                        catch (_: Throwable) { }
+                        catch (e: Throwable) { dev.flak.ai.domain.background.JobLog.warn("WEB_LEARNING_FAILED", error = e) }
                         if (due(mediaAware = true)) {
                             // The extraction writes its own cursor with what it covers; a copy of the
                             // config read before the call re-added a cursor removed by a clear meanwhile.

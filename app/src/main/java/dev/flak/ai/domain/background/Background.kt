@@ -705,6 +705,8 @@ class GenerationService : Service() {
                     }.collect { (jobs, appVisible, chat) ->
                         try {
                             if (shouldRunForegroundService(jobs.values, appVisible, chat)) promote(jobs.values) else stop()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             JobLog.event("SERVICE_OBSERVER_FAILED", detail = e.javaClass.simpleName)
                         }
@@ -793,6 +795,8 @@ class GenerationActionReceiver : BroadcastReceiver() {
                     try {
                         val deps = EntryPointAccessors.fromApplication(context.applicationContext, BackgroundDependencies::class.java)
                         if (deps.replies().send(conversation, job, body)) Notifications.cancelResult(context, conversation)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         JobLog.event("NOTIFICATION_REPLY_FAILED", detail = e.javaClass.simpleName)
                     } finally {
