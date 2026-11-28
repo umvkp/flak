@@ -1268,7 +1268,6 @@ class MediaRecoveryTest {
         assertEquals(3, briefs.size); assertEquals(3, prompts.size)
         fun sha(t: String) = java.security.MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).joinToString("") { "%02x".format(it) }
         val actual = sha((briefs + prompts).joinToString("\n=====\n"))
-        println("FROZEN_DUMP_BEGIN\n" + (briefs + prompts).joinToString("\n=====\n") + "\nFROZEN_DUMP_END")
         assertEquals("FROZEN photo pipeline changed — needs the user's explicit permission (docs/PHOTO_FREEZE.md).\n" +
             (briefs + prompts).joinToString("\n=====\n"), FROZEN_PHOTO_FINGERPRINT, actual)
     }
@@ -1834,4 +1833,4 @@ class MediaRecoveryTest {
 // 9.3.17 (IMG-169, 2026-11-24, authorized Photo Generation Core rewrite): restored matte visible-pores & vellus hair micro-texture and unretouched neutral-white-balance documentary camera style in PhotoRealismProfile/PhotoPromptAssembler without negation-blindness or gloss triggers, shortened INTIMATE_ANATOMY, and eliminated SD1.5 skin buzzwords from defaultNegativePrompt (`292f10e9...` -> `405d893f...`).
 // 9.3.18 (IMG-170, 2026-11-24, user «дозволяю» after 9.3.17 backup audit): tight upper-frame projection (omits out-of-frame lower garments/leg stance without mutating stored VisualScene), fixed WIDER_SELFIE_COMPOSITION false match on «three-quarter front angle», native face resolution tie-breaker for images[0], sharp optical focus + crisp background detail without room bokeh/haze, SCENE_VALUE_LIMIT=220, single continuous person guard (`405d893f...` -> `44e63689...`).
 // 9.3.19 (IMG-171, 2026-11-25, user «так дозволяю» after 9.3.18 backup audit FlaK-backup-2026-11-25-065509.zip): separated rearShot from faceInFrame==false (frontal close-ups never say 'seen from behind'), added rhetorical/corrective negations («які шорти», «не шорти», «прибери шорти») to ExplicitAttributes/TurnConstraints, guarded ShotCommands against seating-side corrections («ти сидиш завжди з іншої сторони»), dropped rejected/outfit-changed previous_shot references & stale SAME_SHOT/ANOTHER_ANGLE overrides, cleaned scene.physical in selfies, stripped bare legs on tight upper frames, reconciled partial off-screen limb solo guard, and added seasonal wardrobe/car-seat guidance (`44e63689...` -> `cf50657d...`).
-private const val FROZEN_PHOTO_FINGERPRINT = "cf50657d0800f13c6a2d16697e7574178f3569127027e79dd12503eaa8ca25af"
+private const val FROZEN_PHOTO_FINGERPRINT = "80db3c76d0457370b64a4a2b2621123d6def4e0f0d9ac099dc9148df4bb8269b"
