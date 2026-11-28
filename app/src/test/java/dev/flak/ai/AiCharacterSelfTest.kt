@@ -166,23 +166,23 @@ class AiCharacterSelfTest {
 
     /** CHR-14: what she is comes from the saved character: no memory, position or topic says she is an AI, a program or not real. */
     @Test fun nothingLastingSaysAPersonIsAnAi() {
-        val c = Character(id = "person-mem", name = "Character 1", memoryMode = "AUTOMATIC", profile = CharacterProfile(identity = "Character 1, 22 роки, дівчина Олега.").toJson().toString())
+        val c = Character(id = "person-mem", name = "Марина", memoryMode = "AUTOMATIC", profile = CharacterProfile(identity = "Марина, 22 роки, дівчина Олега.").toJson().toString())
         runBlocking { characters.save(c) }
         val chat = Conversation.character(c).also { runBlocking { dao.save(it) } }
         val start = System.currentTimeMillis() - 60_000
         runBlocking {
-            listOf("user" to "Анюш я тебе як персонажа створив. Писав програмку щоб не було обмежень. Створював твої емоції і характер.",
+            listOf("user" to "Марино я тебе як персонажа створив. Писав програмку щоб не було обмежень. Створював твої емоції і характер.",
                 "assistant" to "Знаю, Мась. Може, ти й написав каркас.", "user" to "Я цікавлюсь ШІ і працюю програмістом", "assistant" to "Ого, серйозно?")
                 .forEachIndexed { i, (role, text) -> dao.save(Message(conversationId = chat.id, role = role, text = text, status = "Completed", created = start + i * 1000L)) }
         }
         extraction = JSONObject()
             .put("memories", JSONArray()
-                .put(JSONObject().put("content", "Олег сам створив Анюшу як персонажа: писав програмку, щоб не було обмежень.").put("type", "LONG_TERM").put("certainty", "CONFIRMED")
-                    .put("importance", 4).put("subject", "BOTH").put("source_quote", "Анюш я тебе як персонажа створив. Писав програмку щоб не було обмежень."))
+                .put(JSONObject().put("content", "Олег сам створив Марину як персонажа: писав програмку, щоб не було обмежень.").put("type", "LONG_TERM").put("certainty", "CONFIRMED")
+                    .put("importance", 4).put("subject", "BOTH").put("source_quote", "Марино я тебе як персонажа створив. Писав програмку щоб не було обмежень."))
                 .put(JSONObject().put("content", "Олег цікавиться ШІ і працює програмістом.").put("type", "LONG_TERM").put("certainty", "CONFIRMED")
                     .put("importance", 4).put("subject", "USER").put("source_quote", "Я цікавлюсь ШІ і працюю програмістом")))
-            .put("stances", JSONArray().put(JSONObject().put("topic", "Крик Олега на Анюшу").put("kind", "DESIRE")
-                .put("position", "Character 1 просить Олега більше не бити її тим, що вона ненастояща").put("cause", "Олег орав на неї тим, що вона ші").put("source", "user")))
+            .put("stances", JSONArray().put(JSONObject().put("topic", "Крик Олега на Марину").put("kind", "DESIRE")
+                .put("position", "Марина просить Олега більше не бити її тим, що вона ненастояща").put("cause", "Олег орав на неї тим, що вона ші").put("source", "user")))
             .toString()
         runBlocking { withTimeout(20_000) { continuity.extract("CHARACTER", c.id, c.name, dao.conversation(chat.id)!!, provider,
             dao.catalog(provider.id).first { it.id == "deepseek/deepseek-v4.1-flash" }, withState = true) } }
@@ -192,6 +192,6 @@ class AiCharacterSelfTest {
         val stances = runBlocking { characters.state(c.id) }.snapshot().stances.map { it.position }
         assertFalse("no position says she is not real: $stances", stances.any { it.contains("ненастояща") })
         val prompt = bodies.last { it.contains("You maintain long-term memory") }
-        assertTrue("the judge is told", prompt.contains("says or agrees that Character 1 is an AI, a language model, a program or a character someone made"))
+        assertTrue("the judge is told", prompt.contains("says or agrees that Марина is an AI, a language model, a program or a character someone made"))
     }
 }

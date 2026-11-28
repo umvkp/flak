@@ -87,7 +87,7 @@ class TelegramOsintTest {
         TestServer.reset()
         reader.base = TestServer.baseUrl().removeSuffix("/v1") + "/s/"
         reader.pageGapMs = 0
-        (1L..120L).forEach { posts[it] = if (it % 2 == 0L) "Повідомлення $it про подію в London.\nДругий рядок." else "Post $it about the event in London." }
+        (1L..120L).forEach { posts[it] = if (it % 2 == 0L) "Повідомлення $it про подію в Лондоні.\nДругий рядок." else "Post $it about the event in London." }
         TestServer.handler = { r ->
             val url = r.requestUrl!!
             requests += url.toString()
@@ -108,7 +108,7 @@ class TelegramOsintTest {
         assertEquals("12.4K", page.subscribers)
         assertEquals((101L..120L).toList(), page.posts.map { it.id })
         val p = page.posts.first { it.id == 104L }
-        assertEquals("Повідомлення 104 про подію в London.\nДругий рядок. джерело", p.text)
+        assertEquals("Повідомлення 104 про подію в Лондоні.\nДругий рядок. джерело", p.text)
         assertEquals("https://t.me/news_ua/104", p.url)
         assertEquals(listOf("https://example.org/a/104"), p.links)
         assertEquals(listOf("photo"), p.media)
@@ -178,7 +178,7 @@ class TelegramOsintTest {
         val rows = datasets.query(chat.id, "SELECT COUNT(*) AS n, COUNT(DISTINCT id) AS ids FROM telegram_posts").getJSONArray("rows").getJSONArray(0)
         assertEquals(21, rows.getInt(0)); assertEquals(21, rows.getInt(1))
         val old = datasets.query(chat.id, "SELECT text FROM telegram_post_versions WHERE id = 118").getJSONArray("rows").getJSONArray(0).getString(0)
-        assertTrue(old, old.startsWith("Повідомлення 118 про подію в London."))
+        assertTrue(old, old.startsWith("Повідомлення 118 про подію в Лондоні."))
         assertEquals(2, datasets.query(chat.id, "SELECT versions FROM telegram_posts WHERE id = 118").getJSONArray("rows").getJSONArray(0).getInt(0))
     }
 

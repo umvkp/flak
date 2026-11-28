@@ -82,32 +82,32 @@ class Wave3StabilityRemediationTest {
 
     @Test
     fun poseWordsPreservesBrandsAndDetectsThirdPartyNamesCloseToHers() {
-        // 1. Third-person names starting with the same 2 Latin letters as her transliterated name («Character 1» -> "an") must still be removed
+        // 1. Third-person names starting with the same 2 Latin letters as her transliterated name («Марина» -> "ma") must still be removed
         val withTwoLetterTrap = JSONObject()
-            .put("others_in_frame", "Andriy, Anton, Anna")
-            .put("activity", "sitting on a sofa, hugging Andriy")
-            .put("posture", "leaning beside Anton")
-        assertTrue("Andriy must count as someone else for Character 1", PoseWords.namesSomeone(withTwoLetterTrap, "Character 1"))
-        val stripped = PoseWords.withoutOthers(JSONObject(withTwoLetterTrap.toString()), "Character 1")
-        assertFalse("hugging Andriy must be removed: ${stripped.optString("activity")}", stripped.optString("activity").contains("Andriy", ignoreCase = true))
-        assertFalse("beside Anton must be removed: ${stripped.optString("posture")}", stripped.optString("posture").contains("Anton", ignoreCase = true))
+            .put("others_in_frame", "Maksym, Matviy, Marko")
+            .put("activity", "sitting on a sofa, hugging Maksym")
+            .put("posture", "leaning beside Matviy")
+        assertTrue("Maksym must count as someone else for Марина", PoseWords.namesSomeone(withTwoLetterTrap, "Марина"))
+        val stripped = PoseWords.withoutOthers(JSONObject(withTwoLetterTrap.toString()), "Марина")
+        assertFalse("hugging Maksym must be removed: ${stripped.optString("activity")}", stripped.optString("activity").contains("Maksym", ignoreCase = true))
+        assertFalse("beside Matviy must be removed: ${stripped.optString("posture")}", stripped.optString("posture").contains("Matviy", ignoreCase = true))
 
-        // 2. Her transliterated names («Character 1», «Aniusha», «Anya»; «Character 4» -> «Lera») remain intact, while masculine/distinct prefixes («Oleh» vs «Олександра», «Ivan» vs «Іванна», «Victoria») stay separated
+        // 2. Her transliterated names («Марина» -> «Maryna»/«Marina»; «Софія» -> «Sophia») remain intact, while masculine/distinct prefixes («Oleh» vs «Олександра», «Ivan» vs «Іванна», «Victoria») stay separated
         val selfJson = JSONObject()
-            .put("others_in_frame", "Character 1")
-            .put("activity", "Character 1 smiling in warm light")
-        assertFalse("Character 1 must be recognized as hers", PoseWords.namesSomeone(selfJson, "Character 1"))
-        assertFalse("Lera must be recognized as hers for Character 4", PoseWords.namesSomeone(JSONObject().put("activity", "shot of Lera smiling"), "Character 4"))
+            .put("others_in_frame", "Maryna")
+            .put("activity", "Maryna smiling in warm light")
+        assertFalse("Maryna must be recognized as hers", PoseWords.namesSomeone(selfJson, "Марина"))
+        assertFalse("Sophia must be recognized as hers for Софія", PoseWords.namesSomeone(JSONObject().put("activity", "shot of Sophia smiling"), "Софія"))
         assertTrue("Oleh must NOT match Олександра", PoseWords.namesSomeone(JSONObject().put("activity", "standing beside Oleh"), "Олександра"))
         assertTrue("Ivan must NOT match Іванна", PoseWords.namesSomeone(JSONObject().put("activity", "talking to Ivan"), "Іванна"))
-        assertTrue("hugging Victoria must be detected as someone else", PoseWords.namesSomeone(JSONObject().put("activity", "hugging Victoria"), "Character 1"))
+        assertTrue("hugging Victoria must be detected as someone else", PoseWords.namesSomeone(JSONObject().put("activity", "hugging Victoria"), "Марина"))
 
         // 3. Brand/style proper nouns must NOT be falsely stripped as third-party people
         val brandJson = JSONObject()
             .put("clothing", "wearing a Nike hoodie, Levi's jeans, and a Victoria's Secret bra")
             .put("held_objects", "holding an iPhone and carrying a Prada bag")
             .put("activity", "wearing a Supreme jacket with a French braid")
-        val cleaned = PoseWords.withoutOthers(JSONObject(brandJson.toString()), "Character 1")
+        val cleaned = PoseWords.withoutOthers(JSONObject(brandJson.toString()), "Марина")
         assertTrue("Nike hoodie kept: ${cleaned.optString("clothing")}", cleaned.optString("clothing").contains("Nike hoodie"))
         assertTrue("Levi's jeans kept: ${cleaned.optString("clothing")}", cleaned.optString("clothing").contains("Levi's jeans"))
         assertTrue("Victoria's Secret bra kept: ${cleaned.optString("clothing")}", cleaned.optString("clothing").contains("Victoria's Secret bra"))
@@ -117,7 +117,7 @@ class Wave3StabilityRemediationTest {
         assertTrue("French braid kept: ${cleaned.optString("activity")}", cleaned.optString("activity").contains("French braid"))
 
         // 4. Genuine possessive third-person clothing («Maks's hoodie») is still normalized (IMG-71)
-        val possessive = PoseWords.withoutOthers(JSONObject().put("clothing", "wearing Maks's oversized hoodie"), "Character 1")
+        val possessive = PoseWords.withoutOthers(JSONObject().put("clothing", "wearing Maks's oversized hoodie"), "Марина")
         assertFalse("Maks's should be replaced cleanly: ${possessive.optString("clothing")}", possessive.optString("clothing").contains("Maks"))
         assertTrue("oversized hoodie kept: ${possessive.optString("clothing")}", possessive.optString("clothing").contains("oversized hoodie"))
     }

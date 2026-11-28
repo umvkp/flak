@@ -179,8 +179,8 @@ class DeclinedRequestExtractionTest {
     @Test fun theParserReadsTheJudgementAndNamesInAnyCase() {
         assertEquals(setOf("R3", "R5"), ExtractionParser.declinedReplies("""{"declined_replies":["R3","[R5]"]}"""))
         assertEquals(emptySet<String>(), ExtractionParser.declinedReplies("""{"memories":[]}"""))
-        assertTrue(MemoryGrounding.mentions("Олег просив Галю про гру", listOf("Character 2")))
-        assertTrue(MemoryGrounding.mentions("Character 2 м'яко відмовила", listOf("Character 2")))
-        assertFalse(MemoryGrounding.mentions("Олег повертається в п'ятницю", listOf("Character 2")))
+        assertTrue(MemoryGrounding.mentions("Олег просив Марину про гру", listOf("Марина")))
+        assertTrue(MemoryGrounding.mentions("Марина м'яко відмовила", listOf("Марина")))
+        assertFalse(MemoryGrounding.mentions("Олег повертається в п'ятницю", listOf("Марина")))
     }
 }

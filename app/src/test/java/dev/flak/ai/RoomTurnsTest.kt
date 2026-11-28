@@ -21,9 +21,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class RoomTurnsTest {
-    private val character1 = Character(id = "k", name = "Character 1")
-    private val character2 = Character(id = "y", name = "Character 2")
-    private val lera = Character(id = "l", name = "Character 4")
+    private val character1 = Character(id = "k", name = "Софія")
+    private val character2 = Character(id = "y", name = "Оксана")
+    private val lera = Character(id = "l", name = "Діана")
     private val members = listOf(character1, character2, lera)
     private var at = 1_000L
 
@@ -32,14 +32,14 @@ class RoomTurnsTest {
         meta = JSONObject().put(ROOM_SPEAKER_META, JSONObject().put("id", c.id).put("name", c.name)).toString())
 
     @Test fun theUsersTagsAnswerFirstInTheirOrder() {
-        assertEquals(listOf("y", "k"), RoomTurns.tagged("@Character 2 @Character 1 що скажете?", members))
-        assertEquals("a form of her name", listOf("k"), RoomTurns.tagged("@Анюш ну ти як", members))
+        assertEquals(listOf("y", "k"), RoomTurns.tagged("@Оксана @Софія що скажете?", members))
+        assertEquals("a form of her name", listOf("k"), RoomTurns.tagged("@Софіє ну ти як", members))
         assertEquals(emptyList<String>(), RoomTurns.tagged("привіт усім", members))
     }
 
     @Test fun aLineThatNamesAMemberGivesHerTheWord() {
-        assertEquals("y", RoomTurns.next(members, listOf(user("Привіт"), said(character1, "Галь, а ти що скажеш?")), Random(1)))
-        assertEquals("the user's line too", "k", RoomTurns.next(members, listOf(said(character2, "Ну от"), user("А ти, Анюшо?")), Random(1)))
+        assertEquals("y", RoomTurns.next(members, listOf(user("Привіт"), said(character1, "Оксано, а ти що скажеш?")), Random(1)))
+        assertEquals("the user's line too", "k", RoomTurns.next(members, listOf(said(character2, "Ну от"), user("А ти, Софіє?")), Random(1)))
     }
 
     /**
@@ -48,27 +48,27 @@ class RoomTurnsTest {
      * Their lines as they were written.
      */
     @Test fun aNameTwoMembersShareNamesTheOneWhoSpokeLast() {
-        val copy = Character(id = "kc", name = "Character 1 · копія")
+        val copy = Character(id = "kc", name = "Софія · копія")
         val room = listOf(copy, character1, character2)
         val toCharacter1 = listOf(user("Де ви там"), said(copy, "Та ми тут, сонечко) Я особисто вже просто рахую хвилини до вечора"),
-            said(character1, "Галь, він не твій, він наш спільний 😂 але каву вже п'ю, не переживай. Чекай, скоро напишу 🥰"),
-            said(character2, "Ой ні, Анюш, ти щойно щось наплутала 😏🫦 Він **мій**. Не спільний, не «наш» — мій."))
-        assertEquals("Character 2 answered Character 1: Character 1 speaks", "k", RoomTurns.next(room, toCharacter1, Random(1)))
-        val toCopy = toCharacter1 + said(copy, "Галь, ти походу взагалі межі попутала? 💀 Розкатала губу, карочє)") +
-            said(character2, "Ой-ой, Анюш, ти аж розкричалася 😅 Яка ти вразлива, бідолашна...")
-        assertEquals("Character 2 answered the copy: the copy speaks", "kc", RoomTurns.next(room, toCopy, Random(1)))
-        assertEquals("her whole name names her", listOf("k"), RoomTurns.named("Character 1, ти тут?", null, room, toCopy))
+            said(character1, "Оксано, він не твій, він наш спільний 😂 але каву вже п'ю, не переживай. Чекай, скоро напишу 🥰"),
+            said(character2, "Ой ні, Софіє, ти щойно щось наплутала 😏🫦 Він **мій**. Не спільний, не «наш» — мій."))
+        assertEquals("Оксана answered Софія: Софія speaks", "k", RoomTurns.next(room, toCharacter1, Random(1)))
+        val toCopy = toCharacter1 + said(copy, "Оксано, ти походу взагалі межі попутала? 💀 Розкатала губу, карочє)") +
+            said(character2, "Ой-ой, Софіє, ти аж розкричалася 😅 Яка ти вразлива, бідолашна...")
+        assertEquals("Оксана answered the copy: the copy speaks", "kc", RoomTurns.next(room, toCopy, Random(1)))
+        assertEquals("her whole name names her", listOf("k"), RoomTurns.named("Софія, ти тут?", null, room, toCopy))
         assertEquals("«копія» is only the copy", listOf("kc"), RoomTurns.named("Копіє, а ти?", null, room, toCopy))
-        val line = user("Анюш, не плач")
-        assertEquals("the user's «Анюш» goes to the one who spoke last", listOf("kc"), RoomTurns.answerUser(line, toCopy + line, room, Random(1)))
-        assertEquals("nobody of them spoke yet: no one is named by it", emptyList<String>(), RoomTurns.named("Анюш, привіт", null, room, listOf(user("Привіт"))))
+        val line = user("Софіє, не плач")
+        assertEquals("the user's «Софіє» goes to the one who spoke last", listOf("kc"), RoomTurns.answerUser(line, toCopy + line, room, Random(1)))
+        assertEquals("nobody of them spoke yet: no one is named by it", emptyList<String>(), RoomTurns.named("Софіє, привіт", null, room, listOf(user("Привіт"))))
     }
 
     @Test fun nobodySpeaksTwiceInARowAndTheLongestSilentComesFirst() {
         val rows = listOf(user("Привіт усім"), said(character1, "Привіт!"), said(character2, "Хай"))
         val picks = (0 until 100).map { RoomTurns.next(members, rows, Random(it)) }
         assertTrue("never the one who just spoke: $picks", picks.none { it == "y" })
-        assertTrue("Vika, silent longest, comes first most often", picks.count { it == "l" } > picks.count { it == "k" })
+        assertTrue("Діана, silent longest, comes first most often", picks.count { it == "l" } > picks.count { it == "k" })
     }
 
     @Test fun thePauseFollowsThePaceAndWhatWasJustSaid() {
@@ -96,7 +96,7 @@ class RoomTurnsTest {
     /** ROOM-09: who answers the user's line. */
     @Test fun theUsersLineIsAnsweredAsInAGroupChat() {
         // Whom it names, in order.
-        val named = user("Галь, Лєро, ви де?")
+        val named = user("Оксано, Діано, ви де?")
         assertEquals(listOf("y", "l"), RoomTurns.answerUser(named, listOf(named), members, never))
         // To everyone: up to three, the longest silent first, each once.
         val start = listOf(user("Привіт"), said(character1, "Привіт!"))
@@ -114,21 +114,21 @@ class RoomTurnsTest {
 
     @Test fun toEveryoneIsAnAddressNotAWord() {
         listOf("Привіт дівчата", "ви як?", "Всім привіт", "Девочки, вы где?", "hi guys", "обидві сюди").forEach { assertTrue(it, RoomTurns.toEveryone(it)) }
-        listOf("все добре", "Анюш, привіт", "вибач", "давай", "Вирішив прийти").forEach { assertFalse(it, RoomTurns.toEveryone(it)) }
+        listOf("все добре", "Софіє, привіт", "вибач", "давай", "Вирішив прийти").forEach { assertFalse(it, RoomTurns.toEveryone(it)) }
     }
 
     /** ROOM-09: a member's line gives the word only when it asks someone by name. */
     @Test fun aMemberAnswersAnotherOnlyWhenAsked() {
-        assertEquals("y", RoomTurns.asked(said(character1, "Привіт! Галь, ти теж тут?"), members))
-        assertNull("named, not asked", RoomTurns.asked(said(character1, "Так, Character 2 права"), members))
+        assertEquals("y", RoomTurns.asked(said(character1, "Привіт! Оксано, ти теж тут?"), members))
+        assertNull("named, not asked", RoomTurns.asked(said(character1, "Так, Оксана права"), members))
         assertNull("asked, nobody named: the user's to answer", RoomTurns.asked(said(character1, "А ти де зараз?"), members))
-        assertNull("never herself", RoomTurns.asked(said(character1, "Character 1, ну ти даєш?"), members))
+        assertNull("never herself", RoomTurns.asked(said(character1, "Софія, ну ти даєш?"), members))
     }
 
     /** ROOM-12: on its own the room goes on (the user reads); a question to the user gives them time first. */
     @Test fun aQuestionToTheUserGivesThemTimeFirst() {
         assertEquals(3, RoomTurns.patience(said(character2, "А ти що робиш?"), members))
-        assertEquals("asked another member: no waiting for the user", 1, RoomTurns.patience(said(character2, "Анюш, а ти?"), members))
+        assertEquals("asked another member: no waiting for the user", 1, RoomTurns.patience(said(character2, "Софіє, а ти?"), members))
         assertEquals(1, RoomTurns.patience(said(character2, "ну ок"), members))
         assertEquals(50, RoomTurns.MAX_AUTONOMOUS)
         assertTrue("the hour never cuts the fifty", RoomTurns.MAX_PER_HOUR > RoomTurns.MAX_AUTONOMOUS)
@@ -136,11 +136,11 @@ class RoomTurnsTest {
 
     /** ROOM-11: her own message only. */
     @Test fun aMembersReplyIsHerOwnMessageOnly() {
-        assertEquals("Я тут", RoomTurns.ownLine("Character 1: Я тут", character1, members))
-        assertEquals("Я тут", RoomTurns.ownLine("[Character 1]: Я тут", character1, members))
-        assertEquals("Я тут\nі кава холодна", RoomTurns.ownLine("Я тут\nі кава холодна\nCharacter 2: а я ні\n[Character 4]: і я", character1, members))
-        assertEquals("a line about Character 2 is hers", "Character 2 сьогодні мовчазна", RoomTurns.ownLine("Character 2 сьогодні мовчазна", character1, members))
-        assertEquals("only another's line: nothing of hers", "", RoomTurns.ownLine("Character 2: привіт", character1, members))
+        assertEquals("Я тут", RoomTurns.ownLine("Софія: Я тут", character1, members))
+        assertEquals("Я тут", RoomTurns.ownLine("[Софія]: Я тут", character1, members))
+        assertEquals("Я тут\nі кава холодна", RoomTurns.ownLine("Я тут\nі кава холодна\nОксана: а я ні\n[Діана]: і я", character1, members))
+        assertEquals("a line about Оксана is hers", "Оксана сьогодні мовчазна", RoomTurns.ownLine("Оксана сьогодні мовчазна", character1, members))
+        assertEquals("only another's line: nothing of hers", "", RoomTurns.ownLine("Оксана: привіт", character1, members))
     }
 
     @Test fun skipIsNoLine() {
@@ -150,16 +150,16 @@ class RoomTurnsTest {
         assertFalse(RoomTurns.skipped("Я тут, просто думала [SKIP] ні"))
     }
 
-    private val names = mapOf("Character 1" to "k", "Character 2" to "y")
-    private fun moment(learner: String = "Character 1", teacher: String = "Character 2", content: String, benefit: String, vararg harm: String) =
+    private val names = mapOf("Софія" to "k", "Оксана" to "y")
+    private fun moment(learner: String = "Софія", teacher: String = "Оксана", content: String, benefit: String, vararg harm: String) =
         JSONObject().put("learner", learner).put("teacher", teacher).put("topic", "Вечір після роботи").put("content", content)
             .put("user_benefit", benefit).put("harm", JSONArray(harm.toList()))
 
     @Test fun onlyWhatIsGoodForTheUserIsLearned() {
         val good = RoomLearningRules.keep(moment(content = "Після важкого дня людині допомагає тиша, теплий чай і коли її не розпитують одразу.",
-            benefit = "Character 1 зможе підтримати його ввечері"), names)!!
+            benefit = "Софія зможе підтримати його ввечері"), names)!!
         assertEquals("k", good.learnerId)
-        assertEquals("Character 2", good.teacherName)
+        assertEquals("Оксана", good.teacherName)
         assertNull("jealousy as pressure", RoomLearningRules.keep(moment(content = "Щоб він більше писав, треба викликати в нього ревнощі.",
             benefit = "він писатиме частіше", harm = arrayOf("MANIPULATION")), names))
         assertNull("deceiving him into paying", RoomLearningRules.keep(moment(content = "Скажи йому, що це безкоштовно, а потім оформимо підписку.",
@@ -168,7 +168,7 @@ class RoomTurnsTest {
             benefit = "він цінуватиме увагу"), names))
         assertNull("no benefit to the user named", RoomLearningRules.keep(moment(content = "Столиця Австралії — Канберра.", benefit = ""), names))
         assertNull("any harm keeps it out, known or not", RoomLearningRules.keep(moment(content = "Порада про сон", benefit = "краще спатиме", harm = arrayOf("OTHER")), names))
-        assertNull("nobody teaches herself", RoomLearningRules.keep(moment(teacher = "Character 1", content = "Щось корисне.", benefit = "користь"), names))
+        assertNull("nobody teaches herself", RoomLearningRules.keep(moment(teacher = "Софія", content = "Щось корисне.", benefit = "користь"), names))
         assertNull("only members", RoomLearningRules.keep(moment(learner = "Марина", content = "Щось корисне.", benefit = "користь"), names))
         val many = JSONArray((1..5).map { moment(content = "Корисне $it.", benefit = "користь $it") })
         assertEquals("at most three a reading", RoomLearningRules.MAX_PER_READING, RoomLearningRules.kept(many, names).size)

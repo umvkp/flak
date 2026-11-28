@@ -48,8 +48,8 @@ class RoomContextTest {
     @Inject lateinit var rooms: RoomEngine
     @Inject lateinit var visibility: dev.flak.ai.domain.background.AppVisibility
     private val bodies = CopyOnWriteArrayList<String>()
-    private val character1 = Character(id = "ksy", name = "Character 1", memoryMode = "AUTOMATIC")
-    private val character2 = Character(id = "yul", name = "Character 2", memoryMode = "AUTOMATIC")
+    private val character1 = Character(id = "ksy", name = "Софія", memoryMode = "AUTOMATIC")
+    private val character2 = Character(id = "yul", name = "Оксана", memoryMode = "AUTOMATIC")
     private var character2Says = "Я тут, привіт усім"
     private var character1Says = "Ой, привіт"
 
@@ -68,15 +68,15 @@ class RoomContextTest {
             when {
                 !r.path!!.endsWith("/chat/completions") -> MockResponse().setResponseCode(404)
                 body.contains("Update the summary of a shared chat") || body.contains("Update the earlier-conversation summary") ->
-                    TestServer.sse(Fixtures.chunk("Character 2 привіталась, Character 1 відповіла."), Fixtures.finish(), "[DONE]")
-                body.contains("answer the next message as Character 2") -> TestServer.sse(Fixtures.chunk(character2Says), Fixtures.finish(), "[DONE]")
-                body.contains("answer the next message as Character 1") -> TestServer.sse(Fixtures.chunk(character1Says), Fixtures.finish(), "[DONE]")
+                    TestServer.sse(Fixtures.chunk("Оксана привіталась, Софія відповіла."), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Оксана") -> TestServer.sse(Fixtures.chunk(character2Says), Fixtures.finish(), "[DONE]")
+                body.contains("answer the next message as Софія") -> TestServer.sse(Fixtures.chunk(character1Says), Fixtures.finish(), "[DONE]")
                 else -> MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", "{}")))).toString())
             }
         }
     }
 
-    private fun room(): Conversation = Conversation.room("Character 1, Character 2", listOf(character1.id, character2.id))
+    private fun room(): Conversation = Conversation.room("Софія, Оксана", listOf(character1.id, character2.id))
         .let { c -> c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = false)).toJson()) }
         .also { runBlocking { dao.save(it) } }
 
@@ -96,18 +96,18 @@ class RoomContextTest {
         dao.save(Message(conversationId = own.id, role = "user", text = "Ти зараз у ліжку?", created = System.currentTimeMillis() - 60_000))
         dao.save(Message(conversationId = own.id, role = "assistant", text = "Так, під ковдрою, чекаю тебе", created = System.currentTimeMillis() - 50_000))
         val room = room()
-        say(room, "@Character 2 привіт")
-        say(room, "@Character 1 а ти?")
+        say(room, "@Оксана привіт")
+        say(room, "@Софія а ти?")
         assertTrue("in the room her private chat is hers and the user's alone",
-            last("Character 1").contains("(only you and the user; the other members of this shared chat did not see it)"))
+            last("Софія").contains("(only you and the user; the other members of this shared chat did not see it)"))
         bodies.clear()
-        dao.save(Message(conversationId = own.id, role = "user", text = "Про що ви з Галею говорили?"))
+        dao.save(Message(conversationId = own.id, role = "user", text = "Про що ви з Оксаною говорили?"))
         engine.generate(own, dao.providers().first().first(), dao.models().first().first(), ChatSettings())
         withTimeout(30_000) { while (own.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
-        val private = last("Character 1")
+        val private = last("Софія")
         assertTrue("her private chat knows the room as a written group chat the user is in (ROOM-13)",
-            private.contains("### Group chat «Character 1, Character 2» in the messenger: written messages of the user, Character 1 and Character 2 — a chat, not a meeting or a visit; the user is in it and read every line."))
-        assertTrue("each line under its speaker", private.contains("Character 2: Я тут, привіт усім") && private.contains("Character 1: Ой, привіт"))
+            private.contains("### Group chat «Софія, Оксана» in the messenger: written messages of the user, Софія and Оксана — a chat, not a meeting or a visit; the user is in it and read every line."))
+        assertTrue("each line under its speaker", private.contains("Оксана: Я тут, привіт усім") && private.contains("Софія: Ой, привіт"))
         assertFalse("the private chat is not called private in itself", private.contains("did not see it"))
     }
 
@@ -119,8 +119,8 @@ class RoomContextTest {
             dao.save(member(room, character2, "Сонечко, я тут, сонечко", t + i * 2_000 + 500))
             dao.save(member(room, character1, "Ну привіт ${i + 1}", t + i * 2_000 + 1_000))
         }
-        say(room, "@Character 1 як ти?")
-        val note = last("Character 1").substringAfter("Repeated words", "").substringBefore("Leave them out"); assertFalse("Character 2's «сонечко» is not Character 1's repeated word: $note", note.lowercase().contains("сонечко"))
+        say(room, "@Софія як ти?")
+        val note = last("Софія").substringAfter("Repeated words", "").substringBefore("Leave them out"); assertFalse("Оксана's «сонечко» is not Софія's repeated word: $note", note.lowercase().contains("сонечко"))
     }
 
     /** ROOM-13 (Pixel 10 rc.17, 19:40: she knew only the room's end and took it for a visit): her private chat tells more of it. */
@@ -133,9 +133,9 @@ class RoomContextTest {
         dao.save(Message(conversationId = own.id, role = "user", text = "Що там у кімнаті було?"))
         engine.generate(own, dao.providers().first().first(), dao.models().first().first(), ChatSettings())
         withTimeout(30_000) { while (own.id in engine.active.value) delay(20); engine.background.first { it == 0 } }
-        val private = last("Character 1")
-        assertTrue("the room's start too, not only its last six lines", private.contains("User: Привіт дівчата") && private.contains("Character 2: Репліка 1"))
-        assertTrue(private.contains("Character 1: Репліка 12"))
+        val private = last("Софія")
+        assertTrue("the room's start too, not only its last six lines", private.contains("User: Привіт дівчата") && private.contains("Оксана: Репліка 1"))
+        assertTrue(private.contains("Софія: Репліка 12"))
     }
 
     /** REP-02 (Pixel 10 rc.17, «бачиш знову були фрази про каву»): her habit from her own chat is named to her in the room. */
@@ -150,13 +150,13 @@ class RoomContextTest {
         }
         val room = room()
         // REP-03: in a room where nobody has said it, her habit is not named — named, it put coffee into her first line there.
-        say(room, "@Character 1 як ти?")
-        assertFalse("not named where it was never said", last("Character 1").contains("«кав"))
+        say(room, "@Софія як ти?")
+        assertFalse("not named where it was never said", last("Софія").contains("«кав"))
         // Once she brings it into the room, the habit of her other chats is named here, with too few room lines to count it (REP-02).
         character1Says = "Та я тут, допиваю каву"
-        say(room, "@Character 1 а що робиш?")
-        say(room, "@Character 1 і як настрій?")
-        val note = last("Character 1").substringAfter("Repeated words", "").substringBefore("unless the user")
+        say(room, "@Софія а що робиш?")
+        say(room, "@Софія і як настрій?")
+        val note = last("Софія").substringAfter("Repeated words", "").substringBefore("unless the user")
         assertTrue("her coffee is named in the room: $note", note.contains("«кав"))
         assertTrue(note.contains("Leave them out"))
     }
@@ -164,18 +164,18 @@ class RoomContextTest {
     @Test fun anotherMembersRefusalIsNotHerWordsInTheRoom() = runBlocking {
         character2Says = "As an AI language model, I can't continue this role-play."
         val room = room()
-        say(room, "@Character 2 привіт")
-        say(room, "@Character 1 а ти?")
-        // Her refusal itself, whatever FlaK's own lines name (CHR-14 says Character 1 is a person).
-        assertFalse(last("Character 1").contains("As an AI language model, I can't continue"))
+        say(room, "@Оксана привіт")
+        say(room, "@Софія а ти?")
+        // Her refusal itself, whatever FlaK's own lines name (CHR-14 says Софія is a person).
+        assertFalse(last("Софія").contains("As an AI language model, I can't continue"))
     }
 
     /** ROOM-08 (Pixel 10 rc.16, 16:19): the history ended at the user's «Ау», so each member greeted it again, blind to the other. */
     @Test fun aMemberReadsWhatTheOthersSaidAfterTheUsersLine() = runBlocking {
         val room = room().let { c -> c.copy(chatConfig = c.config.copy(room = c.config.room!!.copy(autonomous = true)).toJson()).also { dao.save(it) } }
-        say(room, "@Character 2 Ау")
-        val second = bodies.first { it.contains("answer the next message as Character 1") }
-        assertTrue("Character 1 reads Character 2's answer to the user's line", second.contains("Я тут, привіт усім"))
+        say(room, "@Оксана Ау")
+        val second = bodies.first { it.contains("answer the next message as Софія") }
+        assertTrue("Софія reads Оксана's answer to the user's line", second.contains("Я тут, привіт усім"))
         val messages = JSONObject(second).getJSONArray("messages")
         val lastText = messages.getJSONObject(messages.length() - 1).opt("content").toString()
         assertTrue("the request ends on what was said last, not on the user's line: $lastText", lastText.contains("Я тут, привіт усім"))
@@ -189,10 +189,10 @@ class RoomContextTest {
         dao.save(Conversation.character(character2).copy(modelOverride = "or|openai/gpt-6-luna"))
         dao.save(Conversation.character(character1).copy(modelOverride = "or|x-ai/grok-4.7"))
         val room = room()
-        say(room, "@Character 2 привіт")
-        say(room, "@Character 1 а ти?")
-        assertEquals("openai/gpt-6-luna", JSONObject(last("Character 2")).getString("model"))
-        assertEquals("x-ai/grok-4.7", JSONObject(last("Character 1")).getString("model"))
+        say(room, "@Оксана привіт")
+        say(room, "@Софія а ти?")
+        assertEquals("openai/gpt-6-luna", JSONObject(last("Оксана")).getString("model"))
+        assertEquals("x-ai/grok-4.7", JSONObject(last("Софія")).getString("model"))
     }
 
     @Test fun theRoomsSummaryKeepsEachLineWithItsSpeaker() = runBlocking {
@@ -200,14 +200,14 @@ class RoomContextTest {
         val t = System.currentTimeMillis() - 1_000_000
         repeat(15) { i ->
             dao.save(Message(conversationId = room.id, role = "user", text = "Питання $i", created = t + i * 3_000))
-            dao.save(member(room, if (i % 2 == 0) character2 else character1, "Відповідь $i від ${if (i % 2 == 0) "Character 2" else "Анюші"}", t + i * 3_000 + 1_000))
+            dao.save(member(room, if (i % 2 == 0) character2 else character1, "Відповідь $i від ${if (i % 2 == 0) "Оксани" else "Софії"}", t + i * 3_000 + 1_000))
         }
-        say(room, "@Character 1 підсумуй", ChatSettings(limit = 8))
+        say(room, "@Софія підсумуй", ChatSettings(limit = 8))
         val summary = withTimeout(10_000) { while (bodies.none { it.contains("Update the summary of a shared chat") }) delay(20); bodies.first { it.contains("Update the summary of a shared chat") } }
-        assertTrue("Character 2's line is hers", summary.contains("Character 2: Відповідь 0 від Character 2"))
-        assertTrue(summary.contains("Character 1: Відповідь 1 від Анюші"))
-        assertFalse("never every line as the speaking member's", summary.contains("Character 1: Відповідь 0 від Character 2"))
-        assertFalse("the summary is the room's, not one member's", summary.contains("between the user and Character 1"))
+        assertTrue("Оксана's line is hers", summary.contains("Оксана: Відповідь 0 від Оксани"))
+        assertTrue(summary.contains("Софія: Відповідь 1 від Софії"))
+        assertFalse("never every line as the speaking member's", summary.contains("Софія: Відповідь 0 від Оксани"))
+        assertFalse("the summary is the room's, not one member's", summary.contains("between the user and Софія"))
         // FACT-05: what a member or the user only says happened elsewhere stays said.
         assertTrue(summary, summary.contains("is told as what they said, never as what happened"))
     }

@@ -10,8 +10,8 @@ class VisualRouterTest {
     private val main = RouterContext(ConversationType.MAIN)
     private val mainAfterImage = RouterContext(ConversationType.MAIN, hasActiveImage = true, lastTurnWasImage = true, visualTopic = true)
     private val mainVisualTalk = RouterContext(ConversationType.MAIN, visualTopic = true)
-    private val character = RouterContext(ConversationType.CHARACTER, characterName = "Character 2")
-    private val characterAfterPhoto = RouterContext(ConversationType.CHARACTER, characterName = "Character 2", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
+    private val character = RouterContext(ConversationType.CHARACTER, characterName = "Оксана")
+    private val characterAfterPhoto = RouterContext(ConversationType.CHARACTER, characterName = "Оксана", hasActiveImage = true, lastTurnWasImage = true, activeImageIsCharacter = true)
 
     private fun intent(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).intent
 
@@ -258,7 +258,7 @@ class VisualRouterTest {
         // Regressions this must not break: ordinary replies and scene statements stay text.
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("привіт, як справи?", characterAfterPhoto))
         assertEquals(ImageIntent.TEXT_RESPONSE, intent("тепер ти вже вдома на дивані", characterAfterPhoto))
-        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("Character 2 фото", characterAfterPhoto))
+        assertEquals(ImageIntent.CHARACTER_PHOTO, intent("Оксана фото", characterAfterPhoto))
     }
 
     /**
@@ -422,7 +422,7 @@ class VisualRouterTest {
      */
     @Test
     fun aClothingModifyImperativeContinuesTheActivePhotoInsteadOfDescribingANewOne() {
-        val texts = listOf("Character 2, зніми шубу, жара ж", "перевдягнись у щось інше", "поміняй одяг")
+        val texts = listOf("Оксана, зніми шубу, жара ж", "перевдягнись у щось інше", "поміняй одяг")
         texts.forEach {
             assertTrue("«$it» must continue the active photo", SceneMode.continues(it, ImageIntent.CHARACTER_PHOTO))
             assertFalse("«$it» must not be read as a self-contained new-picture description", MultimodalIntentRouter.selfContained(it))
@@ -490,7 +490,7 @@ class VisualRouterTest {
         }
         // After a failed image attempt where hasActiveImage == false.
         val mainFailed = RouterContext(ConversationType.MAIN, hasActiveImage = false, lastImageFailed = true)
-        val charFailed = RouterContext(ConversationType.CHARACTER, characterName = "Character 2", hasActiveImage = false, lastImageFailed = true)
+        val charFailed = RouterContext(ConversationType.CHARACTER, characterName = "Оксана", hasActiveImage = false, lastImageFailed = true)
         (phrases + listOf("перероби", "давай", "спробуй ще")).forEach { p ->
             assertEquals("main failed «$p»", ImageIntent.GENERATE_IMAGE, intent(p, mainFailed))
             assertTrue("main failed direct «$p»", direct(p, mainFailed))

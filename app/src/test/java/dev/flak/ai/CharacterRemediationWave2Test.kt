@@ -150,7 +150,7 @@ class CharacterRemediationWave2Test {
 
     @Test
     fun bodyReminderFiresWhenAdultWordsIsOffDuringPhysicalIntimacyOnly() = runBlocking {
-        val c = Character(id = "br-char", name = "Character 1", adultWords = false, description = "Character 1, 23 роки.")
+        val c = Character(id = "br-char", name = "Марина", adultWords = false, description = "Марина, 23 роки.")
         characters.save(c)
         val chat = Conversation.character(c).copy(id = "br-chat").also { dao.save(it) }
         dao.save(chat)

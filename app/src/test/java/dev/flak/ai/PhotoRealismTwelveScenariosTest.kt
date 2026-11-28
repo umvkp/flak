@@ -290,7 +290,7 @@ class PhotoRealismTwelveScenariosTest {
                 cast = PhotoCast(others = "", takenBy = "SELF", composition = "waist-up main camera shot from the propped phone on the table at chest height", faceInFrame = true, person = "a young adult woman"),
                 verify = { prompt, _ ->
                     assertFalse("Timer/propped main camera is NOT front selfie: $prompt", prompt.contains("Capture: SELFIE"))
-                    assertTrue("Expected timer Point of view in prompt:\n$prompt", prompt.contains("Point of view: Ksiusha takes it herself on a timer"))
+                    assertTrue("Expected timer Point of view in prompt:\n$prompt", prompt.contains("Point of view: Maryna takes it herself on a timer"))
                 },
             ),
             ScenarioCase(
@@ -517,7 +517,7 @@ class PhotoRealismTwelveScenariosTest {
                 orientationHint = sc.cast.orientation,
             )
             val prompt = characterPhotoInput(
-                name = "Character 6",
+                name = "Марина",
                 identity = identity,
                 scene = sc.scene,
                 request = PhotoRequest(sc.photoType, "", sc.scene.action, sc.scene.clothing, sc.scene.location, true, sc.capture),

@@ -97,18 +97,18 @@ class CharacterWorldPlaceTimeTest {
 
     @Test fun userArrivingBesideCharacterPromotesCoPresenceAndSurvivesLaterUpdates() {
         val separate = CharacterWorld()
-            .applyUserDelta(JSONObject().put("subject", "CHARACTER").put("location", "вдома").put("owner", "CHARACTER").put("source_quote", "ти вдома"), "Ти вдома", "u0", now = 1_000, characterName = "Character 6")
-            .applyUserDelta(JSONObject().put("subject", "USER").put("location", "в дорозі").put("source_quote", "я в дорозі"), "я в дорозі", "u1", now = 2_000, characterName = "Character 6")
-        // Even if the decision model emits subject=USER with a proximity phrase ("біля Ксюші"), co-presence is established.
+            .applyUserDelta(JSONObject().put("subject", "CHARACTER").put("location", "вдома").put("owner", "CHARACTER").put("source_quote", "ти вдома"), "Ти вдома", "u0", now = 1_000, characterName = "Марина")
+            .applyUserDelta(JSONObject().put("subject", "USER").put("location", "в дорозі").put("source_quote", "я в дорозі"), "я в дорозі", "u1", now = 2_000, characterName = "Марина")
+        // Even if the decision model emits subject=USER with a proximity phrase ("біля Марини"), co-presence is established.
         val beside = separate.applyUserDelta(
-            JSONObject().put("subject", "USER").put("location", "біля Ксюші").put("source_quote", "я знаходжусь біля ксюші"),
-            "я знаходжусь біля ксюші", "u2", now = 3_000, characterName = "Character 6",
+            JSONObject().put("subject", "USER").put("location", "біля Марини").put("source_quote", "я знаходжусь біля марини"),
+            "я знаходжусь біля марини", "u2", now = 3_000, characterName = "Марина",
         )
         assertEquals("вдома", beside.sharedLocation)
         assertEquals("вдома", beside.userLocation)
         assertEquals("вдома", beside.characterLocation)
         assertTrue(beside.present.contains("user"))
-        val described = beside.describe("Character 6")
+        val described = beside.describe("Марина")
         assertTrue(described, described.contains("together in person right now"))
 
         // If Extraction applies scene with present = "the user", userLocation/sharedLocation also update over stale remote location.
@@ -124,10 +124,10 @@ class CharacterWorldPlaceTimeTest {
         // When the user later physically leaves, sharedLocation and user presence clear cleanly.
         val left = beside.applyUserDelta(
             JSONObject().put("subject", "USER").put("location", "на роботі").put("source_quote", "я поїхав на роботу"),
-            "я поїхав на роботу", "u3", now = 5_000, characterName = "Character 6",
+            "я поїхав на роботу", "u3", now = 5_000, characterName = "Марина",
         )
         assertEquals("", left.sharedLocation)
         assertFalse(left.present.contains("user"))
-        assertFalse(left.describe("Character 6").contains("together in person right now"))
+        assertFalse(left.describe("Марина").contains("together in person right now"))
     }
 }

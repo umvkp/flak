@@ -124,7 +124,7 @@ class ProactiveMessagingTest {
         assertTrue(body.toString().contains("[SKIP]"))
         // A notification from the character that opens this chat.
         val shown = Shadows.shadowOf(context.getSystemService(android.app.NotificationManager::class.java)).allNotifications
-        assertTrue(shown.any { it.extras.getString(androidx.core.app.NotificationCompat.EXTRA_TITLE) == "Character 2" })
+        assertTrue(shown.any { it.extras.getString(androidx.core.app.NotificationCompat.EXTRA_TITLE) == "Character2" })
     }
 
     @Test fun aCharacterWithAVoiceIsToldSoAndThatThisMessageIsText() = runBlocking {

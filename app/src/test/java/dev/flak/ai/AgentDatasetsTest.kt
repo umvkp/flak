@@ -44,7 +44,7 @@ class AgentDatasetsTest {
     }
 
     @Test fun numbersStayNumbersAndLeadingZerosStayText() = runBlocking {
-        datasets.import("chat-a", "people", csv("name;phone;age;code\nCharacter 12;0501234567;29;007\nОлег;+380671112233;31;42\n"))
+        datasets.import("chat-a", "people", csv("name;phone;age;code\nСофія;0501234567;29;007\nОлег;+380671112233;31;42\n"))
         val r = datasets.query("chat-a", "SELECT phone, typeof(phone), age + 1, code FROM people ORDER BY name DESC")
         val first = r.getJSONArray("rows").getJSONArray(0)
         assertEquals("0501234567", first.getString(0))

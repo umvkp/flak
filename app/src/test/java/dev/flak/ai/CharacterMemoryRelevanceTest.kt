@@ -183,8 +183,8 @@ class CharacterMemoryRelevanceTest {
         assertTrue("the same word in another case", MemoryRanker.related("кава", "каву"))
         assertTrue("two long words with the same start", MemoryRanker.related("роботі", "робота"))
         assertFalse(MemoryRanker.related("робиш", "роботі"))
-        val names = listOf("Character 1", "Олег")
-        assertEquals(listOf("роботі"), MemoryRanker.topicTokens("Зай я на роботі, Анюш", names))
+        val names = listOf("Марина", "Олег")
+        assertEquals(listOf("роботі"), MemoryRanker.topicTokens("Зай я на роботі, Марино", names))
         assertEquals("a word that only starts like her name stays", listOf("анюшина", "мама").filter { it in MemoryRanker.topicTokens("Анюшина мама", listOf("Аню")) }.size, 2)
         assertTrue("«Максиміліан» is not «Олег»", "максиміліан" in MemoryRanker.topicTokens("Максиміліан приїхав", names))
     }
