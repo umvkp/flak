@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
 </p>
 
+> **A more powerful web version — focused on autonomous agent workflows, minimal restrictions, and OSINT capabilities — is currently in development. Follow this account ([github.com/umvkp](https://github.com/umvkp)) for updates.**
+
 ---
 
 ## Overview
