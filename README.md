@@ -127,3 +127,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch, commit, and testing guideline
 ## License
 
 All rights reserved.
+
+FlaK is independently developed by an enthusiast. If you share, reference, or build upon ideas from this project, linking back to the original repository ([github.com/umvkp/flak](https://github.com/umvkp/flak)) is greatly appreciated.
