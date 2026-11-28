@@ -182,7 +182,7 @@ class ConversationHistoryToolsTest {
         assertEquals(3, txt.messages)
         assertTrue(txt.text.contains(long))
         assertTrue("a search finds a case ending", ConversationArchive.search(entries, "останнього", 5).getInt("matches") == 1)
-        assertTrue(ConversationArchive.sameWord("києві", "london"))
+        assertTrue(ConversationArchive.sameWord("осені", "осінь"))
         assertTrue(ConversationArchive.sameWord("пароля", "пароль"))
         assertFalse("a word that only starts the same is another word", ConversationArchive.sameWord("мама", "мамонта"))
         assertEquals(0, ConversationArchive.search(entries, "коротший", 5).getInt("matches").let { if (it == 1) 0 else it })
