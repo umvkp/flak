@@ -272,20 +272,20 @@ class RoomEngineTest {
     /** ROOM-11: her own message only — her name before it goes, a line she wrote for another member is cut. */
     @Test
     fun aMemberWritesOnlyHerOwnMessage() {
-        lines["Character 2"] = "Character 2: Я тут, привіт\nCharacter 1: А я теж тут!"
+        lines["Оксана"] = "Оксана: Я тут, привіт\nСофія: А я теж тут!"
         val c = room(autonomous = false)
-        val rows = say(c, "@Character 2 привіт")
-        assertEquals(listOf("Character 2"), speakers(rows))
+        val rows = say(c, "@Оксана привіт")
+        assertEquals(listOf("Оксана"), speakers(rows))
         assertEquals("Я тут, привіт", rows.last().text)
     }
 
     /** On its own, when the only other member has nothing to say, the room waits — it never picks the last speaker again. */
     @Test
     fun onItsOwnTheRoomWaitsWhenTheOthersHaveNothingToSay() {
-        lines["Character 2"] = RoomTurns.SKIP
+        lines["Оксана"] = RoomTurns.SKIP
         val c = room(autonomous = true)
-        val rows = say(c, "@Character 1 привіт")
-        assertEquals(listOf("Character 1"), speakers(rows))
+        val rows = say(c, "@Софія привіт")
+        assertEquals(listOf("Софія"), speakers(rows))
         assertFalse(c.id in rooms.talking.value)
     }
 
