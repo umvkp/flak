@@ -233,30 +233,32 @@ jobs:
           assert tap_first(root, "Characters", any_label="Characters")
           root = wait_for("02d_characters_list", timeout=10, any_label="New character")
           assert tap_first(root, "New character", any_label="New character")
-          root = wait_for("03_character_create", timeout=10, any_label="Create")
+          root = wait_for("03_character_create", timeout=10, cls="android.widget.EditText")
           time.sleep(1.0)
           shot("03_character_create.png")
           status.append("03_character_create: OK")
 
           # 4. Create character and open Character Chat
-          if not tap_first(root, "character-name-edit", cls="android.widget.EditText"):
-              assert tap_first(root, "character-name-label", any_sub="Name")
+          assert tap_first(root, "character-name-edit", cls="android.widget.EditText")
           time.sleep(0.8)
           adb("shell input text SmokeChar")
           time.sleep(0.8)
+          # Close soft keyboard via Back/IME hide only if IME is open, otherwise scroll down inside the sheet
           root = dump_ui("03b_typed_name")
-          if not find_nodes(root, any_label="Create"):
-              w, h = screen_size(root)
-              adb(f"shell input swipe {w // 2} {int(h * 0.72)} {w // 2} {int(h * 0.28)} 300")
+          w, h = screen_size(root)
+          for attempt in range(4):
+              if find_nodes(root, any_label="Create"):
+                  break
+              adb(f"shell input swipe {w // 2} {int(h * 0.72)} {w // 2} {int(h * 0.25)} 300")
               time.sleep(1.0)
-              root = dump_ui("03c_scrolled_create")
+              root = dump_ui(f"03c_scroll_{attempt}")
           assert tap_first(root, "Create character", any_label="Create")
           time.sleep(2.5)
           adb("shell input keyevent 4")
           root = wait_for("03d_characters_with_smokechar", timeout=15, any_sub="Continue the chat")
           assert tap_first(root, "Continue chat with SmokeChar", any_sub="Continue the chat")
-          time.sleep(2.5)
-          root = dump_ui("04_character_chat")
+          root = wait_for("04_character_chat", timeout=15, any_label="Open menu")
+          time.sleep(1.5)
           shot("04_character_chat.png")
           status.append("04_character_chat: OK")
 
