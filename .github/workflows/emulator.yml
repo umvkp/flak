@@ -126,7 +126,7 @@ jobs:
                   return None
               return tuple(map(int, m.groups()))
 
-          def find_nodes(root, *, text=None, text_sub=None, desc=None, desc_sub=None, cls=None, clickable=None):
+          def find_nodes(root, *, text=None, text_sub=None, desc=None, desc_sub=None, any_label=None, any_sub=None, cls=None, clickable=None):
               out = []
               for el in root.iter("node"):
                   t = el.attrib.get("text", "")
@@ -140,6 +140,10 @@ jobs:
                   if desc is not None and d != desc:
                       continue
                   if desc_sub is not None and desc_sub not in d:
+                      continue
+                  if any_label is not None and t != any_label and d != any_label:
+                      continue
+                  if any_sub is not None and any_sub not in t and any_sub not in d:
                       continue
                   if cls is not None and c != cls:
                       continue
@@ -175,6 +179,13 @@ jobs:
                   time.sleep(1.0)
               raise RuntimeError(f"Timed out waiting for {kw} on screen {name}")
 
+          def screen_size(root):
+              for el in root.iter("node"):
+                  b = parse_bounds(el.attrib.get("bounds"))
+                  if b and b[2] > 0 and b[3] > 0:
+                      return b[2], b[3]
+              return 320, 640
+
           apk = sys.argv[1]
           status = []
           adb("logcat -c", check=False)
@@ -194,55 +205,56 @@ jobs:
 
           root = dump_ui("00_launch")
           for btn_label in ("Allow", "ALLOW", "Close", "Закрити", "OK"):
-              if tap_first(root, f"dismiss:{btn_label}", text=btn_label) or tap_first(root, f"dismiss-desc:{btn_label}", desc=btn_label):
+              if tap_first(root, f"dismiss:{btn_label}", any_label=btn_label):
                   time.sleep(1.5)
                   root = dump_ui("00_after_dismiss")
 
           # 1. Main Chat
-          root = wait_for("01_main_chat", timeout=20, desc="Open menu")
+          root = wait_for("01_main_chat", timeout=20, any_label="Open menu")
           shot("01_main_chat.png")
           status.append("01_main_chat: OK")
 
           # 2. Settings (via Navigation Drawer)
-          assert tap_first(root, "Open menu", desc="Open menu")
-          root = wait_for("01b_drawer", timeout=10, desc="Settings")
-          assert tap_first(root, "Settings", desc="Settings")
-          root = wait_for("02_settings", timeout=10, text_sub="Settings")
+          assert tap_first(root, "Open menu", any_label="Open menu")
+          root = wait_for("01b_drawer", timeout=10, any_label="Settings")
+          assert tap_first(root, "Settings", any_label="Settings")
+          root = wait_for("02_settings", timeout=10, any_sub="Search settings")
           time.sleep(1.0)
           shot("02_settings.png")
           status.append("02_settings: OK")
 
           # Back to Main Chat
           adb("shell input keyevent 4")
-          root = wait_for("02b_back_to_chat", timeout=10, desc="Open menu")
+          root = wait_for("02b_back_to_chat", timeout=10, any_label="Open menu")
 
           # 3. Character Creation Sheet (Drawer -> Characters -> New character)
-          assert tap_first(root, "Open menu", desc="Open menu")
-          root = wait_for("02c_drawer", timeout=10, text="Characters")
-          assert tap_first(root, "Characters", text="Characters")
-          root = wait_for("02d_characters_list", timeout=10, text="New character")
-          assert tap_first(root, "New character", text="New character")
-          root = wait_for("03_character_create", timeout=10, text="Create")
+          assert tap_first(root, "Open menu", any_label="Open menu")
+          root = wait_for("02c_drawer", timeout=10, any_label="Characters")
+          assert tap_first(root, "Characters", any_label="Characters")
+          root = wait_for("02d_characters_list", timeout=10, any_label="New character")
+          assert tap_first(root, "New character", any_label="New character")
+          root = wait_for("03_character_create", timeout=10, any_label="Create")
           time.sleep(1.0)
           shot("03_character_create.png")
           status.append("03_character_create: OK")
 
           # 4. Create character and open Character Chat
           if not tap_first(root, "character-name-edit", cls="android.widget.EditText"):
-              assert tap_first(root, "character-name-label", text="Name")
+              assert tap_first(root, "character-name-label", any_sub="Name")
           time.sleep(0.8)
           adb("shell input text SmokeChar")
           time.sleep(0.8)
           root = dump_ui("03b_typed_name")
-          if not find_nodes(root, text="Create"):
-              adb("shell input swipe 540 1600 540 800 300")
+          if not find_nodes(root, any_label="Create"):
+              w, h = screen_size(root)
+              adb(f"shell input swipe {w // 2} {int(h * 0.72)} {w // 2} {int(h * 0.28)} 300")
               time.sleep(1.0)
               root = dump_ui("03c_scrolled_create")
-          assert tap_first(root, "Create character", text="Create")
+          assert tap_first(root, "Create character", any_label="Create")
           time.sleep(2.5)
           adb("shell input keyevent 4")
-          root = wait_for("03d_characters_with_smokechar", timeout=15, desc_sub="Continue the chat")
-          assert tap_first(root, "Continue chat with SmokeChar", desc_sub="Continue the chat")
+          root = wait_for("03d_characters_with_smokechar", timeout=15, any_sub="Continue the chat")
+          assert tap_first(root, "Continue chat with SmokeChar", any_sub="Continue the chat")
           time.sleep(2.5)
           root = dump_ui("04_character_chat")
           shot("04_character_chat.png")
