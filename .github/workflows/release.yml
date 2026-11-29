@@ -1,0 +1,137 @@
+name: Signed Release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.0"
+          if ! ls "$ANDROID_HOME"/build-tools/*/apksigner >/dev/null 2>&1; then
+            "$SDKM" "build-tools;36.0.0"
+          fi
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Read release version
+        id: meta
+        run: |
+          APP_NAME=$(grep -E '^APP_NAME=' version.properties | cut -d= -f2- | tr -d '\r')
+          VERSION=$(grep -E '^VERSION=' version.properties | cut -d= -f2- | tr -d '\r')
+          RELEASE_STATUS=$(grep -E '^RELEASE_STATUS=' version.properties | cut -d= -f2- | tr -d '\r' | tr '[:lower:]' '[:upper:]')
+          PRERELEASE=$(grep -E '^PRERELEASE=' version.properties | cut -d= -f2- | tr -d '\r')
+          VERSION_CODE=$(grep -E '^VERSION_CODE=' version.properties | cut -d= -f2- | tr -d '\r')
+          if [ "$RELEASE_STATUS" = "STABLE" ]; then
+            FULL_VERSION="$VERSION"
+          else
+            FULL_VERSION="${VERSION}-$(printf '%s' "$RELEASE_STATUS" | tr '[:upper:]' '[:lower:]').${PRERELEASE}"
+          fi
+          ARTIFACT_NAME="${APP_NAME}-${FULL_VERSION}-release"
+          {
+            echo "version_name=${FULL_VERSION}"
+            echo "version_code=${VERSION_CODE}"
+            echo "artifact_name=${ARTIFACT_NAME}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building ${ARTIFACT_NAME} (versionName=${FULL_VERSION}, versionCode=${VERSION_CODE})"
+
+      - name: Decode release keystore
+        env:
+          FLAK_KEYSTORE_BASE64: ${{ secrets.FLAK_KEYSTORE_BASE64 }}
+          FLAK_KEYSTORE_PASSWORD: ${{ secrets.FLAK_KEYSTORE_PASSWORD }}
+          FLAK_KEY_ALIAS: ${{ secrets.FLAK_KEY_ALIAS }}
+          FLAK_KEY_PASSWORD: ${{ secrets.FLAK_KEY_PASSWORD }}
+        run: |
+          for var in FLAK_KEYSTORE_BASE64 FLAK_KEYSTORE_PASSWORD FLAK_KEY_ALIAS FLAK_KEY_PASSWORD; do
+            eval "val=\${$var:-}"
+            if [ -z "$val" ]; then
+              echo "::error::Missing required signing secret: $var"
+              exit 1
+            fi
+          done
+          KS="$RUNNER_TEMP/flak-release.jks"
+          printf '%s' "$FLAK_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KS"
+          chmod 600 "$KS"
+          if [ ! -s "$KS" ]; then
+            echo "::error::Decoded keystore file is empty"
+            exit 1
+          fi
+          CERT_LINE=$(keytool -exportcert -rfc -keystore "$KS" -alias "$FLAK_KEY_ALIAS" -storepass:env FLAK_KEYSTORE_PASSWORD 2>/dev/null | openssl x509 -noout -fingerprint -sha256)
+          CERT_COLON=$(printf '%s' "$CERT_LINE" | sed -E 's/^[^=]+=//')
+          CERT_HEX=$(printf '%s' "$CERT_COLON" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "${#CERT_HEX}" -ne 64 ]; then
+            echo "::error::Failed to read keystore certificate SHA-256 fingerprint"
+            exit 1
+          fi
+          echo "KEYSTORE_SHA256=$CERT_HEX" >> "$GITHUB_ENV"
+          echo "KEYSTORE_SHA256_COLON=$CERT_COLON" >> "$GITHUB_ENV"
+          echo "Keystore certificate SHA-256: $CERT_COLON"
+
+      - name: Build signed release APK
+        env:
+          FLAK_KEYSTORE: ${{ runner.temp }}/flak-release.jks
+          FLAK_KEYSTORE_PASSWORD: ${{ secrets.FLAK_KEYSTORE_PASSWORD }}
+          FLAK_KEY_ALIAS: ${{ secrets.FLAK_KEY_ALIAS }}
+          FLAK_KEY_PASSWORD: ${{ secrets.FLAK_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Verify APK signature and metadata
+        env:
+          EXPECTED_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          EXPECTED_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          APK=$(ls -1 app/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1 || true)
+          if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+            echo "::error::Signed release APK not found in app/build/outputs/apk/release/"
+            exit 1
+          fi
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
+          printf '%s\n' "$VERIFY_OUT" | grep -E 'Verified using|Signer #[0-9]+ certificate SHA-256 digest:'
+          APK_HEX=$(printf '%s\n' "$VERIFY_OUT" | grep -E 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$APK_HEX" ] || [ "$APK_HEX" != "$KEYSTORE_SHA256" ]; then
+            echo "::error::APK certificate SHA-256 ($APK_HEX) does not match keystore SHA-256 ($KEYSTORE_SHA256)"
+            exit 1
+          fi
+          AAPT2=$(ls -1 "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$AAPT2" ]; then
+            BADGING=$("$AAPT2" dump badging "$APK" | awk 'NR==1 {print}')
+            echo "APK badging: $BADGING"
+            printf '%s\n' "$BADGING" | grep -q "versionCode='$EXPECTED_VERSION_CODE'"
+            printf '%s\n' "$BADGING" | grep -q "versionName='$EXPECTED_VERSION_NAME'"
+          fi
+          SIZE_BYTES=$(stat -c%s "$APK")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / (1024*1024)}")
+          echo "APK file: $(basename "$APK")"
+          echo "APK size: ${SIZE_BYTES} bytes (${SIZE_MB} MB)"
+          echo "versionName: ${EXPECTED_VERSION_NAME}"
+          echo "versionCode: ${EXPECTED_VERSION_CODE}"
+          echo "Verified certificate SHA-256: ${KEYSTORE_SHA256_COLON}"
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/flak-release.jks"
