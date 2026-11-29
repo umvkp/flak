@@ -78,6 +78,230 @@ jobs:
           disable-animations: false
           script: echo "AVD snapshot generated"
 
+      - name: Prepare emulator test scripts
+        shell: bash
+        run: |
+          cat <<'PY' > /tmp/smoke_test.py
+          import os
+          import re
+          import subprocess
+          import sys
+          import time
+          import xml.etree.ElementTree as ET
+
+          SCREENSHOTS = "emulator-artifacts/screenshots"
+          LOGS = "emulator-artifacts/logs"
+          PKG = "dev.flak.ai"
+
+          def run(cmd, check=True):
+              res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+              if check and res.returncode != 0:
+                  raise RuntimeError(f"Command failed ({res.returncode}): {cmd}\n{res.stdout}\n{res.stderr}")
+              return res
+
+          def adb(args, check=True):
+              return run(f"adb {args}", check=check)
+
+          def shot(filename):
+              path = os.path.join(SCREENSHOTS, filename)
+              with open(path, "wb") as f:
+                  res = subprocess.run("adb exec-out screencap -p", shell=True, stdout=f, stderr=subprocess.PIPE)
+                  if res.returncode != 0:
+                      raise RuntimeError(f"screencap failed: {res.stderr.decode(errors='ignore')}")
+              print(f"[smoke] Captured {path} ({os.path.getsize(path)} bytes)", flush=True)
+
+          def dump_ui(name, retries=4):
+              local = os.path.join(LOGS, f"{name}.xml")
+              for _ in range(retries):
+                  adb("shell uiautomator dump /sdcard/window_dump.xml", check=False)
+                  res = adb(f"pull /sdcard/window_dump.xml {local}", check=False)
+                  if res.returncode == 0 and os.path.exists(local) and os.path.getsize(local) > 0:
+                      return ET.parse(local).getroot()
+                  time.sleep(1.0)
+              raise RuntimeError(f"Failed to dump UI XML for {name}")
+
+          def parse_bounds(b):
+              m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b or "")
+              if not m:
+                  return None
+              return tuple(map(int, m.groups()))
+
+          def find_nodes(root, *, text=None, text_sub=None, desc=None, desc_sub=None, cls=None, clickable=None):
+              out = []
+              for el in root.iter("node"):
+                  t = el.attrib.get("text", "")
+                  d = el.attrib.get("content-desc", "")
+                  c = el.attrib.get("class", "")
+                  cl = el.attrib.get("clickable", "")
+                  if text is not None and t != text:
+                      continue
+                  if text_sub is not None and text_sub not in t:
+                      continue
+                  if desc is not None and d != desc:
+                      continue
+                  if desc_sub is not None and desc_sub not in d:
+                      continue
+                  if cls is not None and c != cls:
+                      continue
+                  if clickable is not None and cl != clickable:
+                      continue
+                  bounds = parse_bounds(el.attrib.get("bounds"))
+                  if bounds:
+                      out.append((el, bounds))
+              return out
+
+          def tap_bounds(bounds, label):
+              x1, y1, x2, y2 = bounds
+              cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+              print(f"[smoke] Tapping {label} at ({cx}, {cy}) bounds={bounds}", flush=True)
+              adb(f"shell input tap {cx} {cy}")
+
+          def tap_first(root, label, **kw):
+              matches = find_nodes(root, **kw)
+              if not matches:
+                  return False
+              tap_bounds(matches[0][1], label)
+              return True
+
+          def wait_for(name, timeout=20, **kw):
+              deadline = time.time() + timeout
+              while time.time() < deadline:
+                  try:
+                      last_root = dump_ui(name, retries=2)
+                      if find_nodes(last_root, **kw):
+                          return last_root
+                  except Exception:
+                      pass
+                  time.sleep(1.0)
+              raise RuntimeError(f"Timed out waiting for {kw} on screen {name}")
+
+          apk = sys.argv[1]
+          status = []
+          adb("logcat -c", check=False)
+          print(f"[smoke] Installing {apk}", flush=True)
+          adb(f'install -r "{apk}"')
+          adb(f"shell pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
+          adb(f"shell am start -W -n {PKG}/.MainActivity")
+
+          print("[smoke] Waiting 30 seconds after launch...", flush=True)
+          time.sleep(30)
+
+          pid_res = adb(f"shell pidof {PKG}", check=False)
+          pid = pid_res.stdout.strip()
+          print(f"[smoke] App pid after 30s: {pid!r}", flush=True)
+          if not pid:
+              raise RuntimeError(f"App process {PKG} is not running 30s after launch")
+
+          root = dump_ui("00_launch")
+          for btn_label in ("Allow", "ALLOW", "Close", "Закрити", "OK"):
+              if tap_first(root, f"dismiss:{btn_label}", text=btn_label) or tap_first(root, f"dismiss-desc:{btn_label}", desc=btn_label):
+                  time.sleep(1.5)
+                  root = dump_ui("00_after_dismiss")
+
+          # 1. Main Chat
+          root = wait_for("01_main_chat", timeout=20, desc="Open menu")
+          shot("01_main_chat.png")
+          status.append("01_main_chat: OK")
+
+          # 2. Settings (via Navigation Drawer)
+          assert tap_first(root, "Open menu", desc="Open menu")
+          root = wait_for("01b_drawer", timeout=10, desc="Settings")
+          assert tap_first(root, "Settings", desc="Settings")
+          root = wait_for("02_settings", timeout=10, text_sub="Settings")
+          time.sleep(1.0)
+          shot("02_settings.png")
+          status.append("02_settings: OK")
+
+          # Back to Main Chat
+          adb("shell input keyevent 4")
+          root = wait_for("02b_back_to_chat", timeout=10, desc="Open menu")
+
+          # 3. Character Creation Sheet (Drawer -> Characters -> New character)
+          assert tap_first(root, "Open menu", desc="Open menu")
+          root = wait_for("02c_drawer", timeout=10, text="Characters")
+          assert tap_first(root, "Characters", text="Characters")
+          root = wait_for("02d_characters_list", timeout=10, text="New character")
+          assert tap_first(root, "New character", text="New character")
+          root = wait_for("03_character_create", timeout=10, text="Create")
+          time.sleep(1.0)
+          shot("03_character_create.png")
+          status.append("03_character_create: OK")
+
+          # 4. Create character and open Character Chat
+          if not tap_first(root, "character-name-edit", cls="android.widget.EditText"):
+              assert tap_first(root, "character-name-label", text="Name")
+          time.sleep(0.8)
+          adb("shell input text SmokeChar")
+          time.sleep(0.8)
+          root = dump_ui("03b_typed_name")
+          if not find_nodes(root, text="Create"):
+              adb("shell input swipe 540 1600 540 800 300")
+              time.sleep(1.0)
+              root = dump_ui("03c_scrolled_create")
+          assert tap_first(root, "Create character", text="Create")
+          time.sleep(2.5)
+          adb("shell input keyevent 4")
+          root = wait_for("03d_characters_with_smokechar", timeout=15, desc_sub="Continue the chat")
+          assert tap_first(root, "Continue chat with SmokeChar", desc_sub="Continue the chat")
+          time.sleep(2.5)
+          root = dump_ui("04_character_chat")
+          shot("04_character_chat.png")
+          status.append("04_character_chat: OK")
+
+          lc = adb("logcat -d", check=False).stdout
+          with open(os.path.join(LOGS, "logcat_smoke.txt"), "w", encoding="utf-8") as f:
+              f.write(lc)
+
+          fatal_hits = len(re.findall(r"FATAL EXCEPTION", lc))
+          anr_hits = len(re.findall(r"ANR in " + re.escape(PKG), lc))
+          pid_end = adb(f"shell pidof {PKG}", check=False).stdout.strip()
+
+          summary = "\n".join(status + [
+              f"pid_after_30s={pid}",
+              f"pid_after_walkthrough={pid_end}",
+              f"fatal_exceptions={fatal_hits}",
+              f"anr_hits={anr_hits}",
+          ])
+          with open(os.path.join(LOGS, "smoke_summary.txt"), "w", encoding="utf-8") as f:
+              f.write(summary + "\n")
+          print(summary, flush=True)
+
+          if fatal_hits > 0 or anr_hits > 0 or not pid_end:
+              raise RuntimeError(f"Smoke check failed: fatal={fatal_hits}, anr={anr_hits}, pid_end={pid_end!r}")
+          PY
+
+          cat <<'SH' > /tmp/run_emulator_suite.sh
+          #!/usr/bin/env bash
+          set -u
+          mkdir -p emulator-artifacts/screenshots emulator-artifacts/logs
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "Using APK: $APK"
+
+          PYTHONUNBUFFERED=1 python3 /tmp/smoke_test.py "$APK"
+          SMOKE_RC=$?
+
+          if [ ! -f emulator-artifacts/logs/logcat_smoke.txt ]; then
+            adb logcat -d > emulator-artifacts/logs/logcat_smoke.txt || true
+            adb exec-out screencap -p > emulator-artifacts/screenshots/99_failure.png || true
+            adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/window_dump.xml emulator-artifacts/logs/99_failure.xml >/dev/null 2>&1 || true
+          fi
+
+          echo "Resetting app state and running connectedDebugAndroidTest..."
+          adb shell pm clear dev.flak.ai || true
+          adb logcat -c || true
+
+          ./gradlew --no-daemon :app:connectedDebugAndroidTest --continue
+          INSTR_RC=$?
+
+          adb logcat -d > emulator-artifacts/logs/logcat_androidTest.txt || true
+          echo "SMOKE_RC=$SMOKE_RC INSTR_RC=$INSTR_RC"
+          if [ "$SMOKE_RC" -ne 0 ] || [ "$INSTR_RC" -ne 0 ]; then
+            exit 1
+          fi
+          SH
+          chmod +x /tmp/run_emulator_suite.sh
+
       - name: Smoke test and connectedDebugAndroidTest
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
@@ -89,230 +313,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            mkdir -p emulator-artifacts/screenshots emulator-artifacts/logs
-            APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-            echo "Using APK: $APK"
-
-            cat <<'PY' > /tmp/smoke_test.py
-            import os
-            import re
-            import subprocess
-            import sys
-            import time
-            import xml.etree.ElementTree as ET
-
-            SCREENSHOTS = "emulator-artifacts/screenshots"
-            LOGS = "emulator-artifacts/logs"
-            PKG = "dev.flak.ai"
-
-            def run(cmd, check=True):
-                res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-                if check and res.returncode != 0:
-                    raise RuntimeError(f"Command failed ({res.returncode}): {cmd}\n{res.stdout}\n{res.stderr}")
-                return res
-
-            def adb(args, check=True):
-                return run(f"adb {args}", check=check)
-
-            def shot(filename):
-                path = os.path.join(SCREENSHOTS, filename)
-                with open(path, "wb") as f:
-                    res = subprocess.run("adb exec-out screencap -p", shell=True, stdout=f, stderr=subprocess.PIPE)
-                    if res.returncode != 0:
-                        raise RuntimeError(f"screencap failed: {res.stderr.decode(errors='ignore')}")
-                print(f"[smoke] Captured {path} ({os.path.getsize(path)} bytes)", flush=True)
-
-            def dump_ui(name, retries=4):
-                local = os.path.join(LOGS, f"{name}.xml")
-                for attempt in range(retries):
-                    adb("shell uiautomator dump /sdcard/window_dump.xml", check=False)
-                    res = adb(f"pull /sdcard/window_dump.xml {local}", check=False)
-                    if res.returncode == 0 and os.path.exists(local) and os.path.getsize(local) > 0:
-                        return ET.parse(local).getroot()
-                    time.sleep(1.0)
-                raise RuntimeError(f"Failed to dump UI XML for {name}")
-
-            def parse_bounds(b):
-                m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b or "")
-                if not m:
-                    return None
-                return tuple(map(int, m.groups()))
-
-            def find_nodes(root, *, text=None, text_sub=None, desc=None, desc_sub=None, cls=None, clickable=None):
-                out = []
-                for el in root.iter("node"):
-                    t = el.attrib.get("text", "")
-                    d = el.attrib.get("content-desc", "")
-                    c = el.attrib.get("class", "")
-                    cl = el.attrib.get("clickable", "")
-                    if text is not None and t != text:
-                        continue
-                    if text_sub is not None and text_sub not in t:
-                        continue
-                    if desc is not None and d != desc:
-                        continue
-                    if desc_sub is not None and desc_sub not in d:
-                        continue
-                    if cls is not None and c != cls:
-                        continue
-                    if clickable is not None and cl != clickable:
-                        continue
-                    bounds = parse_bounds(el.attrib.get("bounds"))
-                    if bounds:
-                        out.append((el, bounds))
-                return out
-
-            def tap_bounds(bounds, label):
-                x1, y1, x2, y2 = bounds
-                cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-                print(f"[smoke] Tapping {label} at ({cx}, {cy}) bounds={bounds}", flush=True)
-                adb(f"shell input tap {cx} {cy}")
-
-            def tap_first(root, label, **kw):
-                matches = find_nodes(root, **kw)
-                if not matches:
-                    return False
-                tap_bounds(matches[0][1], label)
-                return True
-
-            def wait_for(name, timeout=20, **kw):
-                deadline = time.time() + timeout
-                last_root = None
-                while time.time() < deadline:
-                    try:
-                        last_root = dump_ui(name, retries=2)
-                        if find_nodes(last_root, **kw):
-                            return last_root
-                    except Exception:
-                        pass
-                    time.sleep(1.0)
-                raise RuntimeError(f"Timed out waiting for {kw} on screen {name}")
-
-            apk = sys.argv[1]
-            status = []
-            adb("logcat -c", check=False)
-            print(f"[smoke] Installing {apk}", flush=True)
-            adb(f'install -r "{apk}"')
-            adb(f"shell pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
-            adb(f"shell am start -W -n {PKG}/.MainActivity")
-
-            print("[smoke] Waiting 30 seconds after launch...", flush=True)
-            time.sleep(30)
-
-            pid_res = adb(f"shell pidof {PKG}", check=False)
-            pid = pid_res.stdout.strip()
-            print(f"[smoke] App pid after 30s: {pid!r}", flush=True)
-            if not pid:
-                raise RuntimeError(f"App process {PKG} is not running 30s after launch")
-
-            # Dismiss any initial system permission or What's New dialog if present
-            root = dump_ui("00_launch")
-            for btn_label in ("Allow", "ALLOW", "Close", "Закрити", "OK"):
-                if tap_first(root, f"dismiss:{btn_label}", text=btn_label) or tap_first(root, f"dismiss-desc:{btn_label}", desc=btn_label):
-                    time.sleep(1.5)
-                    root = dump_ui("00_after_dismiss")
-
-            # 1. Main Chat
-            root = wait_for("01_main_chat", timeout=20, desc="Open menu")
-            shot("01_main_chat.png")
-            status.append("01_main_chat: OK")
-
-            # 2. Settings (via Navigation Drawer)
-            assert tap_first(root, "Open menu", desc="Open menu")
-            root = wait_for("01b_drawer", timeout=10, desc="Settings")
-            assert tap_first(root, "Settings", desc="Settings")
-            root = wait_for("02_settings", timeout=10, text_sub="Settings")
-            time.sleep(1.0)
-            shot("02_settings.png")
-            status.append("02_settings: OK")
-
-            # Back to Main Chat
-            adb("shell input keyevent 4")
-            root = wait_for("02b_back_to_chat", timeout=10, desc="Open menu")
-
-            # 3. Character Creation Sheet (Drawer -> Characters -> New character)
-            assert tap_first(root, "Open menu", desc="Open menu")
-            root = wait_for("02c_drawer", timeout=10, text="Characters")
-            assert tap_first(root, "Characters", text="Characters")
-            root = wait_for("02d_characters_list", timeout=10, text="New character")
-            assert tap_first(root, "New character", text="New character")
-            root = wait_for("03_character_create", timeout=10, text="Create")
-            time.sleep(1.0)
-            shot("03_character_create.png")
-            status.append("03_character_create: OK")
-
-            # 4. Create character and open Character Chat
-            if not tap_first(root, "character-name-edit", cls="android.widget.EditText"):
-                assert tap_first(root, "character-name-label", text="Name")
-            time.sleep(0.8)
-            adb("shell input text SmokeChar")
-            time.sleep(0.8)
-            root = dump_ui("03b_typed_name")
-            if not find_nodes(root, text="Create"):
-                adb("shell input swipe 540 1600 540 800 300")
-                time.sleep(1.0)
-                root = dump_ui("03c_scrolled_create")
-            assert tap_first(root, "Create character", text="Create")
-            time.sleep(2.5)
-            # Navigate back from CharacterDetailRoute to Characters list and open chat with SmokeChar
-            adb("shell input keyevent 4")
-            root = wait_for("03d_characters_with_smokechar", timeout=15, desc_sub="Continue the chat")
-            assert tap_first(root, "Continue chat with SmokeChar", desc_sub="Continue the chat")
-            time.sleep(2.5)
-            root = dump_ui("04_character_chat")
-            shot("04_character_chat.png")
-            status.append("04_character_chat: OK")
-
-            # Final logcat & process check
-            lc = adb("logcat -d", check=False).stdout
-            with open(os.path.join(LOGS, "logcat_smoke.txt"), "w", encoding="utf-8") as f:
-                f.write(lc)
-
-            fatal_hits = len(re.findall(r"FATAL EXCEPTION", lc))
-            anr_hits = len(re.findall(r"ANR in " + re.escape(PKG), lc))
-            pid_end = adb(f"shell pidof {PKG}", check=False).stdout.strip()
-
-            summary = "\n".join(status + [
-                f"pid_after_30s={pid}",
-                f"pid_after_walkthrough={pid_end}",
-                f"fatal_exceptions={fatal_hits}",
-                f"anr_hits={anr_hits}",
-            ])
-            with open(os.path.join(LOGS, "smoke_summary.txt"), "w", encoding="utf-8") as f:
-                f.write(summary + "\n")
-            print(summary, flush=True)
-
-            if fatal_hits > 0 or anr_hits > 0 or not pid_end:
-                raise RuntimeError(f"Smoke check failed: fatal={fatal_hits}, anr={anr_hits}, pid_end={pid_end!r}")
-            PY
-
-            set +e
-            PYTHONUNBUFFERED=1 python3 /tmp/smoke_test.py "$APK"
-            SMOKE_RC=$?
-            set -e
-
-            if [ ! -f emulator-artifacts/logs/logcat_smoke.txt ]; then
-              adb logcat -d > emulator-artifacts/logs/logcat_smoke.txt || true
-              adb exec-out screencap -p > emulator-artifacts/screenshots/99_failure.png || true
-              adb shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || true
-              adb pull /sdcard/window_dump.xml emulator-artifacts/logs/99_failure.xml >/dev/null 2>&1 || true
-            fi
-
-            echo "Resetting app state and running connectedDebugAndroidTest..."
-            adb shell pm clear dev.flak.ai || true
-            adb logcat -c || true
-
-            set +e
-            ./gradlew --no-daemon :app:connectedDebugAndroidTest --continue
-            INSTR_RC=$?
-            set -e
-
-            adb logcat -d > emulator-artifacts/logs/logcat_androidTest.txt || true
-            echo "SMOKE_RC=$SMOKE_RC INSTR_RC=$INSTR_RC"
-            if [ "$SMOKE_RC" -ne 0 ] || [ "$INSTR_RC" -ne 0 ]; then
-              exit 1
-            fi
+          script: bash /tmp/run_emulator_suite.sh
 
       - name: Upload Emulator Artifacts
         uses: actions/upload-artifact@v4
