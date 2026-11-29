@@ -108,9 +108,12 @@ class CharacterQualityEvalCapture {
         val photosDir = File(outDir, "photos").apply { mkdirs() }
         val progressFile = System.getenv("EVAL_PROGRESS_FILE")?.takeIf { it.isNotBlank() }?.let(::File)
 
-        val textModelId = System.getenv("EVAL_TEXT_MODEL")?.takeIf { it.isNotBlank() } ?: "google/gemini-3.8-flash"
-        val imageModelId = System.getenv("EVAL_IMAGE_MODEL")?.takeIf { it.isNotBlank() } ?: "bytedance-seed/seedream-5-5"
-        val judgeModelId = System.getenv("EVAL_JUDGE_MODEL")?.takeIf { it.isNotBlank() } ?: "anthropic/claude-sonnet-5.5"
+        val textModelId = System.getenv("EVAL_TEXT_MODEL")?.trim().orEmpty()
+        val imageModelId = System.getenv("EVAL_IMAGE_MODEL")?.trim().orEmpty()
+        val judgeModelId = System.getenv("EVAL_JUDGE_MODEL")?.trim().orEmpty()
+        require(textModelId.isNotEmpty()) { "EVAL_TEXT_MODEL is required" }
+        require(imageModelId.isNotEmpty()) { "EVAL_IMAGE_MODEL is required" }
+        require(judgeModelId.isNotEmpty()) { "EVAL_JUDGE_MODEL is required" }
         val maxPaid = (System.getenv("EVAL_MAX_PAID")?.toIntOrNull() ?: 20).coerceIn(1, 20)
         val maxPolls = (System.getenv("EVAL_MAX_POLLS")?.toIntOrNull() ?: 60).coerceIn(1, 120)
 

@@ -5,16 +5,16 @@ on:
     inputs:
       text_model:
         description: "OpenRouter chat model for characters"
-        required: false
-        default: "google/gemini-3.8-flash"
+        required: true
+        type: string
       image_model:
         description: "OpenRouter image generation model"
-        required: false
-        default: "bytedance-seed/seedream-5-5"
+        required: true
+        type: string
       judge_model:
         description: "OpenRouter vision+text judge model"
-        required: false
-        default: "anthropic/claude-sonnet-5.5"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -52,25 +52,32 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq p7zip-full >/dev/null
 
-      - name: Validate eval secrets
+      - name: Validate eval secrets and inputs
         env:
           HAS_OR: ${{ secrets.OPENROUTER_API_KEY != '' }}
           HAS_PW: ${{ secrets.EVAL_ARCHIVE_PASSWORD != '' }}
+          IN_TEXT: ${{ github.event.inputs.text_model }}
+          IN_IMAGE: ${{ github.event.inputs.image_model }}
+          IN_JUDGE: ${{ github.event.inputs.judge_model }}
         run: |
           if [ "$HAS_OR" != "true" ] || [ "$HAS_PW" != "true" ]; then
             echo "[eval] missing required repository secrets"
             exit 1
           fi
-          echo "[eval] secrets validated"
+          if [ -z "$IN_TEXT" ] || [ -z "$IN_IMAGE" ] || [ -z "$IN_JUDGE" ]; then
+            echo "[eval] missing required model inputs (text_model, image_model, judge_model)"
+            exit 1
+          fi
+          echo "[eval] secrets and inputs validated"
 
       - name: Run compact 17/20 live character eval (safe progress only)
         id: run_eval
         env:
           FLAK_LIVE_EVAL: "1"
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          EVAL_TEXT_MODEL: ${{ github.event.inputs.text_model || 'google/gemini-3.8-flash' }}
-          EVAL_IMAGE_MODEL: ${{ github.event.inputs.image_model || 'bytedance-seed/seedream-5-5' }}
-          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model || 'anthropic/claude-sonnet-5.5' }}
+          EVAL_TEXT_MODEL: ${{ github.event.inputs.text_model }}
+          EVAL_IMAGE_MODEL: ${{ github.event.inputs.image_model }}
+          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
           EVAL_MAX_PAID: "20"
           EVAL_MAX_POLLS: "60"
         run: |
