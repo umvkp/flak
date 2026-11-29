@@ -192,6 +192,7 @@ jobs:
           print(f"[smoke] Installing {apk}", flush=True)
           adb(f'install -r "{apk}"')
           adb(f"shell pm grant {PKG} android.permission.POST_NOTIFICATIONS", check=False)
+          time.sleep(5)
           adb(f"shell am start -W -n {PKG}/.MainActivity")
 
           print("[smoke] Waiting 30 seconds after launch...", flush=True)
@@ -243,19 +244,31 @@ jobs:
           time.sleep(0.8)
           adb("shell input text SmokeChar")
           time.sleep(0.8)
-          # Close soft keyboard via Back/IME hide only if IME is open, otherwise scroll down inside the sheet
+          ime = adb("shell dumpsys input_method", check=False).stdout
+          if "mInputShown=true" in ime:
+              print("[smoke] Dismissing soft keyboard", flush=True)
+              adb("shell input keyevent 4")
+              time.sleep(1.0)
           root = dump_ui("03b_typed_name")
-          w, h = screen_size(root)
-          for attempt in range(4):
+          for attempt in range(6):
               if find_nodes(root, any_label="Create"):
                   break
-              adb(f"shell input swipe {w // 2} {int(h * 0.72)} {w // 2} {int(h * 0.25)} 300")
+              scrolls = find_nodes(root, cls="android.widget.ScrollView")
+              if scrolls:
+                  sx1, sy1, sx2, sy2 = scrolls[0][1]
+                  cx = (sx1 + sx2) // 2
+                  y_from = sy1 + int((sy2 - sy1) * 0.80)
+                  y_to = sy1 + int((sy2 - sy1) * 0.20)
+              else:
+                  w, h = screen_size(root)
+                  cx, y_from, y_to = w // 2, int(h * 0.65), int(h * 0.25)
+              adb(f"shell input swipe {cx} {y_from} {cx} {y_to} 350")
               time.sleep(1.0)
               root = dump_ui(f"03c_scroll_{attempt}")
           assert tap_first(root, "Create character", any_label="Create")
-          time.sleep(2.5)
+          root = wait_for("03d_character_detail", timeout=15, any_label="Save")
           adb("shell input keyevent 4")
-          root = wait_for("03d_characters_with_smokechar", timeout=15, any_sub="Continue the chat")
+          root = wait_for("03e_characters_with_smokechar", timeout=15, any_sub="Continue the chat")
           assert tap_first(root, "Continue chat with SmokeChar", any_sub="Continue the chat")
           root = wait_for("04_character_chat", timeout=15, any_label="Open menu")
           time.sleep(1.5)
