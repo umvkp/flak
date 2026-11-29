@@ -208,6 +208,8 @@ constructor(
                 dao.save(a.copy(instructionVersion = nextVersion, updated = System.currentTimeMillis()))
                 notices.post(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_saved))
                 done()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 notices.post(e.message ?: dev.flak.ai.data.AppLanguageSettings.text(context, R.string.agents_invalid_data))
             }
