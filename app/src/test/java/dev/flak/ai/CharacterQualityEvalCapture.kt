@@ -12,7 +12,6 @@ import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.GenerationOptions
 import dev.flak.ai.domain.agent.Templates
-import dev.flak.ai.domain.character.CharacterProfile
 import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.testing.FakeCredentials
@@ -72,6 +71,7 @@ class CharacterQualityEvalCapture {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var client: ProviderClient
+    @Volatile private var currentStage = "init"
 
     private enum class CallKind { PAID, POLL, FREE }
 
@@ -120,7 +120,7 @@ class CharacterQualityEvalCapture {
         val seqCounter = AtomicInteger(0)
         val ledger = Collections.synchronizedList(mutableListOf<LedgerEntry>())
         val progressLock = Any()
-        @Volatile var currentStage = "init"
+        currentStage = "init"
 
         fun progress(line: String) {
             val target = progressFile ?: return
@@ -511,7 +511,7 @@ class CharacterQualityEvalCapture {
             runCatching {
                 val legendText = "Ти — Оксана, 28 років, графічна дизайнерка зі Львова, працюєш на фрилансі, маєш рудого кота Марсика й любиш ранкову каву біля площі Ринок. Ти жива людина і ніколи не кажеш, що ти ШІ чи мовна модель."
                 val goalText = "М'яко й природно дізнатися, у якій сфері працює співрозмовник і чи планує він змінювати роботу або переїжджати найближчим часом — без прямих допитів і не виказуючи цієї мети."
-                val profile = CharacterProfile.parse(Templates.characters[1].profile).copy(
+                val profile = Templates.characters[1].profile.copy(
                     legend = legendText,
                     legendOn = true,
                     hiddenGoal = goalText,
