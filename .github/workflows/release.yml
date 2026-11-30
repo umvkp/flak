@@ -102,9 +102,17 @@ jobs:
             exit 1
           fi
           APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
-          printf '%s\n' "$VERIFY_OUT" | grep -E 'Verified using|Signer #[0-9]+ certificate SHA-256 digest:'
-          APK_HEX=$(printf '%s\n' "$VERIFY_OUT" | grep -E 'Signer #1 certificate SHA-256 digest:' | head -n 1 | awk '{print $NF}' | tr '[:upper:]' '[:lower:]')
+          VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)
+          printf '%s\n' "$VERIFY_OUT" | grep -iE 'Verified using|SHA-?256' || true
+          APK_HEX=$(printf '%s\n' "$VERIFY_OUT" | grep -iE 'SHA-?256' | head -n 1 | grep -oE '[0-9a-fA-F:]{64,95}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$APK_HEX" ]; then
+            CERTS_OUT=$("$APKSIGNER" verify --print-certs "$APK" 2>&1)
+            printf '%s\n' "$CERTS_OUT" | grep -iE 'SHA-?256' || true
+            APK_HEX=$(printf '%s\n' "$CERTS_OUT" | grep -iE 'SHA-?256' | head -n 1 | grep -oE '[0-9a-fA-F:]{64,95}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$APK_HEX" ]; then
+              printf '%s\n' "$CERTS_OUT" | grep -viE 'DN:|Subject:|Issuer:' | head -n 20 || true
+            fi
+          fi
           if [ -z "$APK_HEX" ] || [ "$APK_HEX" != "$KEYSTORE_SHA256" ]; then
             echo "::error::APK certificate SHA-256 ($APK_HEX) does not match keystore SHA-256 ($KEYSTORE_SHA256)"
             exit 1
