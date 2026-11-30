@@ -918,20 +918,40 @@ constructor(
             .filter { it.second.isNotBlank() }.joinToString("\n") { "${it.first}: ${it.second.trim().take(if (it.first.startsWith("Instructions")) SAVED_INSTRUCTIONS_CHARS else 600)}" }
     }
 
+    /** Synchronously updates CharacterWorld when a turn explicitly states a location transition (without waiting for async extraction). */
+    suspend fun recordTurnTransitions(scope: ConversationScope.CharacterChat, lastUser: Message?, reply: Message?) {
+        val current = visual.state(scope.conversation.id)
+        val clearedAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
+        var world = dev.flak.ai.domain.context.CharacterWorld.parse(current?.world).sinceClear(clearedAt)
+        val started = world
+        if (lastUser != null && lastUser.text.isNotBlank()) {
+            world = world.applyTransitionFromText(lastUser.text, lastUser.id, "USER", lastUser.created)
+        }
+        val completedReply = reply?.takeIf { it.role == "assistant" && it.text.isNotBlank() && !dev.flak.ai.domain.outOfRole(it) }
+        if (completedReply != null) {
+            world = world.applyTransitionFromText(completedReply.text, completedReply.id, "CHARACTER", completedReply.created)
+        }
+        if (world != started) {
+            visual.upsertWorld(scope.conversation.id, scope.character.id, world.toJson())
+        }
+    }
+
     /** Extraction is due every few user turns, or when the user states something memorable. */
-    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false, afterDecline: Boolean = false): Boolean {
+    fun extractionDue(userTurnsSinceLast: Int, lastUserText: String, afterMediaFailure: Boolean = false, afterDecline: Boolean = false, lastReplyText: String = ""): Boolean {
         // «Я люблю тебе» / "I love you" is affection, not a fact about the user: a cue only when the
         // liking is not aimed straight at the addressee. Before, a companion chat where the user says
         // it often made the paid extraction due every turn; the regular cadence still covers it.
         val cue = Regex("(?iu)(запам.ятай|remember|мій улюблен|моя улюблен|my favou?rite|(?:я люблю|i love|i like)(?![^\\p{L}]*(?:тебе|тебя|вас|you|u|ya)(?![\\p{L}]))|мене звати|my name|я живу|i live|мій день народження|my birthday|я працюю|i work)")
         val emotionalCue = Regex("(?iu)(?<![\\p{L}])(вибач\\p{L}*|пробач\\p{L}*|прост[иь]\\p{L}*|sorry|apologiz\\p{L}*|образ\\p{L}*|обид\\p{L}*|боляче|больно|не\\s+хочу|не\\s+зараз|зупинис\\p{L}*|остановис\\p{L}*|помирим\\p{L}*|сварк\\p{L}*|ссор\\p{L}*)(?![\\p{L}])")
+        val transitionCue = dev.flak.ai.domain.context.CharacterWorld.TRANSITION_CUE.containsMatchIn(lastUserText) ||
+            dev.flak.ai.domain.context.CharacterWorld.TRANSITION_CUE.containsMatchIn(lastReplyText)
         // The reply right after a failed or refused media action is judged while it is the latest
         // reply and the failure is still in the window. Judged turns later, only the latest reply was
         // checked for being out of role, the failure had left the window, and «I can't, it's against
         // my principles» became the character's boundary (LongDialogBacktest).
         // A reply that declines the user is judged while it is the latest one (DeclineCue): judged up
         // to four turns later, an unrecognised refusal was replayed as the character's line meanwhile.
-        return afterMediaFailure || afterDecline || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText) || (userTurnsSinceLast >= 2 && emotionalCue.containsMatchIn(lastUserText))
+        return afterMediaFailure || afterDecline || transitionCue || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText) || (userTurnsSinceLast >= 2 && emotionalCue.containsMatchIn(lastUserText))
     }
 
     /**

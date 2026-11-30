@@ -121,7 +121,10 @@ class TextTimePlaceContinuityTest {
             ),
         )
         val onSource = assembler.assemble(chat.id, ContextAssembler.Options(model = "test", now = now))
-        assertFalse("Do not duplicate SHARED_WORLD for the exact turn that set it: ${onSource.system}", onSource.system.contains("Current scene:"))
+        assertFalse(
+            "Do not duplicate SHARED_WORLD for the exact turn that set it: ${onSource.system}",
+            onSource.system.contains("Current scene") || onSource.system.contains("в аптеці"),
+        )
     }
 
     @Test
@@ -188,6 +191,17 @@ class TextTimePlaceContinuityTest {
     @Test
     fun transitionTriggersImmediatelyUpdateWorldAndMarkExtractionDue() = runBlocking {
         assertTrue(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Я вже прийшла додому"))
+        assertTrue(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Ну як ти?", lastReplyText = "Я пішла в салон"))
+
+        val base = CharacterWorld(characterLocation = "в аптеці", characterActivity = "рахує таблетки", updated = now - 10_000L)
+        val ignored = base.applyTransitionFromText("Якщо піду додому, напишу", "m_cond", "CHARACTER", now - 5_000L)
+        assertEquals("Conditional transition must not overwrite world", "в аптеці", ignored.characterLocation)
+        assertEquals("рахує таблетки", ignored.characterActivity)
+
+        val moved = base.applyTransitionFromText("Я вже прийшла додому, скидаю куртку", "m_home", "CHARACTER", now - 4_000L)
+        assertEquals("вдома", moved.characterLocation)
+        assertEquals("", moved.characterActivity)
+
         replyText = "Я вже прийшла додому, скидаю куртку."
         dao.save(Message(conversationId = chat.id, role = "user", text = "Ти вже вдома?", created = now - 1_000L))
         withTimeout(20_000L) {

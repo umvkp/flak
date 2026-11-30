@@ -125,6 +125,20 @@ data class CharacterWorld(
     /** «Now» after the last clear, next to her photo delivered at [photoAt] and after a pause since [lastMessageAt]. */
     fun now(photoAt: Long, lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).since(photoAt).afterPause(lastMessageAt, now)
 
+    /** Text-chat «now»: preserves location, clothing and activity across delivered photos until a pause or transition changes them. */
+    fun forChat(lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).afterPause(lastMessageAt, now)
+
+    /** Immediately updates world location when an explicit non-hypothetical movement transition appears in chat text. */
+    fun applyTransitionFromText(text: String, messageId: String, speaker: String, at: Long): CharacterWorld {
+        if (text.isBlank() || at < updated) return this
+        if (CONDITIONAL_TRANSITION_RX.containsMatchIn(text)) return this
+        val allowSpeaker = speaker == "CHARACTER" || (speaker == "USER" && SECOND_PERSON_TRANSITION_RX.containsMatchIn(text))
+        if (!allowSpeaker) return this
+        val target = extractTransitionLocation(text) ?: return this
+        if (target.equals(characterLocation, ignoreCase = true)) return this
+        return applyScene(JSONObject().put("location", target), messageId, speaker, at)
+    }
+
     fun describe(characterName: String): String {
         val who = characterName.ifBlank { "the Character" }
         fun place(location: String, owner: String) =
@@ -222,6 +236,38 @@ data class CharacterWorld(
 
     companion object {
         val OWNERS = setOf("USER", "CHARACTER", "SHARED", "OTHER")
+        val TRANSITION_CUE = Regex(
+            "(?iu)(?<![\\p{L}])(" +
+                "прийш(?:ла|ов)|приїх(?:ала|ав)|піш(?:ла|ов)|вийш(?:ла|ов)|зайш(?:ла|ов)|поверн(?:улася|увся)|поїх(?:ала|ав)|" +
+                "приш(?:ла|ёл)|приех(?:ала|ал)|уш(?:ла|ёл)|выш(?:ла|ел)|заш(?:ла|ёл)|вернул(?:ась|ся)|поех(?:ала|ал)|" +
+                "вже\\s+(?:вдома|дома|на\\s+місці|в\\s+салоні|в\\s+офісі|на\\s+кухні|на\\s+роботі)|" +
+                "(?:got|arrived|came|went|walked)\\s+(?:home|back\\s+home|into|to|out\\s+to)" +
+                ")(?![\\p{L}])",
+        )
+        private val HOME_ARRIVAL_RX = Regex(
+            "(?iu)(?<![\\p{L}])(" +
+                "(?:прийш(?:ла|ов)|приїх(?:ала|ав)|поверн(?:улася|увся)|приш(?:ла|ёл)|приех(?:ала|ал)|вернул(?:ась|ся)|вже|уже)\\s+(?:додому|вдома|дома|домой)|" +
+                "(?:got|arrived|came|back)\\s+home" +
+                ")(?![\\p{L}])",
+        )
+        private val MOVE_TO_RX = Regex(
+            "(?iu)(?<![\\p{L}])(?:прийш(?:ла|ов)|приїх(?:ала|ав)|піш(?:ла|ов)|вийш(?:ла|ов)|зайш(?:ла|ов)|поверн(?:улася|увся)|поїх(?:ала|ав)|" +
+                "приш(?:ла|ёл)|приех(?:ала|ал)|уш(?:ла|ёл)|выш(?:ла|ел)|заш(?:ла|ёл)|вернул(?:ась|ся)|поех(?:ала|ал))" +
+                "\\s+((?:в|у|на|до)\\s+[\\p{L}\\p{N}'’ʼ-]+(?:\\s+[\\p{L}\\p{N}'’ʼ-]+){0,2})" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|щоб|де|коли|поки|потім|скида\\p{L}*|розд\\p{L}*|бере\\p{L}*|брат\\p{L}*|and|but|to)\\b)",
+        )
+        private val CONDITIONAL_TRANSITION_RX = Regex(
+            "(?iu)(?<![\\p{L}])(якщо|если|хочу|планую|планирую|мабуть|наверное|збираюся|собираюсь|потім\\s+п[іо]|пізніше|не\\s+(?:піш|прийш|вийш|приїх)|завтра|if\\b|want\\s+to|going\\s+to)(?![\\p{L}])",
+        )
+        private val SECOND_PERSON_TRANSITION_RX = Regex("(?iu)(?<![\\p{L}])(ти|ты|тебе|тебя|you)(?![\\p{L}])")
+
+        private fun extractTransitionLocation(text: String): String? {
+            if (HOME_ARRIVAL_RX.containsMatchIn(text)) return "вдома"
+            val match = MOVE_TO_RX.find(text) ?: return null
+            val raw = match.groupValues[1].trim().replace(Regex("\\s+"), " ")
+            return raw.takeIf { it.length >= 3 }
+        }
+
         private val USER_PRESENT_RX = Regex("(?iu)(?<![\\p{L}])(the\\s+user|user|користувач\\p{L}*|пользователь\\p{L}*|together|разом|вместе|both|обоє|обидва|поруч|поряд|рядом)(?![\\p{L}])")
         private val CO_PRESENCE_RX = Regex("(?iu)(?<![\\p{L}])(поруч|поряд|рядом|коло\\s+(?:тебе|неї|нього|мене)|біля\\s+(?:тебе|неї|нього|мене)|разом|вместе|next\\s+to\\s+(?:you|her|him)|beside\\s+(?:you|her|him)|right\\s+by\\s+(?:you|her|him)|with\\s+(?:you|her|him))(?![\\p{L}])")
 

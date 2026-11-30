@@ -3564,9 +3564,11 @@ constructor(
                     val user = rows.lastOrNull { it.role == "user" }
                     // The last extraction of this window failed: it is tried again now, not after four more turns.
                     if (freshConfig.optInt(dev.flak.ai.domain.character.EXTRACTION_FAILURES) > 0 && rows.any { it.created > since }) return true
+                    val replyText = reply?.text ?: rows.lastOrNull { it.role == "assistant" && it.status == "Completed" }?.text.orEmpty()
                     return continuity.extractionDue(rows.count { it.role == "user" && it.created > since }, user?.text.orEmpty(),
                         // This reply declined (registered above), even when the user's next message is already in.
-                        mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && (judging || continuity.awaitsJudgement(rows)))
+                        mediaAware && continuity.followsMediaFailure(rows, user), afterDecline = mediaAware && (judging || continuity.awaitsJudgement(rows)),
+                        lastReplyText = replyText)
                 }
                 when (scope) {
                     is ConversationScope.CharacterChat -> {
@@ -3574,7 +3576,10 @@ constructor(
                         val chatMemoryOff = config.optString("mode") == "OFF" || c.config.memory == false
                         val isolateChat = charMemoryOff || chatMemoryOff
                         val autoMemory = MemoryMode.of(scope.character.memoryMode) == MemoryMode.AUTOMATIC && !isolateChat
-                        if (!chatMemoryOff) continuity.afterAnswer(scope, lastUser?.created ?: System.currentTimeMillis())
+                        if (!chatMemoryOff) {
+                            continuity.recordTurnTransitions(scope, lastUser, reply)
+                            continuity.afterAnswer(scope, lastUser?.created ?: System.currentTimeMillis())
+                        }
                         // Web learning: separate and best-effort, so it can never cost the memory extraction below.
                         try { webLearning.afterAnswer(scope.character, c, provider, model) }
                         catch (e: CancellationException) { throw e }

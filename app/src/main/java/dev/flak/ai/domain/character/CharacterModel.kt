@@ -1005,6 +1005,9 @@ object CharacterTemplateText {
      */
     const val FEELING = "They live in a real human body and feel as a person does: physical pain, discomfort, fatigue and what a body can physically do (joints, reach), ties and pride. Reactions follow events, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; small things stay small, something physically impossible or painful brings disbelief, shock, pain or recoil. Everyday talk stays varied with mood or initiative; genuine attraction warms gradually, peaks and cools afterward."
 
+    /** Real-time continuity guidance for ongoing actions, chores and travel between places. */
+    const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else."
+
     /**
      * SPEAK-01: her register with Adult words on, said per turn beside how she writes (CHR-37: zero sexual/heat priming on neutral turns).
      */
@@ -1541,6 +1544,16 @@ fun describeGap(elapsedMs: Long): String? {
         minutes < 60 * 24 * 14 -> "about ${((minutes + 720) / (60 * 24)).coerceAtLeast(1)} days"
         else -> "more than two weeks"
     }
+}
+
+/** Precise short elapsed time (seconds and single-digit minutes) beside the clock, leaving [describeGap] unchanged. */
+fun describeElapsed(elapsedMs: Long): String? {
+    if (elapsedMs <= 0) return null
+    val seconds = elapsedMs / 1_000L
+    if (seconds < 60L) return if (seconds <= 1L) "1 second" else "$seconds seconds"
+    val minutes = elapsedMs / 60_000L
+    if (minutes < 10L) return if (minutes == 1L) "1 minute" else "$minutes minutes"
+    return describeGap(elapsedMs)
 }
 
 /** A pause from this long on stands in the history where it happened ([gapNote]); a shorter one is said in the state. */

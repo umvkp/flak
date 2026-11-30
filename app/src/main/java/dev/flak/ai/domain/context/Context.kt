@@ -258,6 +258,8 @@ data class ContextRequest(
     val speechMomentAsync: (suspend () -> dev.flak.ai.domain.character.AdultWordsSection.Moment)? = null,
     /** CHR-41: since when the physical intimacy between them has gone on (epoch ms; null: none now), [dev.flak.ai.domain.character.IntimacyClock]. */
     val intimateSinceAsync: (suspend () -> Long?)? = null,
+    /** ID of the user message currently being answered (prevents echoing SHARED_WORLD set by this same message). */
+    val latestMessageId: String = "",
 )
 
 /**
@@ -670,15 +672,17 @@ class CharacterContextProvider @Inject constructor(
                     }
                     // The pause of THIS chat, never the character's last exchange in any chat: a chat reopened after days,
                     // while the two talked elsewhere minutes ago, read «nothing passed» and went on with its old scene. A pause
-                    // of hours stands in the history where it happened (gapNote); a shorter one is said here.
-                    request.previousAt.takeIf { it > 0 }?.let { request.now - it }?.takeIf { it < dev.flak.ai.domain.character.HISTORY_GAP_MS }
-                        ?.let { describeGap(it) }?.let {
-                            append("\nTime since the previous message in this chat: ").append(it).append(". Take it into account only if it naturally matters.")
-                        }
+                    // of hours stands in the history where it happened (gapNote); a shorter one (even seconds or minutes) is on the clock line below.
+                    val elapsedSincePrev = request.previousAt.takeIf { it > 0 }?.let { request.now - it }
+                        ?.takeIf { it > 0L && it < dev.flak.ai.domain.character.HISTORY_GAP_MS }
+                        ?.let { dev.flak.ai.domain.character.describeElapsed(it) }
                     // Local device time and timezone, included so the character can talk about
                     // "now" (morning, evening, late night, weekday/weekend) without having to
                     // guess. Purely local — no network call.
                     append("\n").append(localTimeLine(request.now))
+                    if (elapsedSincePrev != null) {
+                        append(" Time since the previous message in this chat: ").append(elapsedSincePrev).append(".")
+                    }
                     // CHR-38: her workday computed from the schedule the user set, beside the clock — never left to the model to count
                     // (a 2-on/2-off rotation replayed at Saturday 07:47: «працюю» 5 of 8, «вихідний» 3 of 8). Per turn; nothing when unset.
                     savedProfile.workSchedule.describe(c.name, java.time.Instant.ofEpochMilli(request.now).atZone(java.time.ZoneId.systemDefault()))
@@ -722,7 +726,10 @@ class CharacterContextProvider @Inject constructor(
                         request.intimateSinceAsync?.invoke()?.let { since ->
                             append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
                         }
-                    if (person) append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
+                    if (person) {
+                        append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
+                        append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY)
+                    }
                     // The reply's language has one owner, the stable «Default response language» part («Reply strictly in Ukrainian
                     // … no unprompted language switches»). 9.3.8 said it again here every turn; it cost the cached prefix its share
                     // (CostBenchmarkTest: 0.9195 < 0.92) for no measured gain (one English word in 27 replies before, none in ~50 after,
@@ -780,11 +787,12 @@ class CharacterContextProvider @Inject constructor(
             // interpreter's, sent as superseding the dialogue. After the line has left the history it keeps the place known,
             // below every newer turn.
             val visualState = visual.state(scope.conversation.id)
-            val photoAt = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
-            val world = CharacterWorld.parse(visualState?.world).now(photoAt, request.previousAt, request.now, request.clearedAt)
-            if (!world.isEmpty && olderThanHistory(world.updated, request)) add(ContextPart(
+            val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
+            val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
+                (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
+            if (!world.isEmpty && !echoedFromCurrent) add(ContextPart(
                 PartKind.SHARED_WORLD,
-                "The scene as the conversation last set it, before the turns below (where each of you is, what ${scope.character.name} wears and does, who is there; " +
+                "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
                     "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer physical facts from photo metadata.",
                 1, required = true, title = "Current scene",
                 origin = ContextOrigin.USER_CANON,
@@ -2181,7 +2189,7 @@ constructor(
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
             historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created,
             clearedAt = dao.lastContextResetAt(c.id) ?: 0,
-            previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync)
+            previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync, latestMessageId = history[currentIndex].id)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val providerResults = coroutineScope {
             providers.map { provider ->
