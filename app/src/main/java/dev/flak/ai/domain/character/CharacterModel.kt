@@ -151,7 +151,19 @@ data class CharacterProfile(
             )
             .filter { it.second.isNotBlank() }
 
+    /** Non-empty core sections always carried in the profile part (excludes situational likes/dislikes/goals). */
+    fun coreSections(): List<Pair<String, String>> = sections().filterNot { it.first in BACKGROUND_SECTION_TITLES }
+
+    /** Situational profile sections retrieved per turn only when topically relevant ([PartKind.CHARACTER_RELEVANT_PROFILE]). */
+    fun backgroundSections(): List<Pair<String, String>> =
+        listOf("Likes" to likes, "Dislikes" to dislikes, "Goals" to goals).filter { it.second.isNotBlank() }
+
     companion object {
+        val BACKGROUND_SECTION_TITLES = setOf("Likes", "Dislikes", "Goals")
+
+        fun splitItems(raw: String): List<String> =
+            raw.split(Regex("[,;\\n•]+")).map { it.trim() }.filter { it.isNotBlank() }
+
         fun parse(raw: String): CharacterProfile {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             // A field stored as JSON null (an import, a hand-edited backup) is no text: org.json reads it as the word «null», which went

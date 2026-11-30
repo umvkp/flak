@@ -91,7 +91,8 @@ enum class PartKind(val defaultTitle: String) {
 
 /** Kinds whose text changes between consecutive turns and should not disrupt the stable prefix. */
 private val PER_TURN_KINDS = setOf(
-    PartKind.CHARACTER_CAPABILITIES, PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.SHARED_WORLD, PartKind.VISUAL_STATE,
+    PartKind.CHARACTER_CAPABILITIES, PartKind.CHARACTER_STATE, PartKind.CHARACTER_RELEVANT, PartKind.CHARACTER_RELEVANT_RULES, PartKind.CHARACTER_RELEVANT_PROFILE,
+    PartKind.SHARED_WORLD, PartKind.VISUAL_STATE,
     PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL,
     PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE, PartKind.EARLIER_CHATS,
     PartKind.LOCAL_TIME, PartKind.CHARACTER_GOAL, PartKind.CHARACTER_SOURCES,
@@ -142,7 +143,7 @@ private val PartKind.defaultSubject: ContextSubject
 private val PartKind.defaultOrigin: ContextOrigin
     get() = when (this) {
         PartKind.CHARACTER_CANON, PartKind.PROJECT_MEMORY, PartKind.CHARACTER_SOURCES -> ContextOrigin.USER_CANON
-        PartKind.CHARACTER_DESCRIPTION, PartKind.CHARACTER_PROFILE, PartKind.ABOUT_USER -> ContextOrigin.USER_PROFILE
+        PartKind.CHARACTER_DESCRIPTION, PartKind.CHARACTER_PROFILE, PartKind.CHARACTER_RELEVANT_PROFILE, PartKind.ABOUT_USER -> ContextOrigin.USER_PROFILE
         PartKind.CHARACTER_INSTRUCTIONS, PartKind.PROJECT_INSTRUCTIONS, PartKind.AGENT_INSTRUCTIONS,
         PartKind.CHAT_INSTRUCTIONS, PartKind.CHARACTER_GOAL -> ContextOrigin.USER_RULE
         PartKind.CHARACTER_IDENTITY, PartKind.CHARACTER_VOICE, PartKind.CHARACTER_PHOTO_POLICY, PartKind.DEFAULT_LANGUAGE -> ContextOrigin.APP_POLICY
@@ -421,7 +422,7 @@ class CharacterContextProvider @Inject constructor(
             else CharacterInstructions.compile(c)
         val blank = c.fictionMode == dev.flak.ai.data.FICTION_BLANK
         val coreProfile = buildList {
-            addAll(profile.copy(communicationStyle = "").sections())
+            addAll(profile.copy(communicationStyle = "").coreSections())
             if (!blank) {
                 val traits = dev.flak.ai.domain.character.VisualIdentity.parse(c.visualIdentity).physicalTraitsForChat()
                 if (traits.isNotBlank()) add("Physical appearance" to traits)
@@ -559,10 +560,34 @@ class CharacterContextProvider @Inject constructor(
             // replaced who the user wrote with FlaK's idea of speech («disagreement», «limits»), and the photo rules travel only
             // with the photo tool (CHARACTER_PHOTO_TOOL_RULES) — without it they described an app and a user (CHR-05, CHR-08).
             if (c.canon.isNotBlank()) add(ContextPart(PartKind.CHARACTER_CANON, c.canon, 1, required = true, subjectName = "character «${c.name}»"))
-            // Same protection as custom instructions and canon: identity, values, behavior/boundary
-            // rules etc. are the user's canonical definition of the character, not a droppable
-            // nicety — token trimming must never silently make them disappear from a long chat.
+            // Same protection as custom instructions and canon: core identity, personality, values, boundary
+            // rules etc. are the user's canonical definition of the character, not a droppable nicety.
+            // Situational background (Likes, Dislikes, Goals) surfaces only when topically relevant in CHARACTER_RELEVANT_PROFILE.
             if (coreProfile.isNotEmpty()) add(ContextPart(PartKind.CHARACTER_PROFILE, coreProfile.joinToString("\n") { (t, v) -> "$t: $v" }, 2, required = true, count = coreProfile.size, subjectName = "character «${c.name}»"))
+            val bgNames = listOf(c.name) + dev.flak.ai.domain.character.MemoryGrounding.knownNames(c.instructions + "\n" + c.canon)
+            val bgQueryTerms = MemoryRanker.topicTokens(request.retrieval, bgNames)
+            if (bgQueryTerms.isNotEmpty()) {
+                val matchedBg = profile.backgroundSections().mapNotNull { (title, raw) ->
+                    val hits = CharacterProfile.splitItems(raw).filter { item ->
+                        val itemTerms = MemoryRanker.relevanceTokens(item)
+                        itemTerms.isNotEmpty() && itemTerms.any { it -> bgQueryTerms.any { q -> MemoryRanker.related(it, q) } }
+                    }
+                    if (hits.isEmpty()) null else title to hits
+                }
+                if (matchedBg.isNotEmpty()) {
+                    add(
+                        ContextPart(
+                            PartKind.CHARACTER_RELEVANT_PROFILE,
+                            "Background profile details (only when naturally relevant to the topic; never force or repeat unprompted):\n" +
+                                matchedBg.joinToString("\n") { (title, items) -> "$title: ${items.joinToString(", ")}" },
+                            3,
+                            required = false,
+                            count = matchedBg.sumOf { it.second.size },
+                            subjectName = "character «${c.name}»",
+                        ),
+                    )
+                }
+            }
             // GOAL-07: the aim after everything that says who she is — inside her instructions block it came before her canon and
             // profile (parts go in kind order; the independent verify of 8.6.1). Her notes on it travel per turn (CHARACTER_GOAL).
             if (aim != null && scope.conversation.kind != ConversationType.ROOM)
@@ -2432,8 +2457,35 @@ constructor(
                     .flatMap { chat -> dao.recentHistory(chat.id, 12).filter { m -> hers(m) && m.status == GenerationState.Completed.name } }
             val replies = (elsewhere + here).sortedBy { it.created }.map { HiddenBlocks.visible(it.text) }
             val userLines = history.take(currentIndex + 1).filter { it.role == "user" }.takeLast(6).map { it.text }
+            val bgSections = CharacterProfile.parse(c.profile).backgroundSections()
+            val bgItems = bgSections.flatMap { (_, v) -> CharacterProfile.splitItems(v) }
+            val suppressedProfileItems = dev.flak.ai.domain.character.RepeatedWords.repeatedProfileItems(replies, userLines.takeLast(1), bgItems)
+            if (suppressedProfileItems.isNotEmpty()) {
+                val filteredBg = bgSections.mapNotNull { (title, raw) ->
+                    val kept = CharacterProfile.splitItems(raw).filter { it !in suppressedProfileItems }.filter { item ->
+                        val itemTerms = MemoryRanker.relevanceTokens(item)
+                        val bgNames = listOf(c.name) + dev.flak.ai.domain.character.MemoryGrounding.knownNames(c.instructions + "\n" + c.canon)
+                        val bgQueryTerms = MemoryRanker.topicTokens(request.retrieval, bgNames)
+                        bgQueryTerms.isNotEmpty() && itemTerms.any { it -> bgQueryTerms.any { q -> MemoryRanker.related(it, q) } }
+                    }
+                    if (kept.isEmpty()) null else title to kept
+                }
+                parts.removeAll { it.kind == PartKind.CHARACTER_RELEVANT_PROFILE }
+                if (filteredBg.isNotEmpty()) {
+                    parts += ContextPart(
+                        PartKind.CHARACTER_RELEVANT_PROFILE,
+                        "Background profile details (only when naturally relevant to the topic; never force or repeat unprompted):\n" +
+                            filteredBg.joinToString("\n") { (title, items) -> "$title: ${items.joinToString(", ")}" },
+                        3,
+                        required = false,
+                        count = filteredBg.sumOf { it.second.size },
+                        subjectName = "character «${c.name}»",
+                    )
+                }
+            }
+            val suppressedStems = dev.flak.ai.domain.character.RepeatedWords.profileStems(suppressedProfileItems)
             dev.flak.ai.domain.character.RepeatedWords.note(replies, dev.flak.ai.domain.character.RepeatedWords.own(c.instructions, c.instructionSections, c.profile, c.description, c.canon), userLines,
-                here = if (elsewhere.isEmpty()) null else here.map { HiddenBlocks.visible(it.text) })
+                here = if (elsewhere.isEmpty()) null else here.map { HiddenBlocks.visible(it.text) }, suppressedStems = suppressedStems)
                 ?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Repeated words", origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }
         }
         val rawTail = if (o.throughLatest) turns.drop(currentIndex + 1).takeLast(24) else emptyList()

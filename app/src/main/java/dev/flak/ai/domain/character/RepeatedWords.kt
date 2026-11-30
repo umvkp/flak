@@ -406,8 +406,46 @@ object RepeatedWords {
      * «Leave out «кава»» put coffee into the request, and her first line in the room was about coffee nobody had mentioned
      * (Pixel 10, 7.0.2, 09:41; the user: «Нові персонажі без причини згадують каву»).
      */
-    fun note(replies: List<String>, own: String, userLines: List<String>, here: List<String>? = null): String? {
-        val found = find(replies, own, userLines).filter { here == null || said(it, here) }
+    /**
+     * Profile items (e.g. from Likes/Dislikes/Goals) whose content stem repeated in at least [MIN_REPLIES] of [replies]
+     * without being introduced in [latestUserLines]: suppressing the whole item avoids single-word "pink elephant" substitution.
+     */
+    fun repeatedProfileItems(replies: List<String>, latestUserLines: List<String>, items: List<String>): Set<String> {
+        if (items.isEmpty()) return emptySet()
+        val recent = replies.map(String::trim).filter(String::isNotBlank).takeLast(WINDOW)
+        if (recent.size < MIN_REPLIES) return emptySet()
+        val userStems = latestUserLines.filterNot { negatedUserLine.containsMatchIn(it) }
+            .flatMap { line -> word.findAll(line).map { stem(it.value) }.toList() }.toSet()
+        val count = HashMap<String, Int>()
+        recent.forEach { reply ->
+            word.findAll(reply).map { it.value }.filter { it.length >= 4 && !everyday(it) }
+                .map(::stem).distinct().forEach { s -> count[s] = (count[s] ?: 0) + 1 }
+        }
+        val repeatedStems = count.entries.filter { (s, n) -> n >= MIN_REPLIES && s !in userStems }.map { it.key }.toSet()
+        if (repeatedStems.isEmpty()) return emptySet()
+        return items.filter { item ->
+            word.findAll(item).map { it.value }.filter { it.length >= 4 && !everyday(it) }
+                .any { w -> val s = stem(w); s in repeatedStems || repeatedStems.any { r -> r.length >= 4 && s.length >= 4 && r.take(4) == s.take(4) } }
+        }.toSet()
+    }
+
+    /** Content stems of [items] for filtering out redundant "Leave them out" hints after whole-item suppression. */
+    fun profileStems(items: Collection<String>): Set<String> = items.flatMap { item ->
+        word.findAll(item).map { it.value }.filter { it.length >= 4 && !everyday(it) }.map(::stem).toList()
+    }.toSet()
+
+    fun note(
+        replies: List<String>,
+        own: String,
+        userLines: List<String>,
+        here: List<String>? = null,
+        suppressedStems: Set<String> = emptySet(),
+    ): String? {
+        val found = find(replies, own, userLines)
+            .filter { here == null || said(it, here) }
+            .filterNot { item ->
+                suppressedStems.isNotEmpty() && word.findAll(item).any { stem(it.value) in suppressedStems }
+            }
         val tics = styleTics(here ?: replies, userLines)
         if (found.isEmpty() && tics.isEmpty()) return null
         return buildList {
