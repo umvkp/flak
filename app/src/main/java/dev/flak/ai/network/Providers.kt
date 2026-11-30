@@ -1669,17 +1669,39 @@ object ImageInput {
         losslessFromOpenRouter(info.id) ||
             (info.param("output_format") as? dev.flak.ai.domain.ParamSpec.Choice)?.values?.any { it.equals("png", ignoreCase = true) } == true
 
-    /** A PNG data URL as JPEG (quality 92); transparency is laid on white. Anything else, or a PNG that cannot be read, as it is. */
+    private const val JPEG_CACHE_MAX = 32
+    private val jpegCache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > JPEG_CACHE_MAX
+    }
+    internal val jpegEncodeCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    internal fun clearJpegCache() {
+        synchronized(jpegCache) { jpegCache.clear() }
+        jpegEncodeCount.set(0)
+    }
+
+    /** A PNG data URL as JPEG (quality 96); cached by SHA-256 of decoded PNG bytes so identical references are not re-encoded. */
     fun asJpeg(dataUrl: String): String {
         if (!dataUrl.startsWith("data:image/png;")) return dataUrl
         val bytes = runCatching { android.util.Base64.decode(dataUrl.substringAfter(','), android.util.Base64.DEFAULT) }.getOrNull() ?: return dataUrl
+        val shaKey = runCatching {
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+        if (shaKey != null) {
+            synchronized(jpegCache) { jpegCache[shaKey]?.let { return it } }
+        }
         val png = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return dataUrl
         val flat = createBitmap(png.width, png.height)
         android.graphics.Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(png, 0f, 0f, null) }
         val out = java.io.ByteArrayOutputStream()
         flat.compress(android.graphics.Bitmap.CompressFormat.JPEG, 96, out)
         png.recycle(); flat.recycle()
-        return "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        jpegEncodeCount.incrementAndGet()
+        val encoded = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        if (shaKey != null) {
+            synchronized(jpegCache) { jpegCache[shaKey] = encoded }
+        }
+        return encoded
     }
 
     data class Prepared(val mime: String, val bytes: ByteArray, val width: Int, val height: Int, val reencoded: Boolean)
