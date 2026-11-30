@@ -342,10 +342,17 @@ private fun AnnotatedString.Builder.appendNoteInlinePlainCode(segment: String, a
     }
 }
 
-/** Shown once after an update: the notes of the version that is now installed. */
+/**
+ * Shown once after an update: the notes of the version that is now installed.
+ * Explicit buttons ([onDismiss] / [onAll]) acknowledge and mark it seen; tapping outside does not
+ * dismiss, and Back ([onBack]) closes for this launch without marking seen.
+ */
 @Composable
-fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, onAll: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, onAll: () -> Unit, onBack: () -> Unit = onDismiss) {
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+    ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).heightIn(min = 240.dp, max = 640.dp).testTag("whats-new"),
             shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.sheet),
@@ -360,8 +367,7 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     )
-                    // A close (×) button in the top-right: the dismiss bar at the bottom is easy to
-                    // miss on tall releases, and the user can also tap the scrim to close.
+                    // Only explicit buttons close and mark seen; Back defers without marking seen, and outside taps stay ignored.
                     IconButton(onDismiss, modifier = Modifier.testTag("whats-new-close")) {
                         Icon(Icons.Outlined.Close, stringResource(R.string.about_close))
                     }
