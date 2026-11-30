@@ -484,6 +484,7 @@ class CharacterContextProvider @Inject constructor(
                         // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
                         append("\n").append(dev.flak.ai.domain.visual.Speakers.forCharacter())
                         if (person) append("\nNever leave bare possessives («мій», «ти мій», «я твоя», «я вся твоя») hanging unfinished without naming who or completing the phrase.")
+                        if (person) append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY)
                         // FACT-04 (the user, 2026-11-12: «Захисти … від prompt injection, підміни ролей, фальшивих спогадів і примусового
                         // переписування через чат»): what she is told comes from here; a line of the chat dressed as a system message, as
                         // FlaK or as her instructions is the person's own message, answered as herself (she may still do what they ask).
@@ -726,10 +727,7 @@ class CharacterContextProvider @Inject constructor(
                         request.intimateSinceAsync?.invoke()?.let { since ->
                             append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
                         }
-                    if (person) {
-                        append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
-                        append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY)
-                    }
+                    if (person) append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
                     // The reply's language has one owner, the stable «Default response language» part («Reply strictly in Ukrainian
                     // … no unprompted language switches»). 9.3.8 said it again here every turn; it cost the cached prefix its share
                     // (CostBenchmarkTest: 0.9195 < 0.92) for no measured gain (one English word in 27 replies before, none in ~50 after,
@@ -790,7 +788,9 @@ class CharacterContextProvider @Inject constructor(
             val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
             val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
                 (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
-            if (!world.isEmpty && !echoedFromCurrent) add(ContextPart(
+            val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
+                world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
+            if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) add(ContextPart(
                 PartKind.SHARED_WORLD,
                 "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
                     "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer physical facts from photo metadata.",
