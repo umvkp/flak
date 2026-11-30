@@ -24,3 +24,8 @@ Observed while aligning public-release test fixtures (`fix/public-release-tests`
 
 5. **Gender inference name list** ([AdultWordsSection.kt](app/src/main/java/dev/flak/ai/domain/character/AdultWordsSection.kt))
    - `gender` (`L50–59`) splits `c.name` on `[\\s·\\-_(),]+` to read `firstName`, making multi-word strings inside `knownFemNames` (`L24`, e.g., `"character 1"`, `"character 2"`, `"character 3"`) unreachable dead entries.
+
+## Flaky Tests
+
+1. **`AlternativeFlowTest.aRefusedAlternativeSaysItWasTheAlternative`** ([AlternativeFlowTest.kt](app/src/test/java/dev/flak/ai/AlternativeFlowTest.kt#L488-L509))
+   - Flaky `StateFlow` collection race: `vm.alternative` transitions through `ChatViewModel.Alternative.Sending` to `null` before the collector coroutine records `Sending` under CI load (`L491-499`). Observed in CI run `46415107159` (passed on rerun).
