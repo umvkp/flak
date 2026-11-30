@@ -112,8 +112,16 @@ class CharacterPersonaContractTest {
                 stateBehavior = "STATE_MARK", dialogueExamples = "EX_MARK", relationshipLabel = "LABEL_MARK")
         }
         val (stable, perTurn, all) = request(full)
-        listOf("DESC_MARK", "ID_MARK", "Age: 24", "PERS_MARK", "VAL_MARK", "FAV_MARK", "HATE_MARK", "GOAL_MARK", "BOUND_MARK", "REL_MARK", "INIT_MARK", "STATE_MARK", "EX_MARK")
+        listOf("DESC_MARK", "ID_MARK", "Age: 24", "PERS_MARK", "VAL_MARK", "BOUND_MARK", "REL_MARK", "INIT_MARK", "STATE_MARK", "EX_MARK")
             .forEach { assertTrue("$it in the stable part", stable.contains(it)); assertEquals("$it once", 1, all.split(it).size - 1) }
+        listOf("FAV_MARK", "HATE_MARK", "GOAL_MARK").forEach {
+            assertFalse("$it stays out on unrelated Hi", all.contains(it))
+        }
+        val (_, topicalTurn, topicalAll) = request(full.copy(id = "full-topical"), "FAV_MARK HATE_MARK GOAL_MARK")
+        listOf("FAV_MARK", "HATE_MARK", "GOAL_MARK").forEach {
+            assertTrue("$it surfaces per-turn when topically matched", topicalTurn.contains(it))
+            assertEquals("$it once", 1, topicalAll.split(it).size - 1)
+        }
         assertTrue("the relationship label is the per-turn state", perTurn.contains("LABEL_MARK"))
         assertTrue("explicit age grounded in stable instructions", stable.contains("Age (24):"))
     }
