@@ -179,8 +179,28 @@ object IdentityImage {
     private fun turned(file: File, decoded: Bitmap): Bitmap =
         dev.flak.ai.network.ImageInput.upright(file, decoded).also { if (it !== decoded) decoded.recycle() }
 
+    private val fileStatSha = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val faceSeen = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val faceEyePx = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun contentKey(file: File): String {
+        val statKey = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        fileStatSha[statKey]?.let { return it }
+        val sha = runCatching {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull() ?: return statKey
+        fileStatSha[statKey] = sha
+        return sha
+    }
 
     private val defaultFaceCheck: (Bitmap) -> Boolean? = { b -> if (android.os.Build.FINGERPRINT == "robolectric") null else detector(b) != null }
 
@@ -192,6 +212,7 @@ object IdentityImage {
 
     /** Forgets what [hasFace] and [faceScore] remembered (tests). */
     fun forgetFaces() {
+        fileStatSha.clear()
         faceSeen.clear()
         faceEyePx.clear()
     }
@@ -212,7 +233,7 @@ object IdentityImage {
     fun faceScore(path: String): Int {
         val file = File(path)
         if (!file.isFile) return 0
-        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val key = contentKey(file)
         faceEyePx[key]?.let { return it }
         if (faceCheck !== defaultFaceCheck) return 0
         if (android.os.Build.FINGERPRINT == "robolectric" && detector === defaultDetector) return 0
@@ -262,7 +283,7 @@ object IdentityImage {
     fun hasFace(path: String): Boolean? {
         val file = File(path)
         if (!file.isFile) return null
-        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val key = contentKey(file)
         faceSeen[key]?.let { return it }
         return probeFace(file, key, allowCustomFaceCheck = true)
     }

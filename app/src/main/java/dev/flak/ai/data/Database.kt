@@ -572,6 +572,10 @@ interface LumaDao {
     /** The files of every image FlaK generated: what a reference is checked against (GeneratedReferences). */
     @Query("SELECT path FROM GeneratedImage") suspend fun generatedImagePaths(): List<String>
 
+    /** Generated image paths belonging to [characterId], scoping per-turn SameBytes checks cleanly. */
+    @Query("SELECT g.path FROM GeneratedImage g INNER JOIN CharacterPhoto cp ON cp.imageId = g.id WHERE cp.characterId = :characterId")
+    suspend fun generatedImagePathsForCharacter(characterId: String): List<String>
+
     @Query("SELECT * FROM GeneratedImage WHERE metadata LIKE '%' || '\"turnId\":\"' || :turnId || '\"' || '%' ")
     suspend fun imagesForTurn(turnId: String): List<GeneratedImage>
 

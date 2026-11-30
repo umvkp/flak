@@ -9,10 +9,33 @@ import dev.flak.ai.domain.visual.referenceInput
 import dev.flak.ai.domain.visual.ShotRelation
 import dev.flak.ai.domain.visual.WardrobeRelation
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import javax.inject.Singleton
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal suspend fun <A, B> runPreflightInParallel(
+    first: suspend () -> A,
+    second: suspend () -> B,
+): Pair<A, B> = coroutineScope {
+    val a = async(Dispatchers.IO) { first() }
+    val b = async(Dispatchers.IO) { second() }
+    a.await() to b.await()
+}
+
+internal suspend fun <A, B, C> runPreflightInParallel(
+    first: suspend () -> A,
+    second: suspend () -> B,
+    third: suspend () -> C,
+): Triple<A, B, C> = coroutineScope {
+    val a = async(Dispatchers.IO) { first() }
+    val b = async(Dispatchers.IO) { second() }
+    val c = async(Dispatchers.IO) { third() }
+    Triple(a.await(), b.await(), c.await())
+}
 
 /** Persistent appearance; reference images outrank text. Stored in [Character.visualIdentity]. */
 data class VisualIdentity(
@@ -1400,17 +1423,19 @@ constructor(
         // images: a generated shot is at most a scene hint and is never stored as a reference.
         // A photo with no face found is never sent as her face (the user, 2026-10-19): the face comes only from a picture that has one.
         val profileRefs = characters.references(character.id)
-        val (faceless, faceScores) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val enabled = profileRefs.filter { !it.isDocument && it.enabled }
-            val bad = enabled.filter { IdentityImage.hasFace(it.path) == false }.map { it.id }.toSet()
-            val scores = enabled.associate { it.id to IdentityImage.faceScore(it.path) }
-            bad to scores
-        }
-        // IMG-101: a reference that is FlaK's own generated photo is her face only when no real one is enabled.
-        val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val files = SameBytes(dao.generatedImagePaths()) { it }
-            profileRefs.filter { !it.isDocument && it.enabled && files.of(it.path) != null }.map { it.id }.toSet()
-        }
+        val (faceCheckResult, made) = runPreflightInParallel(
+            first = {
+                val enabled = profileRefs.filter { !it.isDocument && it.enabled }
+                val bad = enabled.filter { IdentityImage.hasFace(it.path) == false }.map { it.id }.toSet()
+                val scores = enabled.associate { it.id to IdentityImage.faceScore(it.path) }
+                bad to scores
+            },
+            second = {
+                val files = SameBytes(dao.generatedImagePathsForCharacter(character.id)) { it }
+                profileRefs.filter { !it.isDocument && it.enabled && files.of(it.path) != null }.map { it.id }.toSet()
+            },
+        )
+        val (faceless, faceScores) = faceCheckResult
         val selection = ReferenceSelection.forChat(
             profileRefs,
             dev.flak.ai.data.ChatConfig.of(scope.conversation),

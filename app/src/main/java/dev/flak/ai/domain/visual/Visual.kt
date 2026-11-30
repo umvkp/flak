@@ -2430,7 +2430,23 @@ constructor(
             }
             if (look.isBlank() || !EnglishLook.english(look)) {
                 val hadCached = EnglishLook.peek(saved) != null
-                val english = EnglishLook.of(saved) { complete(target, EnglishLook.prompt(saved), character = true) }
+                val (english, _, _) = dev.flak.ai.domain.character.runPreflightInParallel(
+                    first = { EnglishLook.of(saved) { complete(target, EnglishLook.prompt(saved), character = true) } },
+                    second = {
+                        val refs = characters.references(character.id).filter { !it.isDocument && it.enabled }
+                        refs.forEach {
+                            dev.flak.ai.domain.character.IdentityImage.hasFace(it.path)
+                            dev.flak.ai.domain.character.IdentityImage.faceScore(it.path)
+                        }
+                    },
+                    third = {
+                        val refs = characters.references(character.id).filter { !it.isDocument && it.enabled }
+                        if (refs.isNotEmpty()) {
+                            val known = dev.flak.ai.domain.character.SameBytes(dao.generatedImagePathsForCharacter(character.id)) { it }
+                            refs.forEach { known.of(it.path) }
+                        }
+                    },
+                )
                 dev.flak.ai.domain.background.JobLog.event("BRIEF_LOOK_NOT_ENGLISH", detail = "character=${character.id} translated=${english != null}")
                 if (english != null) {
                     o.put("appearance", english)
