@@ -117,10 +117,11 @@ class CharacterPersonaContractTest {
         listOf("FAV_MARK", "HATE_MARK", "GOAL_MARK").forEach {
             assertFalse("$it stays out on unrelated Hi", all.contains(it))
         }
-        val (_, topicalTurn, topicalAll) = request(full.copy(id = "full-topical"), "FAV_MARK HATE_MARK GOAL_MARK")
+        val (topicalStable, topicalTurn, _) = request(full.copy(id = "full-topical"), "FAV_MARK HATE_MARK GOAL_MARK")
         listOf("FAV_MARK", "HATE_MARK", "GOAL_MARK").forEach {
+            assertFalse("$it stays out of stable prefix", topicalStable.contains(it))
             assertTrue("$it surfaces per-turn when topically matched", topicalTurn.contains(it))
-            assertEquals("$it once", 1, topicalAll.split(it).size - 1)
+            assertEquals("$it once in per-turn system context", 1, topicalTurn.split(it).size - 1)
         }
         assertTrue("the relationship label is the per-turn state", perTurn.contains("LABEL_MARK"))
         assertTrue("explicit age grounded in stable instructions", stable.contains("Age (24):"))
