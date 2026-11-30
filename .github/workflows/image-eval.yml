@@ -1,0 +1,149 @@
+name: Image Generators Eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_budget_usd:
+        description: "Hard USD cap for the entire run (generation + judge)"
+        required: false
+        default: "4.00"
+        type: string
+      judge_model:
+        description: "OpenRouter vision judge model"
+        required: false
+        default: "anthropic/claude-sonnet-5.5"
+        type: string
+      gpt_quality:
+        description: "GPT Image 2 quality tier (high, medium, low)"
+        required: false
+        default: "high"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-generators-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install p7zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full >/dev/null
+
+      - name: Validate eval secrets
+        env:
+          HAS_OR: ${{ secrets.OPENROUTER_API_KEY != '' }}
+          HAS_PW: ${{ secrets.EVAL_ARCHIVE_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_OR" != "true" ] || [ "$HAS_PW" != "true" ]; then
+            echo "[eval] missing required repository secrets"
+            exit 1
+          fi
+          echo "[eval] secrets validated"
+
+      - name: Run 5-generator image comparison eval (safe progress only)
+        id: run_eval
+        env:
+          FLAK_LIVE_EVAL: "1"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          EVAL_MAX_BUDGET_USD: ${{ github.event.inputs.max_budget_usd }}
+          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
+          EVAL_GPT_QUALITY: ${{ github.event.inputs.gpt_quality }}
+        run: |
+          set +e
+          EVAL_TMP="$RUNNER_TEMP/flak-img-eval"
+          EVAL_OUT="$EVAL_TMP/out"
+          mkdir -p "$EVAL_OUT"
+          PROGRESS="$EVAL_TMP/progress.log"
+          : > "$PROGRESS"
+          export EVAL_OUT_DIR="$EVAL_OUT"
+          export EVAL_PROGRESS_FILE="$PROGRESS"
+
+          ./gradlew --no-daemon :app:testDebugUnitTest \
+            --tests dev.flak.ai.ImageGeneratorEvalCapture \
+            --rerun-tasks > "$EVAL_TMP/gradle.log" 2>&1 &
+          GRADLE_PID=$!
+
+          PRINTED=0
+          while kill -0 "$GRADLE_PID" 2>/dev/null; do
+            TOTAL=$(wc -l < "$PROGRESS" 2>/dev/null || echo 0)
+            if [ "$TOTAL" -gt "$PRINTED" ]; then
+              sed -n "$((PRINTED + 1)),${TOTAL}p" "$PROGRESS" | grep -E '^\[eval\]' || true
+              PRINTED="$TOTAL"
+            fi
+            sleep 2
+          done
+
+          wait "$GRADLE_PID"
+          EVAL_RC=$?
+
+          TOTAL=$(wc -l < "$PROGRESS" 2>/dev/null || echo 0)
+          if [ "$TOTAL" -gt "$PRINTED" ]; then
+            sed -n "$((PRINTED + 1)),${TOTAL}p" "$PROGRESS" | grep -E '^\[eval\]' || true
+          fi
+          echo "[eval] gradle_exit=$EVAL_RC"
+          echo "rc=$EVAL_RC" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Render HTML report and encrypt archive
+        if: always()
+        env:
+          EVAL_ARCHIVE_PASSWORD: ${{ secrets.EVAL_ARCHIVE_PASSWORD }}
+        run: |
+          set -e
+          EVAL_TMP="$RUNNER_TEMP/flak-img-eval"
+          EVAL_OUT="$EVAL_TMP/out"
+          mkdir -p "$EVAL_OUT"
+          if [ -f "$EVAL_OUT/results.json" ]; then
+            python3 tools/render_image_eval_report.py "$EVAL_OUT" "$EVAL_OUT/report.html"
+          else
+            echo "[eval] results.json missing; copying gradle.log only"
+          fi
+          if [ -f "$EVAL_TMP/gradle.log" ]; then
+            cp "$EVAL_TMP/gradle.log" "$EVAL_OUT/gradle.log"
+          fi
+          ARCHIVE="$RUNNER_TEMP/flak-image-eval-report.7z"
+          rm -f "$ARCHIVE"
+          7z a -t7z -mhe=on -mx=5 -p"$EVAL_ARCHIVE_PASSWORD" "$ARCHIVE" "$EVAL_OUT/." >/dev/null
+          7z t -p"$EVAL_ARCHIVE_PASSWORD" "$ARCHIVE" >/dev/null
+          echo "[eval] archive_ready bytes=$(stat -c%s "$ARCHIVE")"
+
+      - name: Upload encrypted report archive
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-eval-report-encrypted
+          path: ${{ runner.temp }}/flak-image-eval-report.7z
+          retention-days: 1
+
+      - name: Wipe unencrypted eval workspace and finalize
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/flak-img-eval" "$RUNNER_TEMP/flak-image-eval-report.7z"
+          echo "[eval] cleaned runner temp"
+          exit "${{ steps.run_eval.outputs.rc || 1 }}"
