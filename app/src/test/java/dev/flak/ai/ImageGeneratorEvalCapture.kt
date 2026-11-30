@@ -187,14 +187,6 @@ internal object ImageGeneratorEvalPrompts {
             fallbackCostUsd = 0.060,
         ),
         EvalGeneratorSpec(
-            id = "qwen/qwen-image-3-pro",
-            family = "qwen",
-            label = "Qwen Image 3 Pro",
-            aspectRatio = "3:4",
-            resolution = "2K",
-            fallbackCostUsd = 0.078,
-        ),
-        EvalGeneratorSpec(
             id = "black-forest-labs/flux-3-image",
             family = "flux",
             label = "FLUX 3 Image",
