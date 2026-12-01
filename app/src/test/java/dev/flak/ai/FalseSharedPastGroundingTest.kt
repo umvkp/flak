@@ -8,6 +8,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
+import dev.flak.ai.domain.character.ContinuityEngine
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -41,6 +42,7 @@ class FalseSharedPastGroundingTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
+    @Inject lateinit var continuity: ContinuityEngine
 
     private lateinit var provider: ProviderEntity
     private lateinit var model: ModelEntity
@@ -137,7 +139,12 @@ class FalseSharedPastGroundingTest {
                 knowsLine.contains("do not confirm or play along"),
         )
 
-        val extractionReq = realRequests.firstOrNull { it.contains("You maintain long-term memory") }
+        runBlocking {
+            withTimeout(20_000) {
+                continuity.extract("CHARACTER", realistic.id, realistic.name, dao.conversation(realChat.id)!!, provider, model, withState = true)
+            }
+        }
+        val extractionReq = bodies.lastOrNull { it.contains("You maintain long-term memory") }
         assertNotNull("Expected background memory extraction request", extractionReq)
         assertTrue(
             "Expected extractor to classify confirming unestablished shared past after hint/plan/gap as model_additions",
