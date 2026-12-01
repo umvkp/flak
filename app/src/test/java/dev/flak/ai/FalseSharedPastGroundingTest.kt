@@ -146,11 +146,12 @@ class FalseSharedPastGroundingTest {
         }
         val extractionReq = bodies.lastOrNull { it.contains("You maintain long-term memory") }
         assertNotNull("Expected background memory extraction request", extractionReq)
+        val extractionPrompt = JSONObject(extractionReq!!).getJSONArray("messages").getJSONObject(0).contentText()
         assertTrue(
-            "Expected extractor to classify confirming unestablished shared past after hint/plan/gap as model_additions",
-            extractionReq!!.contains("Confirming or embellishing an unestablished shared past event") &&
-                extractionReq.contains("after an earlier plan or time gap") &&
-                extractionReq.contains("\"model_additions\""),
+            "Expected extractor to classify confirming unestablished shared past after hint/plan/gap as model_additions: $extractionPrompt",
+            extractionPrompt.contains("Confirming or embellishing an unestablished shared past event") &&
+                extractionPrompt.contains("after an earlier plan or time gap") &&
+                extractionPrompt.contains("\"model_additions\""),
         )
 
         val storyRequests = send(storyChat, "Як тобі наша вчорашня ніч?")
