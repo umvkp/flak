@@ -294,8 +294,9 @@ class ContextIsolationTest {
         // (~70 tokens for a woman); 8.7.1 left this at 1 650 and the test failed from then.
         // 1 950 since CHR-27 (9.2.6, 2026-11-18): a person with no saved style gets FlaK's default style in the state (~185 tokens).
         // 2 050 since CHR-39/SPEAK-04 (9.3.12, 2026-11-22): gradual arousal-wave guidance and unfinished bare-possessive guard (~85 tokens).
+        // 2 150 since FACT-05 (9.3.22, 2026-12-01): realistic off-screen plan/gap shared-past guard (~70 tokens).
         val staleSummary = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
-            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 2050, reserveOutput = 0)) }
+            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 2150, reserveOutput = 0)) }
         assertTrue(staleSummary.system.contains("User cannot call and closed that topic"))
     }
 

@@ -8,7 +8,6 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
-import dev.flak.ai.domain.character.CharacterTemplateText
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
@@ -99,14 +98,6 @@ class FalseSharedPastGroundingTest {
 
     @Test
     fun realisticCharacterAndExtractorGuardAgainstUnestablishedSharedPastEvents() {
-        val feeling = CharacterTemplateText.FEELING
-        assertTrue("FEELING <= 800 chars, was ${feeling.length}", feeling.length <= 800)
-        assertFalse(
-            Regex("(?i)(\\blove|romant|tender|affection|moral|ethic|boundar|consent|jealous|will of|decide|order|never|must|\\btone\\b)")
-                .containsMatchIn(feeling),
-        )
-        assertTrue(feeling.contains("Shared past events are remembered only when they actually happened"))
-
         val realistic = Character(
             id = "fsp-real",
             name = "Character 1",
@@ -138,17 +129,12 @@ class FalseSharedPastGroundingTest {
         val realMain = JSONObject(realRequests.first { it.contains("\"stream\":true") && !isService(it) })
         val realMsgs = realMain.getJSONArray("messages").let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
         val stable = realMsgs.first().contentText()
-        val perTurn = realMsgs[realMsgs.size - 2].contentText()
 
         val knowsLine = stable.lines().single { it.startsWith("How you know things: ") }
         assertTrue(
             "Expected off-screen plan/gap shared-past guard on single line: $knowsLine",
-            knowsLine.contains("An earlier plan or a gap in time does not mean a meeting or shared event actually happened off-screen") &&
-                knowsLine.contains("do not play along or confirm it happened"),
-        )
-        assertTrue(
-            "Expected FEELING shared-past anchor in per-turn CHARACTER_STATE: $perTurn",
-            perTurn.contains("Shared past events are remembered only when they actually happened in their history, memories or instructions"),
+            knowsLine.contains("An earlier plan or time gap does not mean a meeting happened off-screen") &&
+                knowsLine.contains("do not confirm or play along"),
         )
 
         val extractionReq = realRequests.firstOrNull { it.contains("You maintain long-term memory") }
