@@ -36,7 +36,7 @@ Run them with JDK 21:
 
 ## Releases
 
-1. Every distributable build increments `version.properties` (version and code).
+1. Every version bump MUST update `version.properties` (version and code), `RELEASE_NOTES.md`, and `CHANGELOG.md` together in the same change (enforced by `ProductFeaturesTest.everyReleaseHasNotesAndAChangelogEntryForItsVersion`).
 2. Release APKs are signed only with the maintainer's external key.
 3. Releases are tagged `vX.Y.Z` and published as GitHub Releases with the APK.
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [9.3.21]
+
+### Fixed
+- Preserved character scene continuity (location, activity, clothing) in active text chats and after photo delivery, added exact elapsed time since the previous reply alongside local time, and updated scene state immediately on transition cues.
+- Moved character likes, dislikes, and goals into a topical background profile section that is retrieved only when relevant and suppressed as a whole item on repetition.
+
+### Changed
+- Cached prepared photo reference JPEGs and face scores by content hash, scoped duplicate-photo checks to the active character, and parallelized preflight checks without altering photo quality.
+
 ## [9.3.20]
 
 ### Fixed
