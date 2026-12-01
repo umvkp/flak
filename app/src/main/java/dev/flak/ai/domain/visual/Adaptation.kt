@@ -150,8 +150,18 @@ data class Signals(val adultStated: Boolean, val minorPossible: Boolean, val exp
          * Her adult age as the user saved it, for her photo's Subject line (IMG-90): one owner with the minor guard. Null when
          * nothing is saved, when the saved texts disagree, or when an age under 18 is among them (the guard decides then).
          */
-        fun savedAge(c: dev.flak.ai.data.Character): Int? =
-            ownAges((canonical(c) + statedAge(c)).joinToString("\n"), c.name).distinct().singleOrNull()?.takeIf { it in 18..120 }
+        fun savedAge(c: dev.flak.ai.data.Character): Int? {
+            val allOwn = ownAges((canonical(c) + statedAge(c)).joinToString("\n"), c.name)
+            if (allOwn.any { it < 18 }) return null
+            val profileAgeRaw = dev.flak.ai.domain.character.CharacterProfile.parse(c.profile).age.trim()
+            if (profileAgeRaw.isNotEmpty()) {
+                val explicit = profileAgeRaw.toIntOrNull()?.let { listOf(it) }
+                    ?: ownAges("Age: $profileAgeRaw", c.name).ifEmpty { ages(profileAgeRaw) }
+                if (explicit.any { it < 18 }) return null
+                explicit.distinct().singleOrNull()?.takeIf { it in 18..120 }?.let { return it }
+            }
+            return allOwn.distinct().singleOrNull()?.takeIf { it in 18..120 }
+        }
 
         /** The same, read from the saved character. */
         fun forCharacter(request: List<String>, c: dev.flak.ai.data.Character): Signals = forCharacter(request, canonical(c), statedAge(c), c.name)

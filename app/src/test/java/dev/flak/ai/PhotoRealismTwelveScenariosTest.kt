@@ -189,16 +189,16 @@ class PhotoRealismTwelveScenariosTest {
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
         val skin = CharacterImagePromptCompiler.NATURAL_SKIN
 
-        assertTrue(style, style.contains("RAW-like unedited real photograph of a live moment"))
-        assertTrue(style, style.contains("sharp optical focus and crisp micro-contrast"))
-        assertTrue(style, style.contains("true neutral colours and the place's real white balance"))
-        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "cinematic", "8k", "masterpiece", "hyperrealistic", "phone", "sharp focus")
+        assertTrue(style, style.contains("candid handheld camera photograph of a live moment"))
+        assertTrue(style, style.contains("clean natural focus on her eyes and face"))
+        assertTrue(style, style.contains("the place's real white balance"))
+        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "cinematic", "8k", "masterpiece", "hyperrealistic", "phone", "sharp focus", "crisp micro-contrast", "crisp background detail", "RAW-like")
             .forEach { banned -> assertFalse("NATURAL_STYLE must not contain «$banned»: $style", style.contains(banned, ignoreCase = true)) }
 
-        assertTrue(skin, skin.contains("visible pores"))
-        assertTrue(skin, skin.contains("fine vellus hair"))
-        assertTrue(skin, skin.contains("matte where dry"))
-        listOf("gentle natural sheen", "clear", "even tone", "soft", "freckles", "waxy", "airbrushed", "plastic")
+        assertTrue(skin, skin.contains("natural unretouched living skin"))
+        assertTrue(skin, skin.contains("subtle fine texture"))
+        assertTrue(skin, skin.contains("matching her age"))
+        listOf("gentle natural sheen", "clear", "even tone", "soft", "freckles", "waxy", "airbrushed", "plastic", "visible pores", "fine vellus hair", "matte where dry")
             .forEach { banned -> assertFalse("NATURAL_SKIN must not contain «$banned»: $skin", skin.contains(banned, ignoreCase = true)) }
 
         for (selfie in listOf(false, true)) for (preset in ImagePreset.entries) {
@@ -533,8 +533,8 @@ class PhotoRealismTwelveScenariosTest {
                 aspectRatio = aspect,
             )
             assertTrue("${sc.name}: saved adult age 22 preserved:\n$prompt", prompt.contains("a 22-year-old woman"))
-            assertTrue("${sc.name}: RAW-like real photograph style present:\n$prompt", prompt.contains("Style: RAW-like unedited real photograph of a live moment"))
-            assertTrue("${sc.name}: positive natural skin present:\n$prompt", prompt.contains("Skin and anatomy: real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry"))
+            assertTrue("${sc.name}: candid handheld real photograph style present:\n$prompt", prompt.contains("Style: candid handheld camera photograph of a live moment"))
+            assertTrue("${sc.name}: positive natural living skin present:\n$prompt", prompt.contains("Skin and anatomy: natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
             val promptWithoutCallerProfile = prompt.lines()
                 .filterNot { it.trimStart().startsWith("Appearance:") }
                 .joinToString("\n")

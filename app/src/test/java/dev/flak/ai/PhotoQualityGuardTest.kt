@@ -158,10 +158,11 @@ class PhotoQualityGuardTest {
                 appearance = "face: oval face; eyes: expressive green eyes; skin: natural living skin; body: slim, tall (174 cm), balanced 90-60-90 figure; hair: long dark blonde hair"),
         )
         val appearanceWithRef = withFaceRef.lines().first { it.startsWith("Appearance: ") }
-        assertTrue(appearanceWithRef, appearanceWithRef.contains("expressive green eyes"))
         assertTrue(appearanceWithRef, appearanceWithRef.contains("balanced 90-60-90 figure"))
         assertFalse("hair must not override face reference: $appearanceWithRef", appearanceWithRef.contains("dark blonde") || appearanceWithRef.contains("hair:"))
         assertFalse("face text must not override face reference: $appearanceWithRef", appearanceWithRef.contains("oval face") || appearanceWithRef.contains("face:"))
+        assertFalse("eye text must not override face reference: $appearanceWithRef", appearanceWithRef.contains("green eyes") || appearanceWithRef.contains("eyes:"))
+        assertFalse("skin text must not override face reference: $appearanceWithRef", appearanceWithRef.contains("living skin") || appearanceWithRef.contains("skin:"))
 
         val descriptionOnly = characterPhotoInput(
             name = "Персонаж 7",
@@ -193,7 +194,25 @@ class PhotoQualityGuardTest {
             cast = PhotoCast(others = "", takenBy = "USER", composition = "shot from behind", faceInFrame = false),
         )
         assertTrue("rear shot without face in frame keeps hair trait: $rearShotWithRef", rearShotWithRef.contains("hair: long dark blonde hair"))
-        assertEquals("eyes: green; body: slim", withoutFaceReferenceTraits("hair: long dark blonde hair; eyes: green; body: slim"))
+        assertEquals("body: slim; features: petite frame", withoutFaceReferenceTraits("hair: long dark blonde hair; eyes: green; skin: pale; face: oval; body: slim; features: petite frame"))
+    }
+
+    @Test fun explicitProfileAgeWinsOverSecondaryInstructionAgesWithoutWeakeningMinorGuard() {
+        val withConflict = dev.flak.ai.data.Character(
+            id = "age-conflict",
+            name = "Анна",
+            profile = dev.flak.ai.domain.character.CharacterProfile(age = "23").toJson().toString(),
+            instructions = "Ти Анна, 23 роки. Тобі 28 років за сценарієм сестри.",
+        )
+        assertEquals(23, dev.flak.ai.domain.visual.Signals.savedAge(withConflict))
+
+        val minorGuarded = dev.flak.ai.data.Character(
+            id = "age-minor",
+            name = "Анна",
+            profile = dev.flak.ai.domain.character.CharacterProfile(age = "23").toJson().toString(),
+            instructions = "Ти Анна, 16 років.",
+        )
+        assertNull(dev.flak.ai.domain.visual.Signals.savedAge(minorGuarded))
     }
 
     /**
@@ -242,15 +261,16 @@ class PhotoQualityGuardTest {
 
     @Test fun herSkinIsCleanAndTheCameraIsCloseNever8620sLines() {
         val skin = CharacterImagePromptCompiler.NATURAL_SKIN
-        assertTrue(skin, skin.contains("real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry"))
-        listOf("gentle natural sheen", "clear", "even tone", "even-toned", "freckles", "waxy skin", "airbrushed", "uneven tone", "slightly uneven").forEach {
+        assertTrue(skin, skin.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
+        listOf("gentle natural sheen", "clear", "even tone", "even-toned", "freckles", "waxy skin", "airbrushed", "uneven tone", "slightly uneven", "visible pores", "fine vellus hair", "matte where dry").forEach {
             assertFalse("skin line says «$it»", skin.contains(it, ignoreCase = true))
         }
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
-        assertTrue(style, style.startsWith("RAW-like unedited real photograph of a live moment") &&
-            style.contains("sharp optical focus and crisp micro-contrast") &&
-            style.contains("true neutral colours and the place's real white balance"))
-        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "CGI", "oversharpened", "slightly wide", "wide-angle", "arm's length", "phone").forEach {
+        assertTrue(style, style.startsWith("candid handheld camera photograph of a live moment") &&
+            style.contains("clean natural focus on her eyes and face") &&
+            style.contains("gentle natural depth falloff") &&
+            style.contains("the place's real white balance"))
+        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "CGI", "oversharpened", "slightly wide", "wide-angle", "arm's length", "phone", "crisp micro-contrast", "crisp background detail", "RAW-like").forEach {
             assertFalse("style line says «$it»", style.contains(it, ignoreCase = true))
         }
         assertTrue(CharacterImagePromptCompiler.ANATOMY.contains("natural female body proportions"))

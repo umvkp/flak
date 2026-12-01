@@ -233,7 +233,7 @@ class ImagePromptBudgetTest {
         // IMG-159 (the user, 2026-11-24: «пріоритетне збереження ідентичності, анатомії, сцени, пози, одягу, композиції»): her pose now
         // stays, so the camera height — the composition already places the camera — goes before it.
         assertTrue("her pose stays: $fitted", fitted.contains("pose: lying on her back, one knee drawn up, one arm above her head"))
-        listOf("real skin with visible pores, natural texture, matte where dry", "correct anatomy and hands", "the face references", "expression, gaze, head angle and light are this photo's",
+        listOf("natural living skin with subtle texture matching her age", "correct anatomy and hands", "the face references", "expression, gaze, head angle and light are this photo's",
             "Point of view", "Expression:", "Style:").forEach {
             assertTrue("«$it» stays", fitted.contains(it))
         }

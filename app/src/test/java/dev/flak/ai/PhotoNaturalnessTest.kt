@@ -186,12 +186,12 @@ class PhotoNaturalnessTest {
         assertFalse(c.namesFreckles("no freckles, fair skin"))
     }
 
-    /** FLUX reads no negation: forGenerator keeps positive photograph, optical focus, pores, and matte skin. */
+    /** FLUX reads no negation: forGenerator keeps positive photograph, clean natural focus, and living skin. */
     @Test fun fluxGetsTheNaturalStyleWithoutItsNegations() {
         val prompt = input(VisualIdentity(), emptyList())
         val flux = dev.flak.ai.domain.visual.ImagePromptBudget.forGenerator(prompt,
             dev.flak.ai.domain.ModelInfo.parse(JSONObject().put("id", "black-forest-labs/flux-3-image")))
-        assertTrue(flux, flux.contains("Style: RAW-like unedited real photograph of a live moment"))
+        assertTrue(flux, flux.contains("Style: candid handheld camera photograph of a live moment"))
         assertTrue(flux, flux.contains("Skin and anatomy: " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.NATURAL_SKIN))
         assertFalse(flux, flux.contains("photoshoot") || flux.contains("polish") || flux.contains("plastic") || flux.contains("studio") || flux.contains("freckles"))
     }

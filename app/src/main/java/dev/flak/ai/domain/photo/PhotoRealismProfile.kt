@@ -24,13 +24,13 @@ object PhotoRealismProfile {
         "hair in separate strands; fabric with its weave, seams and creases; water, wherever there is any, comes only from its real source, a shower head or a tap, and falls from it onto what is under it; where it reaches her it is clear and transparent: wet skin glistening with a thin film, streams running down it and droplets beading, wet hair heavy, darker and clinging; "
 
     const val NATURAL_SKIN =
-        "real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry; "
+        "natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age; "
 
     private const val FRECKLED_SKIN =
-        "real human skin with visible pores, fine vellus hair, natural skin texture and her own freckles, matte where dry; "
+        "natural unretouched living skin with subtle fine texture, gentle natural tonal variation matching her age and her own freckles; "
 
     const val NATURAL_STYLE =
-        "RAW-like unedited real photograph of a live moment, sharp optical focus and crisp micro-contrast on her eyes, eyelashes and fine surface detail, crisp background detail without artificial blur or haze; natural perspective in the place's own light with clean exposure, bright where there is daylight; true neutral colours and the place's real white balance."
+        "candid handheld camera photograph of a live moment, clean natural focus on her eyes and face with gentle natural depth falloff into the background; unified real ambient light in the place's own light with soft highlight rolloff, real shadow depth, subtle natural sensor grain and the place's real white balance."
 
     fun skinFor(freckles: Boolean, materials: String = MATERIALS, photographic: Boolean = true): String = when {
         !photographic -> if (freckles) ANATOMY else "natural human skin; $ANATOMY"
@@ -50,9 +50,9 @@ object PhotoRealismProfile {
     }
 
     /**
-     * Renders `Skin and anatomy:` when a CUSTOM preset [presetStyle] already stated visible pores /
-     * matte skin / hair strands / fabric weave inside `Style:`, avoiding duplicate tokens while keeping
-     * vellus hair, freckles, water physics, anatomy, and intimate anatomy intact.
+     * Renders `Skin and anatomy:` when a CUSTOM preset [presetStyle] already stated living skin /
+     * subtle fine texture / hair strands / fabric weave inside `Style:`, avoiding duplicate tokens while keeping
+     * freckles, water physics, anatomy, and intimate anatomy intact.
      */
     fun bodyForPreset(
         presetStyle: String,
@@ -60,16 +60,11 @@ object PhotoRealismProfile {
         water: Boolean = false,
         intimate: Boolean = false,
     ): String {
-        val hasPores = presetStyle.contains("visible pores", ignoreCase = true)
-        val hasMatte = presetStyle.contains("matte where dry", ignoreCase = true)
-        if (!hasPores && !hasMatte) {
+        val hasLivingSkin = presetStyle.contains("living skin", ignoreCase = true)
+        if (!hasLivingSkin) {
             return body(freckles = freckles, photographic = true, water = water, intimate = intimate)
         }
-        val skinPrefix = if (freckles) {
-            "fine vellus hair, natural skin texture and her own freckles; "
-        } else {
-            "fine vellus hair and natural skin texture; "
-        }
+        val skinPrefix = if (freckles) "subtle fine texture and her own freckles; " else "subtle fine texture; "
         val hasHair = presetStyle.contains("hair strands", ignoreCase = true)
         val hasFabric = presetStyle.contains("fabric weave", ignoreCase = true)
         val materials = if (water) {
@@ -117,28 +112,28 @@ object PhotoRealismProfile {
         ImagePreset.entries.filter { it in presets }.mapNotNull { preset ->
             when (preset) {
                 ImagePreset.REAL_PHOTO -> if (selfie) {
-                    "a natural true-to-life front-camera portrait in the place's own light: real human skin with visible pores, matte where dry, natural hair strands, sharp optical focus and balanced neutral white balance"
+                    "a natural true-to-life front-camera portrait in the place's own light: natural living skin matching her age, natural hair strands, clean natural focus, gentle depth falloff and the place's real white balance"
                 } else {
-                    "a real camera photograph in the place's own light: real human skin with visible pores, matte where dry, true neutral colours, physically plausible light, sharp optical focus and crisp background detail"
+                    "a real camera photograph in the place's own light: natural living skin matching her age, physically plausible ambient light, clean natural focus, gentle background depth falloff and the place's real white balance"
                 }
                 ImagePreset.RAW_PHONE ->
-                    "an unedited everyday handheld snapshot in the place's own light: natural exposure and neutral white balance, real human skin with visible pores, matte where dry, realistic ambient light, sharp optical focus and crisp background detail"
+                    "an unedited everyday handheld snapshot in the place's own light: natural living skin matching her age, soft highlight rolloff, real shadow depth, subtle sensor grain, gentle depth falloff and the place's real white balance"
                 ImagePreset.CANDID -> if (selfie) {
-                    "a spontaneous candid selfie caught in the moment: natural expression and relaxed posture looking toward the lens, real human skin with visible pores, matte where dry, separate natural hair strands and unpolished lighting"
+                    "a spontaneous candid selfie caught in the moment: natural expression and relaxed posture looking toward the lens, natural living skin matching her age, separate natural hair strands, gentle depth falloff and unpolished ambient light"
                 } else {
-                    "a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, real human skin with visible pores, matte where dry, separate natural hair strands and unpolished ambient light"
+                    "a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, natural living skin matching her age, separate natural hair strands, gentle depth falloff and unpolished ambient light"
                 }
                 ImagePreset.MINIMAL_PROCESSING ->
-                    "minimal camera processing with natural contrast and neutral white balance: unretouched real skin with visible pores, matte where dry, separate hair strands and fabric weave in authentic light"
+                    "minimal camera processing with natural contrast and the place's real white balance: natural living skin matching her age, separate hair strands and fabric weave in authentic ambient light"
                 ImagePreset.PRESERVE_FRAME -> null
             }
         }.takeIf { it.isNotEmpty() }?.joinToString("; ")
 
     /** Compact equivalents used strictly when fitting short-limit editors (e.g., 1500-char Qwen/FireRed), preserving micro-texture. */
     fun compactReplacements(): List<Pair<String, String>> = listOf(
-        NATURAL_STYLE to "RAW-like real photo in the place's own light; sharp optical focus, crisp background, true neutral colours, white balance.",
-        FRECKLED_SKIN to "real skin with visible pores, texture and her freckles, matte where dry; ",
-        NATURAL_SKIN to "real skin with visible pores, natural texture, matte where dry; ",
+        NATURAL_STYLE to "candid handheld camera photo in the place's own light; clean natural focus, gentle depth falloff, soft highlight rolloff, real white balance.",
+        FRECKLED_SKIN to "natural living skin with subtle texture matching her age and her freckles; ",
+        NATURAL_SKIN to "natural living skin with subtle texture matching her age; ",
         WATER_MATERIALS to "water only from its real source, a shower head or tap; on her a thin wet film, streams and drops, wet hair darker; ",
         MATERIALS to "separate hair strands and fabric weave; ",
         INTIMATE_ANATOMY to " Accurate natural adult female proportions and visible intimate anatomy matching the camera viewpoint.",

@@ -868,7 +868,8 @@ class MediaRecoveryTest {
         val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
         assertTrue(brief, brief.contains("Saved appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди"))
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue("a brief that wrote no look leaves the named fields: $prompt", prompt.contains("Appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди."))
+        assertTrue("a brief that wrote no look leaves body/features while stripping face-reference-owned eyes/skin: $prompt",
+            prompt.contains("Appearance: body: струнка; features: пишні груди.") && !prompt.contains("eyes:") && !prompt.contains("skin: природна"))
         assertFalse(prompt, prompt.contains("зелені.;"))
     }
 
@@ -1108,7 +1109,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, без веснянок").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з балкона").status)
         val clear = imageBodies().last().getString("prompt")
-        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry") && !clear.contains("freckles"))
+        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age") && !clear.contains("freckles"))
     }
 
     /**
@@ -1299,7 +1300,7 @@ class MediaRecoveryTest {
         val auto = photo("Марино скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("RAW-like unedited real photograph of a live moment"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("candid handheld camera photograph of a live moment"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a natural true-to-life front-camera portrait") && !style(real).contains("everyday snapshot, not a photoshoot"))

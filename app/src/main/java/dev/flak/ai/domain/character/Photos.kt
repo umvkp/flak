@@ -2139,9 +2139,9 @@ internal val CAMERA_ABOVE_OR_BELOW = Regex("(?iu)(above|overhead|from below|belo
  * the face reference (`Subject`), never from `Appearance:` text — while keeping explicit body/skin/eyes/features preferences.
  */
 internal fun withoutFaceReferenceTraits(appearance: String): String {
-    val labeled = appearance.replace(Regex("(?iu),\\s*(?=(?:face|eyes|skin|body|features|hair|волос\\p{L}*|облич\\p{L}*)\\s*:)"), "; ")
+    val labeled = appearance.replace(Regex("(?iu),\\s*(?=(?:face|eyes|skin|body|features|hair|волос\\p{L}*|облич\\p{L}*|оч\\p{L}*|шкір\\p{L}*)\\s*:)"), "; ")
     val filtered = labeled.split(';').map(String::trim).filter(String::isNotBlank).mapNotNull { part ->
-        if (Regex("(?iu)^(?:hair|face|волос\\p{L}*|облич\\p{L}*)\\s*:").containsMatchIn(part)) null else part
+        if (Regex("(?iu)^(?:hair|face|eyes|skin|волос\\p{L}*|облич\\p{L}*|оч\\p{L}*|шкір\\p{L}*)\\s*:").containsMatchIn(part)) null else part
     }
     return filtered.joinToString("; ")
 }
