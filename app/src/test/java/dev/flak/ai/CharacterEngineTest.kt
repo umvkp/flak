@@ -43,7 +43,7 @@ class CharacterEngineTest {
         listOf("sheer", "lingerie", "bralette", "panties", "window", "smartphone", "studio light", "medium-format").forEach {
             assertFalse("stale detail: $it", prompt.contains(it, ignoreCase = true))
         }
-        assertTrue(prompt.contains("candid handheld camera photograph of a live moment"))
+        assertTrue(prompt.contains("candid camera photograph of a live moment"))
         val continued = CharacterImagePromptCompiler.compile(identity, previous, StateSnapshot(), request, emptyList(), "",
             continuingShot = true).first
         assertTrue(continued.contains("Clothing: sheer lingerie"))
@@ -295,7 +295,7 @@ class CharacterEngineTest {
         assertFalse("no unrequested composed low-angle framing", prompt.contains("slight low angle"))
         assertFalse("no wall of realism buzzwords", prompt.contains("no artificial bokeh"))
         assertTrue("a real moment, living skin",
-            prompt.contains("candid handheld camera photograph of a live moment") &&
+            prompt.contains("candid camera photograph of a live moment") &&
                 prompt.contains("natural unretouched living skin") &&
                 prompt.contains("her own freckles") &&
                 prompt.contains("subtle fine texture"))

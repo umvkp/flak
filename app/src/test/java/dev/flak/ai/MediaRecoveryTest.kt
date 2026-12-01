@@ -1300,7 +1300,7 @@ class MediaRecoveryTest {
         val auto = photo("Марино скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("candid handheld camera photograph of a live moment"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("candid camera photograph of a live moment"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a natural true-to-life front-camera portrait") && !style(real).contains("everyday snapshot, not a photoshoot"))

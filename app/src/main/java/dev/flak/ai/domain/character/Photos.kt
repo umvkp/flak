@@ -2135,8 +2135,8 @@ internal val ACTIVE_ARM_POSE = Regex("(?iu)\\b(hands?|arms?|forearms?|elbows?|wr
 internal val CAMERA_ABOVE_OR_BELOW = Regex("(?iu)(above|overhead|from below|below her|low[- ]angle|high[- ]angle|top[- ]down|bird'?s[- ]eye|worm'?s[- ]eye|looking (?:down|up) at|floor[- ]level|ground[- ]level|from the floor|зверху|згори|знизу|з висок|з висоти|сверху|снизу)")
 
 /**
- * IMG-156: when a face reference image is sent and her face is in the frame, her facial features and hair colour/type come from
- * the face reference (`Subject`), never from `Appearance:` text — while keeping explicit body/skin/eyes/features preferences.
+ * IMG-156 / 9.3.22: when a face reference image is sent and her face is in the frame, her hair, face, eyes and skin
+ * come from the face reference (`Subject`), never from `Appearance:` text — while keeping explicit `body` and `features`.
  */
 internal fun withoutFaceReferenceTraits(appearance: String): String {
     val labeled = appearance.replace(Regex("(?iu),\\s*(?=(?:face|eyes|skin|body|features|hair|волос\\p{L}*|облич\\p{L}*|оч\\p{L}*|шкір\\p{L}*)\\s*:)"), "; ")

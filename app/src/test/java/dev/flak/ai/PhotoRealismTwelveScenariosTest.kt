@@ -189,7 +189,7 @@ class PhotoRealismTwelveScenariosTest {
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
         val skin = CharacterImagePromptCompiler.NATURAL_SKIN
 
-        assertTrue(style, style.contains("candid handheld camera photograph of a live moment"))
+        assertTrue(style, style.contains("candid camera photograph of a live moment"))
         assertTrue(style, style.contains("clean natural focus on her eyes and face"))
         assertTrue(style, style.contains("the place's real white balance"))
         listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "cinematic", "8k", "masterpiece", "hyperrealistic", "phone", "sharp focus", "crisp micro-contrast", "crisp background detail", "RAW-like")
@@ -533,7 +533,7 @@ class PhotoRealismTwelveScenariosTest {
                 aspectRatio = aspect,
             )
             assertTrue("${sc.name}: saved adult age 22 preserved:\n$prompt", prompt.contains("a 22-year-old woman"))
-            assertTrue("${sc.name}: candid handheld real photograph style present:\n$prompt", prompt.contains("Style: candid handheld camera photograph of a live moment"))
+            assertTrue("${sc.name}: candid real photograph style present:\n$prompt", prompt.contains("Style: candid camera photograph of a live moment"))
             assertTrue("${sc.name}: positive natural living skin present:\n$prompt", prompt.contains("Skin and anatomy: natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
             val promptWithoutCallerProfile = prompt.lines()
                 .filterNot { it.trimStart().startsWith("Appearance:") }

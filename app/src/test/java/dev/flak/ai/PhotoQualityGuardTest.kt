@@ -266,7 +266,7 @@ class PhotoQualityGuardTest {
             assertFalse("skin line says «$it»", skin.contains(it, ignoreCase = true))
         }
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
-        assertTrue(style, style.startsWith("candid handheld camera photograph of a live moment") &&
+        assertTrue(style, style.startsWith("candid camera photograph of a live moment") &&
             style.contains("clean natural focus on her eyes and face") &&
             style.contains("gentle natural depth falloff") &&
             style.contains("the place's real white balance"))

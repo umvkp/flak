@@ -57,7 +57,7 @@ class PhotoCoreTest {
         assertTrue(freckledSkin, freckledSkin.contains("natural unretouched living skin with subtle fine texture, gentle natural tonal variation matching her age and her own freckles"))
 
         val style = PhotoRealismProfile.NATURAL_STYLE
-        assertTrue(style, style.contains("candid handheld camera photograph of a live moment"))
+        assertTrue(style, style.contains("candid camera photograph of a live moment"))
         assertTrue(style, style.contains("clean natural focus"))
         assertTrue(style, style.contains("gentle natural depth falloff"))
         assertTrue(style, style.contains("the place's real white balance"))
