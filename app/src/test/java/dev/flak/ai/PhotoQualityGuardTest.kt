@@ -195,6 +195,9 @@ class PhotoQualityGuardTest {
         )
         assertTrue("rear shot without face in frame keeps hair trait: $rearShotWithRef", rearShotWithRef.contains("hair: long dark blonde hair"))
         assertEquals("body: slim; features: petite frame", withoutFaceReferenceTraits("hair: long dark blonde hair; eyes: green; skin: pale; face: oval; body: slim; features: petite frame"))
+        assertEquals("body: curvy", withoutFaceReferenceTraits("eyes: dark brown; skin: tan; body: curvy; features: a small mole above her lip"))
+        assertEquals("body: slender", withoutFaceReferenceTraits("eyes: gray-blue; skin: light; body: slender; features: barely noticeable freckles"))
+        assertEquals("body: тендітна", withoutFaceReferenceTraits("очі: сірі; шкіра: світла; body: тендітна; особливості: ледь помітні веснянки"))
     }
 
     @Test fun explicitProfileAgeWinsOverSecondaryInstructionAgesWithoutWeakeningMinorGuard() {
