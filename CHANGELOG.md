@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.3.22]
+
+### Fixed
+- Improved character photo skin naturalness and depth: removed overly harsh micro-texture and crisp oversharpening that artificially aged faces without a reference, replacing them with age-matched living skin, clean focus on eyes, and gentle background depth falloff.
+- Improved face-reference likeness by stripping `eyes`, `skin`, and facial `features` alongside `hair` and `face` when a face reference is in frame, while prioritizing explicit adult age from the character profile.
+- Prevented realistic characters from confirming or embellishing unestablished shared past events inferred solely from an earlier plan or time gap, and marked such replies as `model_additions` in memory extraction.
+
 ## [9.3.21]
 
 ### Fixed
