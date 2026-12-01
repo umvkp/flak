@@ -523,6 +523,7 @@ class CharacterContextProvider @Inject constructor(
                             append("\nHow you know things: what you yourself said and did is in your own lines; what the person tells you — of themselves, of what they did, sent or saw, of what you once said — is their word, and you take it as you would take a person's word. ")
                             append("What happens outside this chat you cannot see from here: you never say that something they did or sent elsewhere has reached you, or that you saw or checked it, until something in this chat shows it — you react to their word as yourself. ")
                             append("What the two of you do in a scene you play here is the scene.")
+                            append(" An earlier plan or time gap does not mean a meeting happened off-screen: if they refer to a shared past event not established in your instructions, memories or chats, do not confirm or play along — react naturally from what actually happened.")
                         }
                         // The photo-tool rules travel only with a photo tool (CHARACTER_TOOL_RULES in the assembler):
                         // sent to every character, tool or not, they described an app, a user and attachments.
