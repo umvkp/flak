@@ -43,7 +43,7 @@ class CharacterEngineTest {
         listOf("sheer", "lingerie", "bralette", "panties", "window", "smartphone", "studio light", "medium-format").forEach {
             assertFalse("stale detail: $it", prompt.contains(it, ignoreCase = true))
         }
-        assertTrue(prompt.contains("RAW-like unedited real photograph of a live moment"))
+        assertTrue(prompt.contains("candid camera photograph of a live moment"))
         val continued = CharacterImagePromptCompiler.compile(identity, previous, StateSnapshot(), request, emptyList(), "",
             continuingShot = true).first
         assertTrue(continued.contains("Clothing: sheer lingerie"))
@@ -294,11 +294,11 @@ class CharacterEngineTest {
         assertNotEquals("looking into the camera naturally", chosen["gaze"])
         assertFalse("no unrequested composed low-angle framing", prompt.contains("slight low angle"))
         assertFalse("no wall of realism buzzwords", prompt.contains("no artificial bokeh"))
-        assertTrue("a real moment, real skin (IMG-169)",
-            prompt.contains("RAW-like unedited real photograph of a live moment") &&
-                prompt.contains("visible pores") &&
+        assertTrue("a real moment, living skin",
+            prompt.contains("candid camera photograph of a live moment") &&
+                prompt.contains("natural unretouched living skin") &&
                 prompt.contains("her own freckles") &&
-                prompt.contains("matte where dry"))
+                prompt.contains("subtle fine texture"))
         // The scene the chat already established still drives the photo — natural mode changes
         // camera/gaze/style defaults only, never the content of the shot.
         assertTrue(prompt.contains("lying in bed"))

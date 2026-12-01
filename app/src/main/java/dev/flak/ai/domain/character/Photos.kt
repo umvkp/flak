@@ -2134,14 +2134,24 @@ internal val ACTIVE_ARM_POSE = Regex("(?iu)\\b(hands?|arms?|forearms?|elbows?|wr
 /** A composition that puts the camera above or below her: the height is the request's own (IMG-58). */
 internal val CAMERA_ABOVE_OR_BELOW = Regex("(?iu)(above|overhead|from below|below her|low[- ]angle|high[- ]angle|top[- ]down|bird'?s[- ]eye|worm'?s[- ]eye|looking (?:down|up) at|floor[- ]level|ground[- ]level|from the floor|зверху|згори|знизу|з висок|з висоти|сверху|снизу)")
 
+private val FACIAL_FEATURE_VALUE = Regex(
+    "(?iu)(?<![\\p{L}])(freckl\\p{L}*|mole\\p{L}*|beauty\\s+mark|dimple\\p{L}*|lip\\p{L}*|cheek\\p{L}*|nose|nostril|eyebrow\\p{L}*|brow\\p{L}*|eyelash\\p{L}*|lash\\p{L}*|chin|forehead|jaw\\p{L}*|eye\\p{L}*|facial|face|" +
+        "веснянк\\p{L}*|родимк\\p{L}*|ямочк\\p{L}*|губ\\p{L}*|щок\\p{L}*|щік\\p{L}*|ніс|нос\\p{L}*|бров\\p{L}*|вії|вій|підборід\\p{L}*|лоб\\p{L}*|облич\\p{L}*)(?![\\p{L}])"
+)
+
 /**
- * IMG-156: when a face reference image is sent and her face is in the frame, her facial features and hair colour/type come from
- * the face reference (`Subject`), never from `Appearance:` text — while keeping explicit body/skin/eyes/features preferences.
+ * IMG-156 / 9.3.22: when a face reference image is sent and her face is in the frame, her hair, face, eyes, skin, and facial
+ * features come from the face reference (`Subject`), never from `Appearance:` text — while keeping explicit `body` and non-facial `features`.
  */
 internal fun withoutFaceReferenceTraits(appearance: String): String {
-    val labeled = appearance.replace(Regex("(?iu),\\s*(?=(?:face|eyes|skin|body|features|hair|волос\\p{L}*|облич\\p{L}*)\\s*:)"), "; ")
+    val labeled = appearance.replace(Regex("(?iu),\\s*(?=(?:face|eyes|skin|body|features|hair|волос\\p{L}*|облич\\p{L}*|оч\\p{L}*|шкір\\p{L}*|особливост\\p{L}*)\\s*:)"), "; ")
     val filtered = labeled.split(';').map(String::trim).filter(String::isNotBlank).mapNotNull { part ->
-        if (Regex("(?iu)^(?:hair|face|волос\\p{L}*|облич\\p{L}*)\\s*:").containsMatchIn(part)) null else part
+        when {
+            Regex("(?iu)^(?:hair|face|eyes|skin|волос\\p{L}*|облич\\p{L}*|оч\\p{L}*|шкір\\p{L}*)\\s*:").containsMatchIn(part) -> null
+            Regex("(?iu)^(?:features|особливост\\p{L}*)\\s*:").containsMatchIn(part) &&
+                FACIAL_FEATURE_VALUE.containsMatchIn(part.substringAfter(':')) -> null
+            else -> part
+        }
     }
     return filtered.joinToString("; ")
 }

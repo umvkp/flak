@@ -868,7 +868,8 @@ class MediaRecoveryTest {
         val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
         assertTrue(brief, brief.contains("Saved appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди"))
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue("a brief that wrote no look leaves the named fields: $prompt", prompt.contains("Appearance: eyes: зелені; skin: природна; body: струнка; features: пишні груди."))
+        assertTrue("a brief that wrote no look leaves body/features while stripping face-reference-owned eyes/skin: $prompt",
+            prompt.contains("Appearance: body: струнка; features: пишні груди.") && !prompt.contains("eyes:") && !prompt.contains("skin: природна"))
         assertFalse(prompt, prompt.contains("зелені.;"))
     }
 
@@ -1108,7 +1109,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, без веснянок").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з балкона").status)
         val clear = imageBodies().last().getString("prompt")
-        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("real human skin with visible pores, fine vellus hair and natural skin texture, matte where dry") && !clear.contains("freckles"))
+        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age") && !clear.contains("freckles"))
     }
 
     /**
@@ -1299,7 +1300,7 @@ class MediaRecoveryTest {
         val auto = photo("Марино скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("RAW-like unedited real photograph of a live moment"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("candid camera photograph of a live moment"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a natural true-to-life front-camera portrait") && !style(real).contains("everyday snapshot, not a photoshoot"))
@@ -1833,4 +1834,5 @@ class MediaRecoveryTest {
 // 9.3.17 (IMG-169, 2026-11-24, authorized Photo Generation Core rewrite): restored matte visible-pores & vellus hair micro-texture and unretouched neutral-white-balance documentary camera style in PhotoRealismProfile/PhotoPromptAssembler without negation-blindness or gloss triggers, shortened INTIMATE_ANATOMY, and eliminated SD1.5 skin buzzwords from defaultNegativePrompt (`292f10e9...` -> `405d893f...`).
 // 9.3.18 (IMG-170, 2026-11-24, user «дозволяю» after 9.3.17 backup audit): tight upper-frame projection (omits out-of-frame lower garments/leg stance without mutating stored VisualScene), fixed WIDER_SELFIE_COMPOSITION false match on «three-quarter front angle», native face resolution tie-breaker for images[0], sharp optical focus + crisp background detail without room bokeh/haze, SCENE_VALUE_LIMIT=220, single continuous person guard (`405d893f...` -> `44e63689...`).
 // 9.3.19 (IMG-171, 2026-11-25, user «так дозволяю» after 9.3.18 backup audit FlaK-backup-2026-11-25-065509.zip): separated rearShot from faceInFrame==false (frontal close-ups never say 'seen from behind'), added rhetorical/corrective negations («які шорти», «не шорти», «прибери шорти») to ExplicitAttributes/TurnConstraints, guarded ShotCommands against seating-side corrections («ти сидиш завжди з іншої сторони»), dropped rejected/outfit-changed previous_shot references & stale SAME_SHOT/ANOTHER_ANGLE overrides, cleaned scene.physical in selfies, stripped bare legs on tight upper frames, reconciled partial off-screen limb solo guard, and added seasonal wardrobe/car-seat guidance (`44e63689...` -> `cf50657d...`).
-private const val FROZEN_PHOTO_FINGERPRINT = "80db3c76d0457370b64a4a2b2621123d6def4e0f0d9ac099dc9148df4bb8269b"
+// 9.3.22 (IMG-172, 2026-12-01, user «дозволяю змінювати заморожені файли» after Pixel 10 backup & 1.jpg/2.jpg audit): natural age-matched living skin and candid natural-focus camera style without forced pores/vellus/oversharpening, strip eyes/skin and facial features alongside hair/face when a face reference is in frame, and prioritize explicit adult profile age (`80db3c76...` -> `9208f71d...`).
+private const val FROZEN_PHOTO_FINGERPRINT = "9208f71d23cb19e0c0ecb4b77c5a62ddd5bf7c88416430678b8030d55fd7ac5c"

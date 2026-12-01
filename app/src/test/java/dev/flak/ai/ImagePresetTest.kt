@@ -124,10 +124,10 @@ class ImagePresetTest {
      */
     @Test fun aSelfieSaysEveryPresetAsHerFrontCameraAndOtherFramesAsBefore() {
         val all = setOf(ImagePreset.REAL_PHOTO, ImagePreset.RAW_PHONE, ImagePreset.CANDID, ImagePreset.MINIMAL_PROCESSING)
-        assertEquals("a real camera photograph in the place's own light: real human skin with visible pores, matte where dry, true neutral colours, physically plausible light, sharp optical focus and crisp background detail",
+        assertEquals("a real camera photograph in the place's own light: natural living skin matching her age, physically plausible ambient light, clean natural focus, gentle background depth falloff and the place's real white balance",
             ImagePresetCompiler.styleLine(setOf(ImagePreset.REAL_PHOTO)))
         // The user, 2026-10-22: «персонажі мають бути максимально подібними до реальних людей» — CANDID alone said no word of a real photo.
-        assertEquals("a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, real human skin with visible pores, matte where dry, separate natural hair strands and unpolished ambient light",
+        assertEquals("a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, natural living skin matching her age, separate natural hair strands, gentle depth falloff and unpolished ambient light",
             ImagePresetCompiler.styleLine(setOf(ImagePreset.CANDID)))
         // Presets avoid positive-prompt negation phrases completely, and FLUX also strips any Do not show/negation tails.
         val fluxModel = model("black-forest-labs/flux-3-image")

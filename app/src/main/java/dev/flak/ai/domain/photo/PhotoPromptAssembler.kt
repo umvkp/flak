@@ -187,7 +187,7 @@ object PhotoPromptAssembler {
             .takeIf { it.isNotBlank() }?.let { append(", ").append(it.trim().trimEnd('.')) }
 
         val rawAppearance = spec.cast?.appearance?.takeIf { it.isNotBlank() } ?: conciseAppearance(spec.identity, if (faceReference) 300 else 900)
-        val conciseAppearance = if (faceReference && !(rearShot && spec.cast?.faceInFrame == false)) {
+        val conciseAppearance = if (faceReference && spec.cast?.faceInFrame != false) {
             withoutFaceReferenceTraits(rawAppearance)
         } else {
             rawAppearance

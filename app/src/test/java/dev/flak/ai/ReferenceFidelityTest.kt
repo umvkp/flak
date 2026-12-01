@@ -172,7 +172,7 @@ class ReferenceFidelityTest {
         assertFalse(styleLine, styleLine.contains("everyday snapshot") || styleLine.contains("no CGI look") || styleLine.contains("deep focus"))
         assertTrue("the user's words still travel as typed", anime.contains("Current request: Намалюй свій портрет у стилі аніме"))
         // IMG-128: the photographic skin and materials line never stands against a style the user named; anatomy is still said.
-        assertFalse(anime, anime.contains("visible pores") || anime.contains("separate strands"))
+        assertFalse(anime, anime.contains("subtle fine texture") || anime.contains("separate strands"))
         assertTrue(anime, anime.contains("Skin and anatomy: natural human skin; " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.ANATOMY))
 
         send(chat(), "Зроби студійну фотосесію в чорно-білому", attach = false)
@@ -182,7 +182,7 @@ class ReferenceFidelityTest {
 
         // Nothing named: the character's own photo style applies as before.
         send(chat(), "скинь своє селфі", attach = false)
-        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("RAW-like unedited real photograph of a live moment"))
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("candid camera photograph of a live moment"))
     }
 
     /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */

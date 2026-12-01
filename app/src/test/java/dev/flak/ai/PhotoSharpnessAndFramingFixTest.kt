@@ -187,10 +187,10 @@ class PhotoSharpnessAndFramingFixTest {
     }
 
     @Test
-    fun naturalStyleRemovesRoomBokehAndSceneContinuityAvoids140CharTruncation() {
+    fun naturalStyleUsesGentleDepthFalloffAndSceneContinuityAvoids140CharTruncation() {
         val style = PhotoRealismProfile.NATURAL_STYLE
-        assertTrue(style, style.contains("sharp optical focus and crisp micro-contrast"))
-        assertTrue(style, style.contains("crisp background detail"))
+        assertTrue(style, style.contains("clean natural focus on her eyes and face"))
+        assertTrue(style, style.contains("gentle natural depth falloff"))
         assertFalse(style, style.contains("to the room behind her"))
         assertFalse(style, style.contains("everyday snapshot"))
         assertFalse(style, style.contains("skin", ignoreCase = true))

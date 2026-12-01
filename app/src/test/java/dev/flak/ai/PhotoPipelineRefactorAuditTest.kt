@@ -137,10 +137,12 @@ class PhotoPipelineRefactorAuditTest {
         assertFalse("Intimate undressed frame must never emit Rear-view clothing orientation:\n$compiled", compiled.contains("Rear-view clothing orientation"))
         assertTrue(compiled, compiled.contains(CharacterImagePromptCompiler.INTIMATE_ANATOMY.trim()))
 
-        val filtered = withoutFaceReferenceTraits("face: oval; eyes: green; skin: clear skin; hair: brunette; body: slim")
+        val filtered = withoutFaceReferenceTraits("face: oval; eyes: green; skin: clear skin; hair: brunette; body: slim; features: full bust")
         assertFalse(filtered, filtered.contains("face:"))
         assertFalse(filtered, filtered.contains("hair:"))
-        assertTrue(filtered, filtered.contains("eyes: green") && filtered.contains("skin: clear skin") && filtered.contains("body: slim"))
+        assertFalse(filtered, filtered.contains("eyes:"))
+        assertFalse(filtered, filtered.contains("skin:"))
+        assertTrue(filtered, filtered.contains("body: slim") && filtered.contains("features: full bust"))
     }
 
     @Test
@@ -149,12 +151,12 @@ class PhotoPipelineRefactorAuditTest {
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
         val realPreset = ImagePresetCompiler.styleLine(setOf(ImagePreset.REAL_PHOTO), selfie = false).orEmpty()
 
-        listOf("no beauty smoothing", "no plastic", "waxy skin", "no studio look", "gentle natural sheen", "clear", "even tone", "high-quality optics", "freckles").forEach { bad ->
+        listOf("no beauty smoothing", "no plastic", "waxy skin", "no studio look", "gentle natural sheen", "clear", "even tone", "high-quality optics", "freckles", "visible pores", "fine vellus hair", "matte where dry").forEach { bad ->
             assertFalse("NATURAL_SKIN must exclude «$bad»", skin.contains(bad, ignoreCase = true))
             assertFalse("NATURAL_STYLE must exclude «$bad»", style.contains(bad, ignoreCase = true))
             assertFalse("Preset must exclude «$bad»", realPreset.contains(bad, ignoreCase = true))
         }
-        assertTrue(skin.contains("visible pores") && skin.contains("matte where dry"))
+        assertTrue(skin.contains("natural unretouched living skin") && skin.contains("subtle fine texture"))
         assertTrue(style.contains("real white balance"))
 
         val tiny = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
@@ -308,7 +310,7 @@ class PhotoPipelineRefactorAuditTest {
         assertFalse("Positive style must omit beauty smoothing negation", prompt.contains("beauty smoothing", ignoreCase = true))
         assertFalse("Positive skin must omit gloss/sheen trigger", prompt.contains("gentle natural sheen", ignoreCase = true))
         assertFalse("Positive skin must omit clear even-toned trigger", prompt.contains("clear even-toned", ignoreCase = true))
-        assertTrue("Positive skin keeps matte visible pores micro-texture", prompt.contains("visible pores") && prompt.contains("matte where dry"))
+        assertTrue("Positive skin keeps natural living skin with subtle fine texture", prompt.contains("natural unretouched living skin") && prompt.contains("subtle fine texture"))
         assertTrue("Intimate anatomy guidance present", prompt.contains("intimate anatomy"))
     }
 
