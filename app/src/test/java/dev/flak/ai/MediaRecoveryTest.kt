@@ -746,7 +746,7 @@ class MediaRecoveryTest {
         val prompt = imageBodies().last().getString("prompt")
         assertTrue(prompt, prompt.contains("Appearance: slim, figure 90/60/90, large breasts."))
         assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
-        assertTrue(prompt, prompt.contains("her face exactly as in the face references (shape, features, eye colour, skin tone, age); the rest of her as Appearance says"))
+        assertTrue(prompt, prompt.contains("same woman as the face references (facial structure, eye colour, skin tone, age); the rest of her as Appearance says"))
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
     }
 
@@ -887,8 +887,8 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"PORTRAIT","location":"shower","composition":"three-quarter view from the side","face_in_frame":true,"emotional":"eyes closed, relaxed under the warm water","others_in_frame":"","taken_by":"USER"}"""
         assertEquals("Completed", send(c, "Скинь фото з душу").status)
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue(prompt, prompt.contains("her face exactly as in the face references (shape, features, eye colour, skin tone, age)"))
-        assertTrue(prompt, prompt.contains("expression, gaze, head angle and light are this photo's"))
+        assertTrue(prompt, prompt.contains("same woman as the face references (facial structure, eye colour, skin tone, age)"))
+        assertTrue(prompt, prompt.contains("fresh live expression, gaze, head angle and lighting for this moment"))
         assertFalse("the reference no longer fixes the whole face: $prompt", prompt.contains("the face may not"))
         assertTrue("the moment's expression is the photo's own: $prompt", prompt.contains("Expression: eyes closed, relaxed under the warm water"))
     }
@@ -940,7 +940,7 @@ class MediaRecoveryTest {
         // IMG-74: «shot on a phone camera» still drew a phone's frame round her (25.10 17:39, 17:52): the style names no phone.
         assertFalse(style, Regex("(?i)phone").containsMatchIn(style))
         // IMG-73: the face reference gives her face, never the top she wears in it (25.10 17:52: «no top on» came in its grey top).
-        assertTrue(prompt, prompt.contains("face — the identity to keep exactly, not its clothes"))
+        assertTrue(prompt, prompt.contains("face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes"))
         // His shirt she wears is her clothes, not him.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","activity":"curled up next to him","posture":"lying on her side","clothing":"his oversized grey t-shirt","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
         assertEquals("Completed", send(c, "Покажи ще").status)
@@ -1086,7 +1086,7 @@ class MediaRecoveryTest {
         val first = imageBodies().last()
         assertEquals("a full-length photo is 3:4", "3:4", first.getString("aspect_ratio"))
         // IMG-157: default skin stays free of positive "freckles" negation tokens and artificial polish buzzwords.
-        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Maryna's face — the identity to keep exactly, not its clothes.") && !first.getString("prompt").contains("freckles"))
+        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes.") && !first.getString("prompt").contains("freckles"))
 
         briefAnswer = """{"photo_type":"PORTRAIT","location":"by the window","lighting":"daylight from the window","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
         assertEquals("Completed", send(c, "Фото при денному освітленні").status)
@@ -1101,7 +1101,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, з веснянками").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з кухні").status)
         val freckled = imageBodies().last().getString("prompt")
-        assertTrue(freckled, freckled.contains("Maryna's face — the identity to keep exactly, not its clothes."))
+        assertTrue(freckled, freckled.contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes."))
         assertTrue(freckled, freckled.contains("her own freckles"))
         assertFalse(freckled, freckled.contains("or any freckles"))
 
@@ -1109,7 +1109,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, без веснянок").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з балкона").status)
         val clear = imageBodies().last().getString("prompt")
-        assertTrue(clear, clear.contains("Maryna's face — the identity to keep exactly, not its clothes.") && clear.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age") && !clear.contains("freckles"))
+        assertTrue(clear, clear.contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes.") && clear.contains("authentic unretouched skin for her age with real fine pores") && !clear.contains("freckles"))
     }
 
     /**
@@ -1300,7 +1300,7 @@ class MediaRecoveryTest {
         val auto = photo("Марино скинеш фото? ", dev.flak.ai.domain.visual.ImagePresetState.AUTO)
         val real = photo("Ще одну фоточку", custom(dev.flak.ai.domain.visual.ImagePreset.REAL_PHOTO))
         val candid = photo("Ще одне))", custom(dev.flak.ai.domain.visual.ImagePreset.CANDID))
-        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("candid camera photograph of a live moment"))
+        assertTrue("AUTO keeps her line: ${style(auto)}", style(auto).contains("unposed candid everyday snapshot"))
         // IMG-57: this scene is her selfie, so each preset says itself as her front camera records it — «not a phone snapshot» and
         // «gaze … not arranged for the camera» told the generator someone else was taking it. Other frames: ImagePresetTest.
         assertTrue(style(real), style(real).contains("a natural true-to-life front-camera portrait") && !style(real).contains("everyday snapshot, not a photoshoot"))
@@ -1361,9 +1361,9 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"SELFIE","location":"inside a small neighborhood market, standing at the checkout counter with shelves of goods behind her","activity":"taking a quick selfie while she waits at the checkout with her shopping","posture":"standing at the counter, turned slightly toward the counter, phone raised at arm's length a little above eye level","held_objects":"phone in one hand; a small bag with honey and croissants in the other","clothing":"a casual jacket over a top, a shoulder bag strap across her chest","composition":"arm's-length selfie at the checkout, waist-up framing with the counter and shelves of the market behind her","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman","change":"another selfie moment at the checkout, phone in hand"}"""
         assertEquals("Completed", send(c, "Марино скинеш фото? ").status)
         val selfie = imageBodies().last().getString("prompt")
-        assertTrue(selfie, selfie.contains("Capture: SELFIE — natural front-camera selfie at eye level"))
-        assertTrue(selfie, selfie.contains("chest-up portrait with natural head-to-shoulder proportions and normal lens perspective; relaxed shoulders, no phone in the shot"))
-        assertTrue(selfie, selfie.contains("Camera: the front camera at eye level in front of her: chest-up portrait with natural head-to-shoulder proportions and natural lens perspective, looking into the lens or at the screen; never a view of her from above, from the side, from behind or from a distance."))
+        assertTrue(selfie, selfie.contains("Capture: SELFIE — eye-level front-camera selfie"))
+        assertTrue(selfie, selfie.contains("chest-up framing; relaxed shoulders, no phone in the shot"))
+        assertTrue(selfie, selfie.contains("Camera: front camera at eye level in front of her, natural lens perspective; gaze and head tilt follow her live expression; never from above, the side, behind or a distance."))
         // The phone that takes it is the Capture line's alone: never her pose, her props or the change.
         assertFalse("no phone in her pose or hands: $selfie", Regex("(?i)\\bphone (in|raised|held)|holding the phone").containsMatchIn(selfie.substringBefore("Capture: ")))
         assertTrue("what else she holds stays: $selfie", selfie.contains("a small bag with honey and croissants in the other"))

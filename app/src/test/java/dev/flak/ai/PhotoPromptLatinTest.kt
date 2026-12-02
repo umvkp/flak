@@ -35,7 +35,7 @@ class PhotoPromptLatinTest {
     @Test fun herNameIsSaidOnceAndInLatinLetters() {
         val prompt = selfie("Ну давай зай")
         // 11:52: «Subject: Персонаж 7, Персонаж 7, a young adult woman» — the brief's «who she is» began with her name.
-        assertTrue(prompt, prompt.startsWith("Subject: Personazh 7, a young adult woman — her face exactly as in the face references"))
+        assertTrue(prompt, prompt.startsWith("Subject: Personazh 7, a young adult woman — same woman as the face references"))
         assertTrue(prompt, prompt.contains("1: Personazh 7's face — the identity to keep exactly"))
         assertTrue(prompt, prompt.contains("Only Personazh 7 is in the photo."))
         assertEquals("said once in the Subject", 1, Regex("Personazh 7").findAll(prompt.lines().first()).count())
@@ -70,9 +70,8 @@ class PhotoPromptLatinTest {
     @Test fun aSelfieIsLevelWithHerEyesWithNoWideAngle() {
         val prompt = selfie("Ну давай зай")
         val camera = prompt.lines().first { it.startsWith("Camera:") }
-        assertTrue(camera, camera.contains("the front camera at eye level in front of her: chest-up portrait with natural head-to-shoulder proportions and natural lens perspective"))
-        assertTrue(camera, camera.contains("looking into the lens or at the screen"))
-        assertTrue(camera, camera.contains("never a view of her from above, from the side, from behind or from a distance"))
+        assertTrue(camera, camera.contains("front camera at eye level in front of her, natural lens perspective; gaze and head tilt follow her live expression"))
+        assertTrue(camera, camera.contains("never from above, the side, behind or a distance"))
         // The phone is still said only by the Capture line and the never-clause (IMG-57/72).
         assertFalse(camera, camera.contains("phone lens"))
         assertEquals(PhotoCapture.SELFIE, PhotoRequest("SELFIE", "", "", null, null, true).capture)
@@ -92,7 +91,7 @@ class PhotoPromptLatinTest {
      * adult woman»; with her saved age the Subject says the age itself. No saved age leaves the brief's words as they were.
      */
     @Test fun herSavedAgeIsTheSubjectsAge() {
-        assertTrue(selfie("Скинь фото", age = 21).startsWith("Subject: Personazh 7, a 21-year-old woman — her face exactly as in the face references"))
+        assertTrue(selfie("Скинь фото", age = 21).startsWith("Subject: Personazh 7, a 21-year-old woman — same woman as the face references"))
         assertTrue(selfie("Скинь фото").startsWith("Subject: Personazh 7, a young adult woman — "))
         assertTrue(selfie("Скинь фото", brief = false, age = 21).startsWith("Subject: Personazh 7, 21 years old — "))
         assertEquals("a 27-year-old woman", withSavedAge("a young woman", 27))

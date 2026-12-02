@@ -156,8 +156,8 @@ class PhotoPipelineRefactorAuditTest {
             assertFalse("NATURAL_STYLE must exclude «$bad»", style.contains(bad, ignoreCase = true))
             assertFalse("Preset must exclude «$bad»", realPreset.contains(bad, ignoreCase = true))
         }
-        assertTrue(skin.contains("natural unretouched living skin") && skin.contains("subtle fine texture"))
-        assertTrue(style.contains("real white balance"))
+        assertTrue(skin.contains("authentic unretouched skin") && skin.contains("real fine pores"))
+        assertTrue(style.contains("authentic ungraded white balance"))
 
         val tiny = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
         val tinyScaled = IdentityImage.scalePreparedFaceCrop(tiny)
@@ -310,7 +310,7 @@ class PhotoPipelineRefactorAuditTest {
         assertFalse("Positive style must omit beauty smoothing negation", prompt.contains("beauty smoothing", ignoreCase = true))
         assertFalse("Positive skin must omit gloss/sheen trigger", prompt.contains("gentle natural sheen", ignoreCase = true))
         assertFalse("Positive skin must omit clear even-toned trigger", prompt.contains("clear even-toned", ignoreCase = true))
-        assertTrue("Positive skin keeps natural living skin with subtle fine texture", prompt.contains("natural unretouched living skin") && prompt.contains("subtle fine texture"))
+        assertTrue("Positive skin keeps authentic unretouched skin with real fine pores", prompt.contains("authentic unretouched skin") && prompt.contains("real fine pores"))
         assertTrue("Intimate anatomy guidance present", prompt.contains("intimate anatomy"))
     }
 

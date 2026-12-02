@@ -1033,14 +1033,14 @@ class VisualEngineTest {
         assertEquals("RAW_PHONE", v.getString("photoStyle"))
         val prompt = imageBodies().single()
         assertTrue("identity first", prompt.contains("Subject: Ann"))
-        assertTrue("reference identity lock", prompt.contains("her face exactly as in the face references"))
+        assertTrue("reference identity lock", prompt.contains("same woman as the face references"))
         // Natural Photo Mode defaults ON (Character.naturalPhoto = true) since task #37 — a plain
         // test character (naturalPhoto not overridden) now gets the natural-mode phrasing, not the
         // pre-Natural-Photo-Mode "Ordinary smartphone photo, minimal processing" text this assertion
         // checked before that default changed. The RAW/ordinary-capture intent is still verified;
         // only the exact wording moved with the real, current default.
         assertTrue("RAW is an ordinary, unposed capture style",
-            prompt.contains("candid camera photograph of a live moment") && prompt.contains("the place's own light"))
+            prompt.contains("unposed candid everyday snapshot") && prompt.contains("raw existing ambient light"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
         assertEquals(listOf("ra"), JSONArray(snapshot.references).let { r -> (0 until r.length()).map { r.getString(it) } })
         // No text model answer pretending to send a photo.

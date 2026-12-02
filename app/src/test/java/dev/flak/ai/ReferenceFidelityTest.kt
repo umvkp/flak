@@ -182,7 +182,7 @@ class ReferenceFidelityTest {
 
         // Nothing named: the character's own photo style applies as before.
         send(chat(), "скинь своє селфі", attach = false)
-        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("candid camera photograph of a live moment"))
+        assertTrue(promptOf(imageBodies().last()).lines().single { it.startsWith("Style: ") }.contains("unposed candid everyday snapshot"))
     }
 
     /** A new photo after similar ones reaches the provider; an address before the verb changes nothing. */
@@ -229,7 +229,7 @@ class ReferenceFidelityTest {
         assertTrue("strict with a reference", prompt.contains("Follow this description and the reference images literally"))
         assertTrue("mood colours only the expression", prompt.contains("Expression: tired (expression only"))
         // Identity from the character's own reference, look from the user's photo; both are sent.
-        assertTrue(prompt.contains("Reference images, in order: 1: Mira's face — the identity to keep exactly, not its clothes"))
+        assertTrue(prompt.contains("Reference images, in order: 1: Mira's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes"))
         assertTrue(prompt.contains("2: the user's reference photo — match its outfit, setting, lighting and time of day, framing, pose, props; not the face unless stated"))
         assertEquals(2, Regex("name=\"image\\[\\]\"").findAll(prompt).count())
         val v = inspector(answer)
@@ -247,7 +247,7 @@ class ReferenceFidelityTest {
         assertTrue(prompt.contains("Do not show:") && prompt.contains("sweater"))
         assertFalse(Regex("outfit: [^.]*sweater").containsMatchIn(prompt))
         // Identity stays the character's own reference.
-        assertTrue(prompt.contains("her face exactly as in the face references"))
+        assertTrue(prompt.contains("same woman as the face references"))
         val snapshot = runBlocking { visual.snapshotFor(answer.id)!! }
         assertEquals("[\"canon\"]", snapshot.references)
     }
@@ -259,7 +259,7 @@ class ReferenceFidelityTest {
         assertTrue(prompt.contains("place: home kitchen"))
         assertTrue(prompt.contains("couch in the living room"))
         assertFalse(Regex("place: [^.]*couch").containsMatchIn(prompt))
-        assertTrue(prompt.contains("her face exactly as in the face references"))
+        assertTrue(prompt.contains("same woman as the face references"))
     }
 
     @Test

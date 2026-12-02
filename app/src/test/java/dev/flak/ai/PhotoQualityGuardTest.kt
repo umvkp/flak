@@ -264,15 +264,15 @@ class PhotoQualityGuardTest {
 
     @Test fun herSkinIsCleanAndTheCameraIsCloseNever8620sLines() {
         val skin = CharacterImagePromptCompiler.NATURAL_SKIN
-        assertTrue(skin, skin.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
+        assertTrue(skin, skin.contains("authentic unretouched skin for her age with real fine pores, faint natural tonal variation"))
         listOf("gentle natural sheen", "clear", "even tone", "even-toned", "freckles", "waxy skin", "airbrushed", "uneven tone", "slightly uneven", "visible pores", "fine vellus hair", "matte where dry").forEach {
             assertFalse("skin line says «$it»", skin.contains(it, ignoreCase = true))
         }
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
-        assertTrue(style, style.startsWith("candid camera photograph of a live moment") &&
-            style.contains("clean natural focus on her eyes and face") &&
-            style.contains("gentle natural depth falloff") &&
-            style.contains("the place's real white balance"))
+        assertTrue(style, style.startsWith("unposed candid everyday snapshot") &&
+            style.contains("natural 28mm camera lens perspective") &&
+            style.contains("natural moderate depth of field") &&
+            style.contains("authentic ungraded white balance"))
         listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "CGI", "oversharpened", "slightly wide", "wide-angle", "arm's length", "phone", "crisp micro-contrast", "crisp background detail", "RAW-like").forEach {
             assertFalse("style line says «$it»", style.contains(it, ignoreCase = true))
         }

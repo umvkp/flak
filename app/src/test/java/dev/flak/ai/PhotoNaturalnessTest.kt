@@ -191,7 +191,7 @@ class PhotoNaturalnessTest {
         val prompt = input(VisualIdentity(), emptyList())
         val flux = dev.flak.ai.domain.visual.ImagePromptBudget.forGenerator(prompt,
             dev.flak.ai.domain.ModelInfo.parse(JSONObject().put("id", "black-forest-labs/flux-3-image")))
-        assertTrue(flux, flux.contains("Style: candid camera photograph of a live moment"))
+        assertTrue(flux, flux.contains("Style: unposed candid everyday snapshot"))
         assertTrue(flux, flux.contains("Skin and anatomy: " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.NATURAL_SKIN))
         assertFalse(flux, flux.contains("photoshoot") || flux.contains("polish") || flux.contains("plastic") || flux.contains("studio") || flux.contains("freckles"))
     }

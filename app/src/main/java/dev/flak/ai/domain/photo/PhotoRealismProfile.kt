@@ -24,13 +24,13 @@ object PhotoRealismProfile {
         "hair in separate strands; fabric with its weave, seams and creases; water, wherever there is any, comes only from its real source, a shower head or a tap, and falls from it onto what is under it; where it reaches her it is clear and transparent: wet skin glistening with a thin film, streams running down it and droplets beading, wet hair heavy, darker and clinging; "
 
     const val NATURAL_SKIN =
-        "natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age; "
+        "authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, and subtle under-eye creases; "
 
     private const val FRECKLED_SKIN =
-        "natural unretouched living skin with subtle fine texture, gentle natural tonal variation matching her age and her own freckles; "
+        "authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, subtle under-eye creases and her own freckles; "
 
     const val NATURAL_STYLE =
-        "candid camera photograph of a live moment, clean natural focus on her eyes and face with gentle natural depth falloff into the background; unified real ambient light in the place's own light with soft highlight rolloff, real shadow depth, subtle natural sensor grain and the place's real white balance."
+        "unposed candid everyday snapshot, natural 28mm camera lens perspective with slight off-center framing imperfection and natural moderate depth of field; raw existing ambient light of the place with real uneven shadows, honest auto-exposure highlights, mild ISO sensor noise and authentic ungraded white balance."
 
     fun skinFor(freckles: Boolean, materials: String = MATERIALS, photographic: Boolean = true): String = when {
         !photographic -> if (freckles) ANATOMY else "natural human skin; $ANATOMY"
@@ -60,11 +60,12 @@ object PhotoRealismProfile {
         water: Boolean = false,
         intimate: Boolean = false,
     ): String {
-        val hasLivingSkin = presetStyle.contains("living skin", ignoreCase = true)
+        val hasLivingSkin = presetStyle.contains("unretouched skin", ignoreCase = true) ||
+            presetStyle.contains("living skin", ignoreCase = true)
         if (!hasLivingSkin) {
             return body(freckles = freckles, photographic = true, water = water, intimate = intimate)
         }
-        val skinPrefix = if (freckles) "subtle fine texture and her own freckles; " else "subtle fine texture; "
+        val skinPrefix = if (freckles) "real fine pores and her own freckles; " else "real fine pores; "
         val hasHair = presetStyle.contains("hair strands", ignoreCase = true)
         val hasFabric = presetStyle.contains("fabric weave", ignoreCase = true)
         val materials = if (water) {
@@ -88,6 +89,9 @@ object PhotoRealismProfile {
         add("blurry")
         add("CGI")
         add("3D render")
+        add("beauty filter")
+        add("airbrushed")
+        add("studio lighting")
         add("deformed anatomy")
         add("extra limbs")
         add("floating objects")
@@ -112,28 +116,28 @@ object PhotoRealismProfile {
         ImagePreset.entries.filter { it in presets }.mapNotNull { preset ->
             when (preset) {
                 ImagePreset.REAL_PHOTO -> if (selfie) {
-                    "a natural true-to-life front-camera portrait in the place's own light: natural living skin matching her age, natural hair strands, clean natural focus, gentle depth falloff and the place's real white balance"
+                    "a natural true-to-life front-camera portrait in raw existing ambient light: authentic unretouched skin for her age, natural hair strands, natural 28mm camera perspective, natural moderate depth of field and authentic ungraded white balance"
                 } else {
-                    "a real camera photograph in the place's own light: natural living skin matching her age, physically plausible ambient light, clean natural focus, gentle background depth falloff and the place's real white balance"
+                    "a real camera photograph in raw existing ambient light: authentic unretouched skin for her age, natural 28mm camera perspective, natural moderate depth of field, mild sensor noise and authentic ungraded white balance"
                 }
                 ImagePreset.RAW_PHONE ->
-                    "an unedited everyday camera snapshot in the place's own light: natural living skin matching her age, soft highlight rolloff, real shadow depth, subtle sensor grain, gentle depth falloff and the place's real white balance"
+                    "an unedited everyday snapshot in raw existing ambient light: authentic unretouched skin for her age, natural 28mm camera perspective, real uneven shadows, honest auto-exposure highlights, mild sensor noise and authentic ungraded white balance"
                 ImagePreset.CANDID -> if (selfie) {
-                    "a spontaneous candid selfie caught in the moment: natural expression and relaxed posture looking toward the lens, natural living skin matching her age, separate natural hair strands, gentle depth falloff and unpolished ambient light"
+                    "a spontaneous candid selfie caught in the moment: natural expression and relaxed posture, authentic unretouched skin for her age, separate natural hair strands, natural moderate depth of field and raw existing ambient light"
                 } else {
-                    "a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, natural living skin matching her age, separate natural hair strands, gentle depth falloff and unpolished ambient light"
+                    "a candid documentary photograph caught in the moment: posture and gaze follow what she is doing naturally, authentic unretouched skin for her age, separate natural hair strands, natural moderate depth of field and raw existing ambient light"
                 }
                 ImagePreset.MINIMAL_PROCESSING ->
-                    "minimal camera processing with natural contrast and the place's real white balance: natural living skin matching her age, separate hair strands and fabric weave in authentic ambient light"
+                    "minimal camera processing with natural contrast and authentic ungraded white balance: authentic unretouched skin for her age, separate hair strands and fabric weave in raw existing ambient light"
                 ImagePreset.PRESERVE_FRAME -> null
             }
         }.takeIf { it.isNotEmpty() }?.joinToString("; ")
 
     /** Compact equivalents used strictly when fitting short-limit editors (e.g., 1500-char Qwen/FireRed), preserving micro-texture. */
     fun compactReplacements(): List<Pair<String, String>> = listOf(
-        NATURAL_STYLE to "candid camera photo in the place's own light; clean natural focus, gentle depth falloff, soft highlight rolloff, real white balance.",
-        FRECKLED_SKIN to "natural living skin with subtle texture matching her age and her freckles; ",
-        NATURAL_SKIN to "natural living skin with subtle texture matching her age; ",
+        NATURAL_STYLE to "unposed candid everyday snapshot, 28mm lens, moderate depth of field, raw ambient light, mild ISO noise, ungraded white balance.",
+        FRECKLED_SKIN to "authentic unretouched skin for her age with real fine pores and her freckles; ",
+        NATURAL_SKIN to "authentic unretouched skin for her age with real fine pores; ",
         WATER_MATERIALS to "water only from its real source, a shower head or tap; on her a thin wet film, streams and drops, wet hair darker; ",
         MATERIALS to "separate hair strands and fabric weave; ",
         INTIMATE_ANATOMY to " Accurate natural adult female proportions and visible intimate anatomy matching the camera viewpoint.",
