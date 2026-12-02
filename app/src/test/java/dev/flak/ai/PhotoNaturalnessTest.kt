@@ -166,7 +166,7 @@ class PhotoNaturalnessTest {
     @Test fun noPresetAsksForSkinTextureOrABlur() {
         for (selfie in listOf(false, true)) for (preset in dev.flak.ai.domain.visual.ImagePreset.entries) {
             val line = dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(setOf(preset), selfie).orEmpty()
-            assertFalse("$preset: $line", line.contains("texture") || line.contains("depth of field") || line.contains("freckle"))
+            assertFalse("$preset: $line", line.contains("texture") || line.contains("shallow depth of field") || line.contains("bokeh") || line.contains("freckle"))
         }
         assertFalse(dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(setOf(dev.flak.ai.domain.visual.ImagePreset.RAW_PHONE)).orEmpty().contains("phone"))
     }

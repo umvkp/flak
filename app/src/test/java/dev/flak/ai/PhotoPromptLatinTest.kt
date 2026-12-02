@@ -18,7 +18,7 @@ import org.junit.Test
  * обличчями а також персонаж 7 пишу кирилицею», then «даю» to the three changes): the prompt of 11:52 replayed through the builder.
  */
 class PhotoPromptLatinTest {
-    private val legend = "Reference images, in order: 1: Персонаж 7's face — the identity to keep exactly, not its clothes or any freckles."
+    private val legend = "Reference images, in order: 1: Персонаж 7's face — identity only, not its expression, gaze, head tilt, pose or clothes."
 
     private fun selfie(currentRequest: String, person: String = "Персонаж 7, a young adult woman", type: String = "SELFIE", brief: Boolean = true, age: Int? = null) = characterPhotoInput(
         name = "Персонаж 7",

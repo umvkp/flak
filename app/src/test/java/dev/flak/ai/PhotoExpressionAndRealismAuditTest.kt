@@ -45,7 +45,7 @@ class PhotoExpressionAndRealismAuditTest {
         )
         val exprIdx = withExpr.indexOf("Expression:")
         val compIdx = withExpr.indexOf("Composition:")
-        val sceneIdx = withExpr.indexOf("Current scene:")
+        val sceneIdx = withExpr.indexOf("Scene continuity:").takeIf { it >= 0 } ?: withExpr.indexOf("Current scene:")
         assertTrue("Expression must appear early in prompt (< 600 chars), was at $exprIdx:\n$withExpr", exprIdx in 1..600)
         assertTrue("Expression ($exprIdx) must precede Composition ($compIdx)", exprIdx < compIdx)
         assertTrue("Expression ($exprIdx) must precede scene summary ($sceneIdx)", exprIdx < sceneIdx)

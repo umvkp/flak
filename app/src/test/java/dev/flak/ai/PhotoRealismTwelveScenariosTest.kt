@@ -394,7 +394,7 @@ class PhotoRealismTwelveScenariosTest {
                 cast = PhotoCast(others = "", takenBy = "USER", composition = "close medium portrait from across the kitchen counter at eye level", faceInFrame = true, person = "a young adult woman"),
                 verify = { prompt, _ ->
                     assertTrue(prompt.contains("small apartment kitchen"))
-                    assertTrue(prompt.contains("real white balance"))
+                    assertTrue(prompt.contains("ungraded white balance"))
                 },
             ),
             ScenarioCase(
@@ -434,7 +434,7 @@ class PhotoRealismTwelveScenariosTest {
                 cast = PhotoCast(others = "", takenBy = "USER", composition = "chest-up outdoor street portrait at eye level", faceInFrame = true, person = "a young adult woman"),
                 verify = { prompt, _ ->
                     assertTrue(prompt.contains("city sidewalk outside a small cafe"))
-                    assertTrue(prompt.contains("real white balance"))
+                    assertTrue(prompt.contains("ungraded white balance"))
                 },
             ),
             ScenarioCase(

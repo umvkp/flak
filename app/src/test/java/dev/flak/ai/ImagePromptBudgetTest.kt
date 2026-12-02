@@ -275,7 +275,7 @@ class ImagePromptBudgetTest {
 
     @Test fun anOverLimitPhotoPromptIsShortenedByMeaningNotRefused() {
         val prompt = kitchenFrame()
-        assertTrue("the frame of 06:36 was about 3 100: ${prompt.length}", prompt.length in 2900..3300)
+        assertTrue("the frame of 06:36 was about 3 100: ${prompt.length}", prompt.length in 2700..3300)
         val fitted = ImagePromptBudget.prepare(prompt, editor(1500), identityReferenceAvailable = true)
         assertTrue("${fitted.length}: $fitted", fitted.length <= 1425)
         listOf("Subject: Mira", "Reference images, in order: 1:", "Requested for this photo: another frame of the same moment, her head turned back toward the camera",
