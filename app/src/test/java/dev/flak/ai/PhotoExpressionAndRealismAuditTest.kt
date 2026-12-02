@@ -82,14 +82,8 @@ class PhotoExpressionAndRealismAuditTest {
         assertFalse("SELFIE_VIEW must not force static lens stare", SELFIE_VIEW.contains("looking into the lens or at the screen"))
         assertTrue("SELFIE_VIEW ties gaze/tilt to live expression", SELFIE_VIEW.contains("gaze and head tilt follow her live expression"))
 
-        val modelInfo = ModelInfo(
-            id = "vendor/identity-edit",
-            name = "Identity Edit",
-            api = dev.flak.ai.domain.ModelApi.IMAGES,
-            capabilities = dev.flak.ai.domain.Capabilities(
-                params = listOf(ParamSpec.Range("face_strength", 0.0, 1.0, integer = false)),
-            ),
-            raw = JSONObject(),
+        val modelInfo = ModelInfo.parse(JSONObject().put("id", "vendor/identity-edit")).copy(
+            params = listOf(ParamSpec.Range("face_strength", 0.0, 1.0, integer = false)),
         )
         val controls = CharacterImagePromptCompiler.identityControls(modelInfo, "c1", hasFaceReferences = true, repeatShot = false)
         assertEquals(0.70, controls.getDouble("face_strength"), 0.001)
