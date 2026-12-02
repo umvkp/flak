@@ -1661,9 +1661,14 @@ constructor(
                         (routed.takesUpOffer ?: barePhotoRequest(userText))) (mediaItem(scope, user) as? MediaItem.Offered)?.takeIf { it.held }?.scene.orEmpty() else ""
                     val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate || plan.isNotBlank()))
                         briefTarget?.let {
+                            val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
+                            val priorExpressions = recentPhotoExpressions(
+                                snapshots = visual.snapshots(scope.conversation.id, limit = 6).filter { s -> s.created > resetAt },
+                                storedEmotional = if (continueScene) stored.emotional else "",
+                            )
                             val started = System.currentTimeMillis()
                             compileScene(character, user, stored, world, it, continueScene, priorPhotoType, effectiveLiveQuote, exchange = exchange,
-                                characterPlan = plan).also { briefMs = System.currentTimeMillis() - started }
+                                characterPlan = plan, recentExpressions = priorExpressions).also { briefMs = System.currentTimeMillis() - started }
                         }
                         else null }
                     b.await() to c.await()
@@ -2241,7 +2246,7 @@ constructor(
      */
     private fun characterPlan(args: JSONObject): String = characterPlanOf(args)
 
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, exchange: String = "", characterPlan: String = ""): SceneBrief? {
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, exchange: String = "", characterPlan: String = "", recentExpressions: List<String> = emptyList()): SceneBrief? {
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
@@ -2307,7 +2312,7 @@ constructor(
                 append("Undress and intimate framing: describe undress, naked skin and exposed anatomy directly as the camera sees them in that moment (e.g. undressed, naked, vulva/breasts/buttocks visible as asked). When the latest message asks her to be without clothes or asks to see an intimate part («без одягу», «гола», «вагіна», «пізда», «груди»), write clothing unambiguously as undressed (or pulled aside/off as asked) instead of keeping previous garments or substituting a robe or towel; if the user also asks to cover partly with her hands or pose, keep clothing undressed and describe the covering naturally in posture. ")
                 append("Every value is what the camera sees in this frame; read her genuine moment expression from the latest lines without falling back to a stock soft smile or unmotivated blush/flush. ")
                 append("Composition: one coherent photographic scene — the shot size and camera viewpoint the latest message asks for (close-up, waist-up, three-quarter, full length, frontal, between her thighs, from behind), and only when the request asks for no specific body part, lower-body pose, intimate view or full figure, a close or medium portrait frame (shoulders-up, chest-up, or waist-up), her face large and clear in it; where the camera is (its distance — close-up, arm's length, a step back, across the room only for wide scenes — and its height relative to her — at her eye level unless the latest message or the scene asks for another: her chest, her hips, between her thighs, the floor, from above), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; for a tight close-up or chest-up selfie/portrait describe only visible upper clothing and upper-body posture, omitting out-of-frame skirts, tights, trousers, boots, and leg stance, and never invent hazy breath clouds or background blur («softly visible», «soft in the background»); for a lying-on-back selfie keep the camera upright with her head in the upper part of the frame (never upside-down); in a car where the user is driving, place her in the right-side front passenger seat (standard left-hand-drive layout, never behind the steering wheel) unless stated otherwise; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face or widen away from an explicit anatomical close-up. ")
-                append("Her head and gaze follow where that camera is: no «chin lifted toward the camera» or «looking up at the camera» unless the composition puts the camera above her. ")
+                append("Keep the camera level with her eyes (never tilted down from above her forehead) unless the user asks for a high angle; her head and gaze follow where that camera is: no «chin lifted toward the camera» or «looking up at the camera» unless the composition puts the camera above her. ")
                 append("A request to see her front intimate anatomy or lower-body pose («вагіна», «пізда», «вульва», «груди», «позстав ноги», «розсунь ніжки» without «ззаду»/«попу»/«сідниці») must be framed from the front or frontal three-quarter angle directly showing the requested anatomy and parted/spread thighs (overriding any earlier rear angle). Only when the user asks for a rear view or her buttocks («фото попи», «сідниці», «ззаду», «анус» from behind) frame from behind: from behind her face glancing back over her shoulder only as far as her pose lets her head turn — lying on her front or side she looks back within a real neck's reach, or her face stays turned away. Match the framing distance (close-up, medium or three-quarter) directly to what the user asked to see. ")
                 // IMG-80 (the user, 2026-10-28: «Дозволяю обидві» — бриф робить кадр обличчя кадром): 21:54 «Покажи мені лице)» came
                 // with no composition, «a close view of her face» only in change and her whole kneeling pose with her hands at her
@@ -2333,10 +2338,15 @@ constructor(
                 append("running_water — true only when water is running onto her from a shower head or a tap in this photo (she stands under a running shower, she is under a running tap); false in a bath she lies in, in the rain, a pool, the sea or a river, after a shower, and whenever no water runs onto her; ")
                 append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; ")
                 append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; together they never use more than her two hands — a hand that holds something is not also resting, leaning or covering, and another person's hand appears only with that person in others_in_frame; ")
-                append("emotional is her face in this very moment, read from the latest lines and what she is doing — her gaze, mouth, brows and head angle (e.g. focused, laughing, biting her lip, eyes half-closed, looking away, surprised, sleepy, calm, serious); never a default soft smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and not a rewording of the previous photo's expression unless the moment is the same. Make the facial expression visibly distinct and alive for this exact moment (specific eye openness, gaze direction, brows, mouth/lips and head tilt — never copying a neutral reference smile or repeating the previous shot's expression). ")
+                append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight smirk, open laugh, serious, pursed, parted, biting lip), eye openness, gaze direction (glancing aside, looking down at her task, looking past the lens, eyes half-closed, or direct eye contact — not staring straight into the lens every frame), brows and head angle; never a default soft smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
                 if (continueScene && stored.emotional.isNotBlank()) {
                     val prevEmotion = stored.emotional.replace(Regex("\\s+"), " ").trim().take(140)
                     append("Previous photo's expression: «").append(prevEmotion).append("». ")
+                }
+                if (recentExpressions.isNotEmpty()) {
+                    append("Recent expressions already used — pick a visibly different facial expression, mouth state, gaze direction and head tilt: ")
+                        .append(recentExpressions.joinToString(" | ") { "«$it»" })
+                        .append(". ")
                 }
                 // IMG-59 (the user, 2026-10-22: «було в анюші 2 круасани а на іншому фото вже цілий пакет», «фото мають чітко відповідати
                 // історії контексту і сцені»): «Та бо я два взяла … І сирний теж», and the briefs wrote «a small bag with honey and
@@ -2347,7 +2357,7 @@ constructor(
                 append("a drink, food or small thing she only mentions in passing («чай холодний», «допиваю каву») is not in the photo — no cup or mug unless the latest message asks for it or she is drinking it in this very moment; ")
                 // The user, 2026-10-19 («кожна рука одна дія»): the 10:20 shower brief had one arm «lifted to her hair» and «crossing
                 // in front of her chest», a towel «she has just reached for» and the other hand on the wall — the photo came with three hands.
-                append("each arm does one thing across all the fields together (composition, activity, posture, held_objects): an arm raised to her hair does not also cross her chest or hold the towel; say each arm's action once, at most two arms and two hands in all; do not invent an unrequested hand-to-hair or raised-arm pose; when a non-selfie pose moves an arm, state both arms naturally as connected from her shoulders (which arm bends and where her other arm rests), never leaving an unspecified floating arm in a tight crop; ")
+                append("each arm does one thing across all the fields together (composition, activity, posture, held_objects): an arm raised to her hair does not also cross her chest or hold the towel; say each arm's action once, at most two arms and two hands in all; do not invent an unrequested hand-to-hair or raised-arm pose; when a non-selfie pose moves an arm, state both arms naturally as connected from her shoulders (which arm bends and where her other arm rests), never leaving an unspecified floating arm in a tight crop; each visible hand rests naturally on a real surface, her lap, clothing or a held object rather than hovering in mid-air beside her face or hair; ")
                 append("Body & intimate anatomy: keep her spine, torso, pelvis, hips, buttocks, thighs and legs in one physically coherent orientation matching the single camera viewpoint — never twist torso and hips oppositely or mix front and rear views; keep natural adult female pelvic/hip/thigh proportions, smooth anatomical transitions, realistic breast/soft-tissue placement and grounded limb weight, surface contact and finger grip (no floating props, clipped limbs, mismatched shadows or impossible mirror reflections), and describe any requested bare breasts, buttocks or vulva/genitals accurately in clear view matching the camera angle. ")
                 // The user, 2026-10-19 («якщо я прошу селфі то має бути селфі а не 3 руки»): the phone of a selfie is never listed in
                 // held_objects (below), so the brief gave both her hands to the hair, the chest and the towel, and the generator drew the
@@ -2977,3 +2987,40 @@ internal class TurnDecisions(private val keep: Int = 32) {
 private val ASKED_PHOTOGRAPHER = Regex(
     "(?iu)(?<![\\p{L}])(хтось\\s+сфотк|попроси\\s+\\p{L}+\\s+сфотк|нехай\\s+\\p{L}+\\s+сфотк|колег\\p{L}*|подруг\\p{L}*|фотограф\\p{L}*|someone\\s+take|ask\\s+\\p{L}+\\s+to\\s+take|colleague|friend\\s+tak\\p{L}*)(?![\\p{L}])",
 )
+
+private val GENERIC_EXPRESSION_FALLBACKS = setOf(
+    dev.flak.ai.domain.photo.PhotoPromptAssembler.DEFAULT_CANDID_EXPRESSION_FALLBACK.lowercase(),
+    "fresh candid expression for this moment, not the reference photo's smile",
+    "natural candid expression for this moment, visibly different from the reference photo's pose and smile",
+)
+
+/** Extracts up to [limit] distinct prior facial expressions from scene state and recent snapshots, skipping generic fallbacks. */
+internal fun recentPhotoExpressions(
+    snapshots: List<VisualSnapshot>,
+    storedEmotional: String = "",
+    limit: Int = 3,
+): List<String> {
+    fun clean(raw: String): String? {
+        val cleaned = raw
+            .replace(Regex("\\s*\\(expression only;[^)]*\\)"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trimEnd('.', ' ')
+            .take(140)
+            .trim()
+        if (cleaned.isBlank()) return null
+        return if (cleaned.lowercase() in GENERIC_EXPRESSION_FALLBACKS) null else cleaned
+    }
+
+    val seen = LinkedHashSet<String>()
+    clean(storedEmotional)?.let(seen::add)
+    for (snap in snapshots) {
+        if (seen.size >= limit) break
+        val exprLine = snap.prompt.lineSequence()
+            .firstOrNull { it.startsWith("Expression:") }
+            ?.removePrefix("Expression:")
+            .orEmpty()
+        clean(exprLine)?.let(seen::add)
+    }
+    return seen.take(limit)
+}

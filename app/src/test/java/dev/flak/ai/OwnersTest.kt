@@ -278,4 +278,57 @@ class OwnersTest {
         assertFalse("chat-scoped stance must not be copied", "chat only" in copiedStances)
         assertTrue("global stance survives duplicate", "general taste" in copiedStances)
     }
+
+    @Test
+    fun portableCharacterRoundTripPreservesHiddenGoalAndImportsOldFilesWithoutIt() = runBlocking {
+        val secretAim = "Secret aim: quietly learn which cafe the user visits after work."
+        val withHiddenGoal = JSONObject()
+            .put("format", "FlaK character")
+            .put("schemaVersion", 1)
+            .put("name", "Character 1")
+            .put(
+                "profile",
+                JSONObject()
+                    .put("personality", "observant, playful")
+                    .put("goals", "Current daily routine")
+                    .put("hiddenGoal", secretAim)
+                    .put("hiddenGoalOn", true),
+            )
+            .toString()
+
+        val imported = owners.importCharacter(withHiddenGoal)
+        val parsedImported = dev.flak.ai.domain.character.CharacterProfile.parse(imported.profile)
+        assertEquals(secretAim, parsedImported.hiddenGoal)
+        assertTrue(parsedImported.hiddenGoalOn)
+
+        val exported = owners.exportCharacter(imported.id, includeMemory = false)
+        val exportedJson = JSONObject(exported)
+        assertEquals(1, exportedJson.getInt("schemaVersion"))
+        assertEquals(secretAim, exportedJson.getJSONObject("profile").getString("hiddenGoal"))
+        assertTrue(exportedJson.getJSONObject("profile").getBoolean("hiddenGoalOn"))
+
+        val reimported = owners.importCharacter(exported)
+        val parsedReimported = dev.flak.ai.domain.character.CharacterProfile.parse(reimported.profile)
+        assertEquals(secretAim, parsedReimported.hiddenGoal)
+        assertTrue(parsedReimported.hiddenGoalOn)
+
+        val legacyWithoutHiddenGoal = JSONObject()
+            .put("format", "FlaK character")
+            .put("schemaVersion", 1)
+            .put("name", "Character 2")
+            .put("profile", JSONObject().put("personality", "calm"))
+            .toString()
+        val parsedLegacy = dev.flak.ai.domain.character.CharacterProfile.parse(owners.importCharacter(legacyWithoutHiddenGoal).profile)
+        assertEquals("", parsedLegacy.hiddenGoal)
+        assertTrue(parsedLegacy.hiddenGoalOn)
+
+        val aliasSecretGoal = JSONObject()
+            .put("format", "FlaK character")
+            .put("schemaVersion", 1)
+            .put("name", "Character 3")
+            .put("profile", JSONObject().put("secretGoal", "Alias goal from older template"))
+            .toString()
+        val parsedAlias = dev.flak.ai.domain.character.CharacterProfile.parse(owners.importCharacter(aliasSecretGoal).profile)
+        assertEquals("Alias goal from older template", parsedAlias.hiddenGoal)
+    }
 }

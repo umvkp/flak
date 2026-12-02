@@ -192,7 +192,7 @@ data class CharacterProfile(
                 text("baselineMood", "calm"),
                 o.optBoolean("useProjectContext", true),
                 dialogueExamples = text("dialogueExamples"),
-                hiddenGoal = text("hiddenGoal"),
+                hiddenGoal = text("hiddenGoal").ifBlank { text("secretGoal") },
                 hiddenGoalOn = o.optBoolean("hiddenGoalOn", true),
                 legend = text("legend"),
                 legendOn = o.optBoolean("legendOn", true),

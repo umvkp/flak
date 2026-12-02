@@ -37,6 +37,9 @@ import dev.flak.ai.domain.visual.WardrobeRelation
  * Camera & Cast, Realism & Physics, and Constraints) while ensuring non-overlapping skin/style cues.
  */
 object PhotoPromptAssembler {
+    internal const val DEFAULT_CANDID_EXPRESSION_FALLBACK =
+        "candid unposed expression for this moment, natural gaze and relaxed mouth"
+
     fun render(spec: PhotoShotSpec): String {
         val environment = spec.request.type == "ENVIRONMENT"
         val mirror = spec.request.type == "MIRROR" || isMirrorShot(spec.cast?.composition.orEmpty())
@@ -216,7 +219,7 @@ object PhotoPromptAssembler {
                     .append(if (spec.expressionLocked) " (expression only; it does not change the outfit, place or light)" else "")
                     .append(".\n")
             } else if (faceReference) {
-                append("Expression: fresh candid expression for this moment, not the reference photo's smile.\n")
+                append("Expression: ").append(DEFAULT_CANDID_EXPRESSION_FALLBACK).append(".\n")
             }
         }
     }
