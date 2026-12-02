@@ -341,31 +341,40 @@ object RepeatedWords {
         if (scope.size < MIN_REPLIES) return emptyList()
         val tics = mutableListOf<String>()
         val tail4 = scope.takeLast(4)
-        val userUsingEmoji = userLines.takeLast(3).count { emoji.containsMatchIn(it) } >= 2
-        // REP-07: each is a fact of her replies, never an order: «skip emoji in this next reply» came back as her own words
-        // (backup 2026-11-24 20:50: «ой, ні, без смайлика. Перепишу:»), and «keep a brief reply in one natural flowing message» ran on
-        // ~65 turns while 49 of 83 replies stayed two paragraphs.
-        if (tail4.size >= 4 && !userUsingEmoji && tail4.all { emoji.containsMatchIn(it) }) {
-            tics += "Your last four replies all carried emoji."
-        }
+        val tail3 = scope.takeLast(3)
+        // NOTE: Do NOT emit an emoji-count tic ("Your last four replies all carried emoji.") — models echo it as in-character
+        // meta-commentary ("🙃 — ні, без емодзі. Приберу.") in production chats.
         shape(scope.takeLast(WINDOW))?.let { tics += it }
-        if (scope.takeLast(3).any { openingEcho.containsMatchIn(it) }) {
+        if (tail3.any { openingEcho.containsMatchIn(it) }) {
             tics += "Several of your replies open by mirroring the other person's opening word back in a formula («X — то й X»)."
         }
         echo(scope.takeLast(WINDOW), userLines)?.let { tics += it }
-        // Catch any 2-word endearment/formula (even one named in character instructions) repeated in 4 straight replies.
-        val petRepeat = tail4.takeIf { it.size >= 4 }?.map { reply ->
+        val recentUserLower = userLines.takeLast(3).joinToString("\n").lowercase()
+        fun extractBigrams(reply: String): Map<String, String> =
             word.findAll(reply).map { it.value.lowercase() }.toList().windowed(2)
                 .filter { (a, b) -> (a.length >= 3 && b.length >= 5) || (a.length >= 5 && b.length >= 3) }
-                .map { (a, b) -> "$a $b" to "${stem(a)} ${stem(b)}" }
-                .toMap()
-        }
-        if (petRepeat != null && petRepeat.size == 4) {
-            val common = petRepeat[0].values.toSet().filter { s -> petRepeat.drop(1).all { s in it.values } }
-            common.firstOrNull { s -> s !in listOf("я не", "і я", "ти ж") }?.let { stemPair ->
-                val form = petRepeat[0].entries.first { it.value == stemPair }.key
-                tics += "Your own phrase «$form» was in each of your last four replies."
+                .associate { (a, b) -> "$a $b" to "${stem(a)} ${stem(b)}" }
+        val ignoredBigrams = setOf("я не", "і я", "ти ж")
+        val tailMaps = tail4.map(::extractBigrams)
+        val streakCount = if (tailMaps.size == 4) 4 else 3
+        val streakMaps = if (tailMaps.size == 4) tailMaps else tail3.map(::extractBigrams)
+        val fourCommon = if (tailMaps.size == 4) {
+            tailMaps[0].values.toSet().filter { s -> s !in ignoredBigrams && tailMaps.drop(1).all { s in it.values } }
+        } else emptyList()
+        val matched = fourCommon.firstOrNull()?.let { stemPair ->
+            tailMaps[0].entries.first { it.value == stemPair }.key to "four"
+        } ?: run {
+            val maps3 = tail3.map(::extractBigrams)
+            val threeCommon = if (maps3.size == 3) {
+                maps3[0].values.toSet().filter { s -> s !in ignoredBigrams && maps3.drop(1).all { s in it.values } }
+            } else emptyList()
+            threeCommon.firstNotNullOfOrNull { stemPair ->
+                val form = maps3[0].entries.first { it.value == stemPair }.key
+                if (recentUserLower.contains(form)) null else form to "three"
             }
+        }
+        if (matched != null && (streakCount >= 3 && streakMaps.isNotEmpty())) {
+            tics += "Your own phrase «${matched.first}» was in each of your last ${matched.second} replies."
         }
         return tics
     }
@@ -456,6 +465,7 @@ object RepeatedWords {
                 )
             }
             addAll(tics)
+            add("Apply silently without mentioning or commenting on this note.")
         }.joinToString(" ")
     }
 }

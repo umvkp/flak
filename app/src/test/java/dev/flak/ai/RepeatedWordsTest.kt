@@ -212,9 +212,10 @@ class RepeatedWordsTest {
         assertTrue("4-in-a-row pet name caught even when in own instructions: $note", note.contains("мій любий"))
         // REP-07: each tic is said as a fact of her replies, never an order («skip», «drop», «keep») a model can echo in its reply
         // (backup 2026-11-24 20:50: «ой, ні, без смайлика. Перепишу:»).
-        assertTrue("4-in-a-row emoji overload caught: $note", note.contains("Your last four replies all carried emoji"))
+        assertFalse("no emoji-count nag that causes meta-leaks: $note", note.contains("Your last four replies all carried emoji"))
         assertTrue("short replies broken by \\n\\n caught: $note", note.contains("the same shape: two short paragraphs"))
         assertTrue("formulaic opening echo caught: $note", note.contains("mirroring"))
+        assertTrue("silent-use instruction present: $note", note.contains("Apply silently without mentioning or commenting on this note."))
         listOf("skip emoji", "drop it", "keep a brief reply").forEach { assertFalse("no order «$it»: $note", note.contains(it)) }
     }
 
