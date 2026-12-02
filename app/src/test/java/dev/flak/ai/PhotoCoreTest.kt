@@ -47,21 +47,22 @@ class PhotoCoreTest {
     @Test
     fun realismProfileUsesMattePoresAndPhysicalLightWithoutPlasticOrNegationTriggers() {
         val skin = PhotoRealismProfile.NATURAL_SKIN
-        assertTrue("Expected natural living skin micro-texture: $skin",
-            skin.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
+        assertTrue("Expected natural unretouched skin micro-texture: $skin",
+            skin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases"))
         listOf("gentle natural sheen", "clear", "even tone", "even-toned", "soft", "freckles", "visible pores", "fine vellus hair", "matte where dry").forEach { bad ->
             assertFalse("NATURAL_SKIN must not contain «$bad»: $skin", skin.contains(bad, ignoreCase = true))
         }
 
         val freckledSkin = PhotoRealismProfile.skinFor(freckles = true, materials = PhotoRealismProfile.MATERIALS, photographic = true)
-        assertTrue(freckledSkin, freckledSkin.contains("natural unretouched living skin with subtle fine texture, gentle natural tonal variation matching her age and her own freckles"))
+        assertTrue(freckledSkin, freckledSkin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles"))
 
         val style = PhotoRealismProfile.NATURAL_STYLE
-        assertTrue(style, style.contains("candid camera photograph of a live moment"))
-        assertTrue(style, style.contains("clean natural focus"))
-        assertTrue(style, style.contains("gentle natural depth falloff"))
-        assertTrue(style, style.contains("the place's real white balance"))
-        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "human skin", "pores", "to the room behind her", "crisp micro-contrast", "crisp background detail", "RAW-like").forEach { bad ->
+        assertTrue(style, style.contains("unposed candid everyday snapshot"))
+        assertTrue(style, style.contains("natural 28mm camera lens perspective"))
+        assertTrue(style, style.contains("natural moderate depth of field"))
+        assertTrue(style, style.contains("raw existing ambient light"))
+        assertTrue(style, style.contains("ungraded white balance"))
+        listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "human skin", "pores", "to the room behind her", "crisp micro-contrast", "crisp background detail", "RAW-like", "phone").forEach { bad ->
             assertFalse("NATURAL_STYLE must not contain «$bad»: $style", style.contains(bad, ignoreCase = true))
         }
 
@@ -83,8 +84,8 @@ class PhotoCoreTest {
         for (selfie in listOf(false, true)) {
             for (preset in listOf(ImagePreset.REAL_PHOTO, ImagePreset.RAW_PHONE, ImagePreset.CANDID, ImagePreset.MINIMAL_PROCESSING)) {
                 val line = PhotoRealismProfile.presetStyleLine(setOf(preset), selfie).orEmpty()
-                assertTrue("Preset $preset (selfie=$selfie) must include natural living skin matching her age: $line",
-                    line.contains("natural living skin") && line.contains("matching her age"))
+                assertTrue("Preset $preset (selfie=$selfie) must include authentic unretouched skin for her age: $line",
+                    line.contains("authentic unretouched skin") && line.contains("for her age"))
                 listOf("high-quality optics", "clear even-toned", "no beauty smoothing", "no studio look", "visible pores", "matte where dry").forEach { bad ->
                     assertFalse("Preset $preset must not contain «$bad»: $line", line.contains(bad, ignoreCase = true))
                 }
@@ -125,7 +126,8 @@ class PhotoCoreTest {
         val styleLine = rendered.lines().first { it.startsWith("Style:") }
         val skinLine = rendered.lines().first { it.startsWith("Skin and anatomy:") }
         assertFalse("Style line must not duplicate skin/pores description: $styleLine", styleLine.contains("skin", ignoreCase = true) || styleLine.contains("pores", ignoreCase = true))
-        assertTrue("Skin and anatomy must own living skin and subtle fine texture: $skinLine", skinLine.contains("natural unretouched living skin") && skinLine.contains("subtle fine texture"))
+        assertTrue("Skin and anatomy must own authentic unretouched skin and real fine pores: $skinLine",
+            skinLine.contains("authentic unretouched skin") && skinLine.contains("real fine pores"))
     }
 
     @Test
@@ -139,8 +141,8 @@ class PhotoCoreTest {
         val qwen = ModelInfo.parse(JSONObject().put("id", "qwen-edit-uncensored").put("_api", "images").put("max_prompt_length", 1500)
             .put("input_modalities", JSONArray().put("text").put("image")).put("output_modalities", JSONArray().put("image")))
         val compactSkin = CharacterImagePromptCompiler.compact(PhotoRealismProfile.NATURAL_SKIN)
-        assertTrue("Compact skin must keep natural living skin and subtle texture: $compactSkin",
-            compactSkin.contains("natural living skin") && compactSkin.contains("subtle texture"))
+        assertTrue("Compact skin must keep authentic unretouched skin and real fine pores: $compactSkin",
+            compactSkin.contains("authentic unretouched skin") && compactSkin.contains("real fine pores"))
         assertTrue("Compact must shorten NATURAL_STYLE", CharacterImagePromptCompiler.compact(PhotoRealismProfile.NATURAL_STYLE).length < PhotoRealismProfile.NATURAL_STYLE.length)
         assertTrue(PhotoGeneratorAdapter.shouldKeepRealismOn(qwen))
     }
@@ -205,16 +207,16 @@ class PhotoCoreTest {
             )
             val styleLine = rendered.lines().first { it.startsWith("Style:") }
             val skinLine = rendered.lines().first { it.startsWith("Skin and anatomy:") }
-            assertTrue("Style should retain natural living skin for $preset: $styleLine",
-                styleLine.contains("natural living skin") && styleLine.contains("matching her age"))
-            assertFalse("Skin and anatomy must not repeat natural living skin when presetStyle owns it ($preset): $skinLine",
-                skinLine.contains("natural living skin", ignoreCase = true) || skinLine.contains("living skin", ignoreCase = true))
+            assertTrue("Style should retain authentic unretouched skin for $preset: $styleLine",
+                styleLine.contains("authentic unretouched skin") && styleLine.contains("for her age"))
+            assertFalse("Skin and anatomy must not repeat unretouched skin when presetStyle owns it ($preset): $skinLine",
+                skinLine.contains("unretouched skin", ignoreCase = true) || skinLine.contains("living skin", ignoreCase = true))
             if (styleLine.contains("hair strands", ignoreCase = true)) {
                 assertFalse("Skin and anatomy must not repeat hair strands when presetStyle owns it ($preset): $skinLine",
                     skinLine.contains("hair strands", ignoreCase = true) || skinLine.contains("hair in separate strands", ignoreCase = true))
             }
-            assertTrue("Skin and anatomy must retain subtle fine texture & anatomy ($preset): $skinLine",
-                skinLine.contains("subtle fine texture") && skinLine.contains("correct human anatomy"))
+            assertTrue("Skin and anatomy must retain real fine pores & anatomy ($preset): $skinLine",
+                skinLine.contains("real fine pores") && skinLine.contains("correct human anatomy"))
         }
 
         val fluxUnderscore = ModelInfo.parse(JSONObject().put("id", "flux_dev").put("_api", "images")

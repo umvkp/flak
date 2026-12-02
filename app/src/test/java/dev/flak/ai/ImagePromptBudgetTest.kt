@@ -209,11 +209,11 @@ class ImagePromptBudgetTest {
         val c = dev.flak.ai.domain.character.CharacterImagePromptCompiler
         val requested = "Requested for this photo: now lying on the bed in a loose T-shirt, one knee drawn up, looking at the lens"
         val composition = "Composition: three-quarter shot from the foot of the bed, camera a step back at mattress height, facing her; she lies on her back on rumpled white sheets, one knee drawn up and out to the side, the other leg along the sheet, one arm above her head on the pillow, warm bedside lamp to the left, window behind her at dusk"
-        val scene = "Scene continuity: place: a small bedroom with a wooden bed, white rumpled sheets and a bedside lamp; action: resting after a long day, talking to him on the phone a moment ago; outfit: a loose grey T-shirt and nothing else; pose: lying on her back, one knee drawn up, one arm above her head; props: a phone on the pillow, a glass of water on the nightstand; mood: relaxed and teasing; time: evening, the last light through the window"
+        val scene = "Scene continuity: place: a small bedroom with a wooden bed, white rumpled sheets and a bedside lamp; action: resting after a long day, talking to him on the phone a moment ago; outfit: a loose grey T-shirt and nothing else; pose: lying on her back, one knee drawn up, one arm above her head; props: a phone, a glass of water; mood: relaxed and teasing; time: evening, the last light through the window"
         val prompt = listOf(
-            "Subject: Mira, a young adult woman — her face exactly as in the face references (shape, features, eye colour, skin tone, age); the rest of her as Appearance says; expression, gaze, head angle and light are this photo's.",
+            "Subject: Mira, a young adult woman — same person as the face references (face structure, eyes, skin tone, age); the rest of her as Appearance says; fresh live expression, gaze, head angle and light.",
             "Appearance: eyes: green; hair: long dark brown, wavy; body: slim.",
-            "Reference images, in order: 1: Mira's face — the identity to keep exactly, not its clothes.",
+            "Reference images, in order: 1: Mira's face — identity only, not its expression, gaze, head tilt, pose or clothes.",
             requested, composition, scene,
             "Point of view: the user takes it, behind the camera.",
             "Camera height: her eye level or lower, never above her.",
@@ -233,7 +233,7 @@ class ImagePromptBudgetTest {
         // IMG-159 (the user, 2026-11-24: «пріоритетне збереження ідентичності, анатомії, сцени, пози, одягу, композиції»): her pose now
         // stays, so the camera height — the composition already places the camera — goes before it.
         assertTrue("her pose stays: $fitted", fitted.contains("pose: lying on her back, one knee drawn up, one arm above her head"))
-        listOf("natural living skin with subtle texture matching her age", "correct anatomy and hands", "the face references", "expression, gaze, head angle and light are this photo's",
+        listOf("authentic unretouched skin for her age with real fine pores", "correct anatomy and hands", "the face references", "fresh live expression, gaze, head angle and light",
             "Point of view", "Expression:", "Style:").forEach {
             assertTrue("«$it» stays", fitted.contains(it))
         }
@@ -254,9 +254,9 @@ class ImagePromptBudgetTest {
     private fun kitchenFrame(): String {
         val c = dev.flak.ai.domain.character.CharacterImagePromptCompiler
         return listOf(
-            "Subject: Mira, a 22-year-old woman — her face exactly as in the face references (shape, features, eye colour, skin tone, age); the rest of her as Appearance says; expression, gaze, head angle and light are this photo's.",
+            "Subject: Mira, a 22-year-old woman — same person as the face references (face structure, eyes, skin tone, age); the rest of her as Appearance says; fresh live expression, gaze, head angle and light.",
             "Appearance: eyes: expressive dark hazel-green eyes; skin: clean, even, natural skin without freckles; body: slender, feminine (170 cm), harmonious figure.",
-            "Reference images, in order: 1: Mira's face — the identity to keep exactly, not its clothes; 2: Mira's face from another angle — same identity, not its clothes; 3: Mira's body proportions (identity), not its clothes.",
+            "Reference images, in order: 1: Mira's face — identity only, not its expression, gaze, head tilt, pose or clothes; 2: Mira's face from another angle — identity only, not its expression, gaze, pose or clothes; 3: Mira's body proportions (identity), not its clothes.",
             "Requested for this photo: another frame of the same moment, her head turned back toward the camera",
             "Composition: medium shot from behind at a slight angle, a step back from her, camera at her shoulder height, her back and the towel slipping low on her hips in view, her head turned back over her shoulder toward the lens, the counter and window with evening city lights in the background (this framing comes first).",
             "Scene continuity: place: kitchen at home, wooden cabinets, a kettle and a pot on the stove, a carton of milk and two mugs on the counter, a window with evening city; action: standing at the counter, one hand resting on the countertop edge, the other keeping the towel loosely against her chest; outfit: undressed, a towel held loosely against her front and slipping low on her hips, her back and the curve of her bottom visible from behind; pose: standing with her weight on one leg, her body angled slightly away from the camera, head turned toward the lens; props: a towel held against her chest; light: warm ceiling light and a small lamp over the counter, the window showing city lights outside, soft shadows in the corners of the kitchen.",
@@ -275,7 +275,7 @@ class ImagePromptBudgetTest {
 
     @Test fun anOverLimitPhotoPromptIsShortenedByMeaningNotRefused() {
         val prompt = kitchenFrame()
-        assertTrue("the frame of 06:36 was about 3 100: ${prompt.length}", prompt.length in 2900..3300)
+        assertTrue("the frame of 06:36 was about 3 100: ${prompt.length}", prompt.length in 2700..3300)
         val fitted = ImagePromptBudget.prepare(prompt, editor(1500), identityReferenceAvailable = true)
         assertTrue("${fitted.length}: $fitted", fitted.length <= 1425)
         listOf("Subject: Mira", "Reference images, in order: 1:", "Requested for this photo: another frame of the same moment, her head turned back toward the camera",

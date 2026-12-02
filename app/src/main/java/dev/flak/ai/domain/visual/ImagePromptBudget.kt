@@ -24,7 +24,10 @@ internal object ImagePromptBudget {
     fun forGenerator(prompt: String, info: ModelInfo): String {
         if (!readsNoNegation(info)) return prompt
         return prompt.lines().filterNot { it.startsWith("Do not show:") }.joinToString("\n") { line ->
-            line.replace(Regex("[,;]\\s*(never|no|not|nobody|without)\\b[^,;.]*"), "").replace(Regex("\\s+\\."), ".")
+            line.replace(Regex("[,;]\\s*(never|no|not|nobody|without)\\b[^;.]*"), "")
+                .replace(Regex("\\s*[;,]\\s*\\."), ".")
+                .replace(Regex("\\s+\\."), ".")
+                .replace(Regex("\\s{2,}"), " ")
         }.trim()
     }
 

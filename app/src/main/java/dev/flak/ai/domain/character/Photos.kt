@@ -586,16 +586,16 @@ object CharacterImagePromptCompiler {
 
     private val COMPACT: List<Pair<String, String>> by lazy {
         listOf(
-            " — her face exactly as in the face references (shape, features, eye colour, skin tone, age); the rest of her as Appearance says; expression, gaze, head angle and light are this photo's" to
-                " — her face exactly as in the face references; her body as Appearance says; expression, gaze, head angle and light are this photo's",
-            " — her face exactly as in the face references (shape, features, eye colour, skin tone, age); expression, gaze, head angle and light are this photo's" to
-                " — her face exactly as in the face references; expression, gaze, head angle and light are this photo's",
-            "'s face — the identity to keep exactly, not its clothes (clear unblemished even-toned skin)" to "'s face: identity and clear skin only, not clothes",
-            "'s face — the identity to keep exactly, not its clothes" to "'s face: identity only, not clothes",
-            "'s face from another angle — same identity, not its clothes (clear unblemished even-toned skin)" to "'s face, another angle: clear skin identity only",
-            "'s face from another angle — same identity, not its clothes" to "'s face, another angle: identity only",
-            "'s face — the identity to keep exactly, not its clothes or any freckles" to "'s face: identity only, not clothes",
-            "'s face from another angle — same identity, not its clothes or any freckles" to "'s face, another angle: identity only",
+            " — same person as the face references (face structure, eyes, skin tone, age); the rest of her as Appearance says; fresh live expression, gaze, head angle and light" to
+                " — same person as the face references; her body as Appearance says; fresh live expression, gaze, head angle and light",
+            " — same person as the face references (face structure, eyes, skin tone, age); fresh live expression, gaze, head angle and light" to
+                " — same person as the face references; fresh live expression, gaze, head angle and light",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes (clear unblemished even-toned skin)" to "'s face: identity and clear skin only, not expression or clothes",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes" to "'s face: identity only, not expression or clothes",
+            "'s face from another angle — identity only, not its expression, gaze, pose or clothes (clear unblemished even-toned skin)" to "'s face, another angle: clear skin identity only",
+            "'s face from another angle — identity only, not its expression, gaze, pose or clothes" to "'s face, another angle: identity only",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes or any freckles" to "'s face: identity only, not expression or clothes",
+            "'s face from another angle — identity only, not its expression, gaze, pose or clothes or any freckles" to "'s face, another angle: identity only",
             ", not an identity source and not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish" to
                 "; never its face, tone or skin",
             "Camera height: her eye level or lower, never above her." to "Camera height: her eye level or lower.",
@@ -815,8 +815,8 @@ object CharacterImagePromptCompiler {
                     when {
                         // IMG-73: an identity reference gives who she is, never what she wears in it.
                         // Keep face reference legend focused on likeness without skin-polish buzzwords.
-                        r == identity.primaryFace -> "$who's face — the identity to keep exactly, not its clothes"
-                        r in identity.secondaryFaces -> "$who's face from another angle — same identity, not its clothes"
+                        r == identity.primaryFace -> "$who's face — identity only, not its expression, gaze, head tilt, pose or clothes"
+                        r in identity.secondaryFaces -> "$who's face from another angle — identity only, not its expression, gaze, pose or clothes"
                         r in identity.body -> "$who's body proportions (identity), not its clothes"
                         else -> "${r.tagList.filterNot { it.identity }.joinToString("/") { it.name.lowercase() }.ifBlank { "look" }} reference for $who — use only for ${r.tagList.filterNot { it.identity }.joinToString(", ") { it.name.lowercase() }.ifBlank { "the look" }}; never take the face or copy its pose from it"
                     }
@@ -856,7 +856,7 @@ object CharacterImagePromptCompiler {
             (info.param("input_fidelity") as? ParamSpec.Choice)?.values?.firstOrNull { it.equals("high", true) }?.let { o.put("input_fidelity", it) }
             for (name in listOf("identity_strength", "face_strength", "character_strength", "subject_strength")) {
                 when (val p = info.param(name)) {
-                    is ParamSpec.Range -> o.put(name, (p.min + (p.max - p.min) * 0.85).let { v -> if (p.integer) Math.round(v).toDouble() else Math.round(v * 100) / 100.0 })
+                    is ParamSpec.Range -> o.put(name, (p.min + (p.max - p.min) * 0.70).let { v -> if (p.integer) Math.round(v).toDouble() else Math.round(v * 100) / 100.0 })
                     is ParamSpec.Choice -> p.values.firstOrNull { it.lowercase() in setOf("high", "strong", "max") }?.let { o.put(name, it) }
                     else -> Unit
                 }
@@ -2117,8 +2117,8 @@ internal fun oneFreeHand(values: List<String>): List<String> {
  * The front camera's view of a selfie that is not a mirror shot, and what it never is (IMG-57). IMG-118 (the user's «даю», 2026-11-12):
  * level with her eyes and with no wide angle — 11:52 and 11:53 came as an ultra-wide selfie from above, her face large and stretched.
  */
-internal const val SELFIE_VIEW = "the front camera at eye level in front of her: chest-up portrait with natural head-to-shoulder proportions and natural lens perspective, looking into the lens or at the screen; never a view of her from above, from the side, from behind or from a distance"
-internal const val WIDER_SELFIE_VIEW = "the front camera at eye level in front of her: framing matching the requested composition with natural body-to-head proportions and natural lens perspective, looking into the lens or at the screen; never a view of her from above, from the side, from behind or from a distance"
+internal const val SELFIE_VIEW = "front camera at eye level in front of her, natural lens perspective; gaze and head tilt follow her live expression; never from above, the side, behind or a distance"
+internal const val WIDER_SELFIE_VIEW = "front camera at eye level in front of her, framing matching the requested composition with natural lens perspective; gaze and head tilt follow her live expression; never from above, the side, behind or a distance"
 
 internal val WIDER_SELFIE_REQUEST = Regex(
     "(?iu)(?<![\\p{L}])(" +

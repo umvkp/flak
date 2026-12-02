@@ -200,14 +200,25 @@ object PhotoPromptAssembler {
             if (conciseAppearance.isNotBlank()) append(" — her body and proportions as Appearance says; framing, orientation and light are this photo's")
             else append(" — framing, orientation and light are this photo's")
         } else if (faceReference) {
-            append(" — her face exactly as in the face references (shape, features, eye colour, skin tone, age)")
+            append(" — same person as the face references (face structure, eyes, skin tone, age)")
                 .append(if (conciseAppearance.isNotBlank()) "; the rest of her as Appearance says" else "")
-                .append("; expression, gaze, head angle and light are this photo's")
+                .append("; fresh live expression, gaze, head angle and light")
         } else if (conciseAppearance.isNotBlank()) {
             append(" — the same person and face in every photo, as described below")
         }
         append(".\n")
         if (conciseAppearance.isNotBlank()) append("Appearance: ").append(conciseAppearance).append(".\n")
+        if (spec.cast?.faceInFrame != false) {
+            val shown = spec.expression.trim()
+            val capped = if (shown.isNotBlank()) wholePhrase(shown, SCENE_VALUE_LIMIT).trimEnd('.', ' ') else ""
+            if (capped.isNotBlank()) {
+                append("Expression: ").append(capped)
+                    .append(if (spec.expressionLocked) " (expression only; it does not change the outfit, place or light)" else "")
+                    .append(".\n")
+            } else if (faceReference) {
+                append("Expression: fresh candid expression for this moment, not the reference photo's smile.\n")
+            }
+        }
     }
 
     private fun StringBuilder.appendShotAndFramingSection(
@@ -306,8 +317,8 @@ object PhotoPromptAssembler {
             PhotoCapture.SELFIE -> if (mirror) {
                 append("Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.\n")
             } else {
-                append("Capture: SELFIE — natural front-camera selfie at eye level, ")
-                    .append(if (widerSelfie) "framing matching the requested composition with natural body-to-head proportions and normal lens perspective" else "chest-up portrait with natural head-to-shoulder proportions and normal lens perspective")
+                append("Capture: SELFIE — eye-level front-camera selfie, ")
+                    .append(if (widerSelfie) "framing matching the requested composition" else "chest-up framing")
                     .append(if (activeArmPose) ", no phone in the shot.\n" else "; relaxed shoulders, no phone in the shot.\n")
             }
             PhotoCapture.CHARACTER_HOLDING_PHONE ->
@@ -357,17 +368,6 @@ object PhotoPromptAssembler {
             append("Rear-view clothing orientation: show the back side of her outfit naturally as seen from behind (back straps, seams, rear pockets, back of the fabric), never front-side details on her back.\n")
         }
         if (!environment && spec.cast?.faceInFrame == false) append("Her face is not in this photo unless the composition shows it.\n")
-        if (!environment && spec.cast?.faceInFrame != false) {
-            val shown = spec.expression.trim()
-            if (shown.isNotBlank()) {
-                val capped = wholePhrase(shown, SCENE_VALUE_LIMIT).trimEnd('.', ' ')
-                if (capped.isNotBlank()) {
-                    append("Expression: ").append(capped)
-                        .append(if (spec.expressionLocked) " (expression only; it does not change the outfit, place or light)" else "")
-                        .append(".\n")
-                }
-            }
-        }
     }
 
     private fun StringBuilder.appendRealismAndPhysicsSection(

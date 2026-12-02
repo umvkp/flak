@@ -198,9 +198,9 @@ class PhotoPipelineWireIntegrationTest {
 
         // Positive anti-plastic constraints live inside prompt itself
         val sentPrompt = veniceReq.getString("prompt")
-        assertTrue(sentPrompt, sentPrompt.contains("candid camera photograph of a live moment"))
-        assertTrue(sentPrompt, sentPrompt.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
-        assertTrue(sentPrompt, sentPrompt.contains("real white balance"))
+        assertTrue(sentPrompt, sentPrompt.contains("unposed candid everyday snapshot"))
+        assertTrue(sentPrompt, sentPrompt.contains("authentic unretouched skin for her age with real fine pores"))
+        assertTrue(sentPrompt, sentPrompt.contains("ungraded white balance"))
         assertTrue(sentPrompt, sentPrompt.contains("Rear-view clothing orientation"))
         assertFalse("Dressed rear view must not keep Capture: SELFIE:\n$sentPrompt", sentPrompt.contains("Capture: SELFIE"))
         assertFalse("Legend must omit body proportions ref:\n$sentPrompt",
@@ -262,8 +262,8 @@ class PhotoPipelineWireIntegrationTest {
             .getString("text")
         val imagePartsCount = (0 until contentArr.length()).count { contentArr.getJSONObject(it).optString("type") == "image_url" }
         assertEquals("Only canonical 3 face refs sent to chatImages", 3, imagePartsCount)
-        assertTrue(textPart, textPart.contains("candid camera photograph of a live moment"))
-        assertTrue(textPart, textPart.contains("natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
+        assertTrue(textPart, textPart.contains("unposed candid everyday snapshot"))
+        assertTrue(textPart, textPart.contains("authentic unretouched skin for her age with real fine pores"))
     }
 
     @Test

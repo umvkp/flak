@@ -145,7 +145,7 @@ class PhotoSharpnessAndFramingFixTest {
             )
         )
         assertTrue("three-quarter front angle must keep chest-up selfie framing:\n$prompt",
-            prompt.contains("Capture: SELFIE — natural front-camera selfie at eye level, chest-up portrait"))
+            prompt.contains("Capture: SELFIE — eye-level front-camera selfie, chest-up framing"))
         assertFalse("Must not fall back to widerSelfie generic body framing:\n$prompt",
             prompt.contains("framing matching the requested composition"))
         assertFalse("Chest-up selfie must drop out-of-frame dark skirt:\n$prompt",
@@ -187,12 +187,12 @@ class PhotoSharpnessAndFramingFixTest {
     }
 
     @Test
-    fun naturalStyleUsesGentleDepthFalloffAndSceneContinuityAvoids140CharTruncation() {
+    fun naturalStyleUses28mmEverydayOpticsAndSceneContinuityAvoids140CharTruncation() {
         val style = PhotoRealismProfile.NATURAL_STYLE
-        assertTrue(style, style.contains("clean natural focus on her eyes and face"))
-        assertTrue(style, style.contains("gentle natural depth falloff"))
+        assertTrue(style, style.contains("natural 28mm camera lens perspective"))
+        assertTrue(style, style.contains("natural moderate depth of field"))
         assertFalse(style, style.contains("to the room behind her"))
-        assertFalse(style, style.contains("everyday snapshot"))
+        assertFalse(style, style.contains("clean natural focus"))
         assertFalse(style, style.contains("skin", ignoreCase = true))
         assertFalse(style, style.contains("pores", ignoreCase = true))
 

@@ -189,15 +189,15 @@ class PhotoRealismTwelveScenariosTest {
         val style = CharacterImagePromptCompiler.NATURAL_STYLE
         val skin = CharacterImagePromptCompiler.NATURAL_SKIN
 
-        assertTrue(style, style.contains("candid camera photograph of a live moment"))
-        assertTrue(style, style.contains("clean natural focus on her eyes and face"))
-        assertTrue(style, style.contains("the place's real white balance"))
+        assertTrue(style, style.contains("unposed candid everyday snapshot"))
+        assertTrue(style, style.contains("natural 28mm camera lens perspective"))
+        assertTrue(style, style.contains("ungraded white balance"))
         listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "cinematic", "8k", "masterpiece", "hyperrealistic", "phone", "sharp focus", "crisp micro-contrast", "crisp background detail", "RAW-like")
             .forEach { banned -> assertFalse("NATURAL_STYLE must not contain «$banned»: $style", style.contains(banned, ignoreCase = true)) }
 
-        assertTrue(skin, skin.contains("natural unretouched living skin"))
-        assertTrue(skin, skin.contains("subtle fine texture"))
-        assertTrue(skin, skin.contains("matching her age"))
+        assertTrue(skin, skin.contains("authentic unretouched skin"))
+        assertTrue(skin, skin.contains("real fine pores"))
+        assertTrue(skin, skin.contains("for her age"))
         listOf("gentle natural sheen", "clear", "even tone", "soft", "freckles", "waxy", "airbrushed", "plastic", "visible pores", "fine vellus hair", "matte where dry")
             .forEach { banned -> assertFalse("NATURAL_SKIN must not contain «$banned»: $skin", skin.contains(banned, ignoreCase = true)) }
 
@@ -394,7 +394,7 @@ class PhotoRealismTwelveScenariosTest {
                 cast = PhotoCast(others = "", takenBy = "USER", composition = "close medium portrait from across the kitchen counter at eye level", faceInFrame = true, person = "a young adult woman"),
                 verify = { prompt, _ ->
                     assertTrue(prompt.contains("small apartment kitchen"))
-                    assertTrue(prompt.contains("real white balance"))
+                    assertTrue(prompt.contains("ungraded white balance"))
                 },
             ),
             ScenarioCase(
@@ -434,7 +434,7 @@ class PhotoRealismTwelveScenariosTest {
                 cast = PhotoCast(others = "", takenBy = "USER", composition = "chest-up outdoor street portrait at eye level", faceInFrame = true, person = "a young adult woman"),
                 verify = { prompt, _ ->
                     assertTrue(prompt.contains("city sidewalk outside a small cafe"))
-                    assertTrue(prompt.contains("real white balance"))
+                    assertTrue(prompt.contains("ungraded white balance"))
                 },
             ),
             ScenarioCase(
@@ -533,8 +533,8 @@ class PhotoRealismTwelveScenariosTest {
                 aspectRatio = aspect,
             )
             assertTrue("${sc.name}: saved adult age 22 preserved:\n$prompt", prompt.contains("a 22-year-old woman"))
-            assertTrue("${sc.name}: candid real photograph style present:\n$prompt", prompt.contains("Style: candid camera photograph of a live moment"))
-            assertTrue("${sc.name}: positive natural living skin present:\n$prompt", prompt.contains("Skin and anatomy: natural unretouched living skin with subtle fine texture and gentle natural tonal variation matching her age"))
+            assertTrue("${sc.name}: candid real photograph style present:\n$prompt", prompt.contains("Style: unposed candid everyday snapshot"))
+            assertTrue("${sc.name}: authentic unretouched skin present:\n$prompt", prompt.contains("Skin and anatomy: authentic unretouched skin for her age with real fine pores"))
             val promptWithoutCallerProfile = prompt.lines()
                 .filterNot { it.trimStart().startsWith("Appearance:") }
                 .joinToString("\n")

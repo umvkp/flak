@@ -166,7 +166,7 @@ class PhotoNaturalnessTest {
     @Test fun noPresetAsksForSkinTextureOrABlur() {
         for (selfie in listOf(false, true)) for (preset in dev.flak.ai.domain.visual.ImagePreset.entries) {
             val line = dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(setOf(preset), selfie).orEmpty()
-            assertFalse("$preset: $line", line.contains("texture") || line.contains("depth of field") || line.contains("freckle"))
+            assertFalse("$preset: $line", line.contains("texture") || line.contains("shallow depth of field") || line.contains("bokeh") || line.contains("freckle"))
         }
         assertFalse(dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(setOf(dev.flak.ai.domain.visual.ImagePreset.RAW_PHONE)).orEmpty().contains("phone"))
     }
@@ -191,7 +191,7 @@ class PhotoNaturalnessTest {
         val prompt = input(VisualIdentity(), emptyList())
         val flux = dev.flak.ai.domain.visual.ImagePromptBudget.forGenerator(prompt,
             dev.flak.ai.domain.ModelInfo.parse(JSONObject().put("id", "black-forest-labs/flux-3-image")))
-        assertTrue(flux, flux.contains("Style: candid camera photograph of a live moment"))
+        assertTrue(flux, flux.contains("Style: unposed candid everyday snapshot"))
         assertTrue(flux, flux.contains("Skin and anatomy: " + dev.flak.ai.domain.character.CharacterImagePromptCompiler.NATURAL_SKIN))
         assertFalse(flux, flux.contains("photoshoot") || flux.contains("polish") || flux.contains("plastic") || flux.contains("studio") || flux.contains("freckles"))
     }
