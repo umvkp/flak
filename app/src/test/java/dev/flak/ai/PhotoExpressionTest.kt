@@ -143,6 +143,19 @@ class PhotoExpressionTest {
         val secondBrief = briefContents().last()
         assertTrue("continuation brief keeps the instruction: $secondBrief", secondBrief.contains("never a default soft smile"))
         assertTrue("continuation brief passes the stored expression: $secondBrief", secondBrief.contains("Previous photo's expression: «a soft smile»."))
+
+        decision = { body ->
+            JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", Fixtures.latestUserTurn(body)).put("scene_continuation", false)
+        }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"inside a quiet cafe","clothing":"a black sweater","composition":"chest-up portrait at eye level","emotional":"brows slightly raised, glancing aside","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
+        assertEquals("Completed", send(c, "Скинь фото в кафе").status)
+
+        val thirdBrief = briefContents().last()
+        assertTrue("new-scene brief still receives prior expressions: $thirdBrief", thirdBrief.contains("Recent expressions already used"))
+        assertTrue("new-scene brief includes second expression: $thirdBrief", thirdBrief.contains("«focused, eyes half-closed»"))
+        assertTrue("new-scene brief includes first expression: $thirdBrief", thirdBrief.contains("«a soft smile»"))
+        assertTrue("brief enforces eye-level framing: $thirdBrief", thirdBrief.contains("Keep the camera level with her eyes"))
+        assertTrue("brief grounds hands on real surfaces: $thirdBrief", thirdBrief.contains("each visible hand rests naturally on a real surface"))
     }
 
     @Test fun aRearViewOfHerLyingDownTurnsHerHeadOnlyAsFarAsANeckCan() {

@@ -2,6 +2,7 @@ package dev.flak.ai
 
 import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ReferenceTag
+import dev.flak.ai.data.VisualSnapshot
 import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.domain.ParamSpec
 import dev.flak.ai.domain.character.CharacterImagePromptCompiler
@@ -16,6 +17,7 @@ import dev.flak.ai.domain.photo.PhotoPromptAssembler
 import dev.flak.ai.domain.photo.PhotoRealismProfile
 import dev.flak.ai.domain.photo.PhotoShotSpec
 import dev.flak.ai.domain.visual.ImagePromptBudget
+import dev.flak.ai.domain.visual.recentPhotoExpressions
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,7 +68,11 @@ class PhotoExpressionAndRealismAuditTest {
         )
         assertTrue(
             "Blank expression with face reference must emit anti-clone fallback:\n$blankExprWithRef",
-            blankExprWithRef.contains("Expression: fresh candid expression for this moment, not the reference photo's smile."),
+            blankExprWithRef.contains("Expression: candid unposed expression for this moment, natural gaze and relaxed mouth."),
+        )
+        assertFalse(
+            "Blank expression fallback must not contain negation-blind 'smile' token:\n$blankExprWithRef",
+            blankExprWithRef.lines().first { it.startsWith("Expression:") }.contains("smile", ignoreCase = true),
         )
     }
 
@@ -111,5 +117,50 @@ class PhotoExpressionAndRealismAuditTest {
         assertFalse("No dangling fragments after multi-item negation strip: $adapted", adapted.contains("gaze, head tilt, pose or clothes") || adapted.contains("from above, the side"))
         assertFalse("No dangling '; .' or ', .': $adapted", Regex("[;,]\\s*\\.").containsMatchIn(adapted))
         assertTrue(adapted, adapted.contains("1: Ania's face — identity only."))
+    }
+
+    @Test
+    fun recentPhotoExpressionsExtractsDistinctPriorExpressionsAndSkipsGenericFallbacks() {
+        val snapshots = listOf(
+            VisualSnapshot(
+                conversationId = "c1",
+                messageId = "m1",
+                intent = "CHARACTER_PHOTO",
+                prompt = "Subject: Ania.\nExpression: candid unposed expression for this moment, natural gaze and relaxed mouth.\nStyle: natural.",
+            ),
+            VisualSnapshot(
+                conversationId = "c1",
+                messageId = "m2",
+                intent = "CHARACTER_PHOTO",
+                prompt = "Subject: Ania.\nExpression: serious, looking past the lens (expression only; it does not change the outfit, place or light).\nStyle: natural.",
+            ),
+            VisualSnapshot(
+                conversationId = "c1",
+                messageId = "m3",
+                intent = "CHARACTER_PHOTO",
+                prompt = "Subject: Ania.\nExpression: serious, looking past the lens.\nStyle: natural.",
+            ),
+            VisualSnapshot(
+                conversationId = "c1",
+                messageId = "m4",
+                intent = "CHARACTER_PHOTO",
+                prompt = "Subject: Ania.\nExpression: open laugh, eyes crinkled, head tilted right.\nStyle: natural.",
+            ),
+            VisualSnapshot(
+                conversationId = "c1",
+                messageId = "m5",
+                intent = "CHARACTER_PHOTO",
+                prompt = "Subject: Ania.\nExpression: biting lip, looking down.\nStyle: natural.",
+            ),
+        )
+        val extracted = recentPhotoExpressions(snapshots, storedEmotional = "tired half-smirk", limit = 3)
+        assertEquals(
+            listOf(
+                "tired half-smirk",
+                "serious, looking past the lens",
+                "open laugh, eyes crinkled, head tilted right",
+            ),
+            extracted,
+        )
     }
 }
