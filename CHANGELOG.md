@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.3.23]
+
+### Fixed
+- Made character chat behavior more natural and human: removed the emoji-frequency reminder that leaked meta self-corrections into replies, added 3-turn repetitive phrase detection with silent-application instructions, rewrote default style/feeling prompts against AI clichés and sycophancy, and tightened couple role guidance.
+- Unlocked dynamic, non-cloned facial expressions in character photos: decoupled expression, gaze, head tilt, and pose from face reference legends, moved `Expression:` to the top of the assembled prompt with an anti-clone fallback, removed forced lens-stare wording from selfie framing, lowered continuous face-strength lock from `0.85` to `0.70`, and strengthened expression diversity in visual briefs.
+- Improved cross-generator photographic realism across Seedream, FLUX, Gemini, GPT-Image, and Venice: replaced smoothing beauty-filter adjectives with candid 28mm everyday snapshot optics, raw ambient lighting, mild ISO sensor noise, unretouched fine-pore/sheen skin texture, deduplicated selfie framing lines, and fixed multi-item negation stripping for FLUX models.
+
 ## [9.3.22]
 
 ### Fixed
