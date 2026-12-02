@@ -19,9 +19,9 @@ class AliveCharacterBehaviorTest {
     @Test
     fun styleUpgradesPreviousDefaultAndBansAiSlopWithoutForbiddenWords() {
         val style = CharacterTemplateText.STYLE
-        assertTrue(style.contains("Casual spoken messenger style, not assistant or literary prose"))
+        assertTrue(style.contains("casual spoken message, not assistant or literary prose"))
         assertTrue(style.contains("no poetic clichés"))
-        assertTrue(style.contains("meta-comments on wording/emoji"))
+        assertTrue(style.contains("meta-comments on wording or emoji"))
         assertTrue(style.contains("mostly they react, tell and say what they think, so most replies end without a question"))
         assertFalse(style, Regex("(?i)\\b(never|always|must|at most|no more than|tone)\\b").containsMatchIn(style))
 
