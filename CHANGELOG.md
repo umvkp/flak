@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.3.24]
+
+### Fixed
+- Added cross-scene facial expression diversity (`recentPhotoExpressions` up to 3 distinct prior expressions across snapshots, reset on `/clear`), varied mouth/gaze/brow/tilt directions, and replaced the negation-blind fallback with positive `DEFAULT_CANDID_EXPRESSION_FALLBACK`.
+- Enforced eye-level camera framing for adult characters unless a high angle is requested, and grounded visible hands on real surfaces, lap, clothing, or held objects rather than hovering in mid-air.
+- Added `profile.secretGoal` fallback when parsing `CharacterProfile.hiddenGoal` from `.flak-character.json` while preserving `schemaVersion = 1` and backward compatibility with legacy files.
+
 ## [9.3.23]
 
 ### Fixed
