@@ -4,6 +4,7 @@ import dev.flak.ai.domain.character.CharacterProfile
 import dev.flak.ai.domain.character.CharacterTemplateText
 import dev.flak.ai.domain.character.Relationship
 import dev.flak.ai.domain.character.RepeatedWords
+import dev.flak.ai.domain.character.effective
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
