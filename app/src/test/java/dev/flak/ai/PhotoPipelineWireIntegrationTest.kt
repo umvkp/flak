@@ -200,7 +200,7 @@ class PhotoPipelineWireIntegrationTest {
         val sentPrompt = veniceReq.getString("prompt")
         assertTrue(sentPrompt, sentPrompt.contains("unposed candid everyday snapshot"))
         assertTrue(sentPrompt, sentPrompt.contains("authentic unretouched skin for her age with real fine pores"))
-        assertTrue(sentPrompt, sentPrompt.contains("authentic ungraded white balance"))
+        assertTrue(sentPrompt, sentPrompt.contains("ungraded white balance"))
         assertTrue(sentPrompt, sentPrompt.contains("Rear-view clothing orientation"))
         assertFalse("Dressed rear view must not keep Capture: SELFIE:\n$sentPrompt", sentPrompt.contains("Capture: SELFIE"))
         assertFalse("Legend must omit body proportions ref:\n$sentPrompt",

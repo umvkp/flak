@@ -191,7 +191,7 @@ class PhotoRealismTwelveScenariosTest {
 
         assertTrue(style, style.contains("unposed candid everyday snapshot"))
         assertTrue(style, style.contains("natural 28mm camera lens perspective"))
-        assertTrue(style, style.contains("authentic ungraded white balance"))
+        assertTrue(style, style.contains("ungraded white balance"))
         listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "cinematic", "8k", "masterpiece", "hyperrealistic", "phone", "sharp focus", "crisp micro-contrast", "crisp background detail", "RAW-like")
             .forEach { banned -> assertFalse("NATURAL_STYLE must not contain «$banned»: $style", style.contains(banned, ignoreCase = true)) }
 

@@ -157,7 +157,7 @@ class PhotoPipelineRefactorAuditTest {
             assertFalse("Preset must exclude «$bad»", realPreset.contains(bad, ignoreCase = true))
         }
         assertTrue(skin.contains("authentic unretouched skin") && skin.contains("real fine pores"))
-        assertTrue(style.contains("authentic ungraded white balance"))
+        assertTrue(style.contains("ungraded white balance"))
 
         val tiny = Bitmap.createBitmap(80, 100, Bitmap.Config.ARGB_8888)
         val tinyScaled = IdentityImage.scalePreparedFaceCrop(tiny)

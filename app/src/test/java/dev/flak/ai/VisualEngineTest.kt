@@ -1033,7 +1033,7 @@ class VisualEngineTest {
         assertEquals("RAW_PHONE", v.getString("photoStyle"))
         val prompt = imageBodies().single()
         assertTrue("identity first", prompt.contains("Subject: Ann"))
-        assertTrue("reference identity lock", prompt.contains("same woman as the face references"))
+        assertTrue("reference identity lock", prompt.contains("same person as the face references"))
         // Natural Photo Mode defaults ON (Character.naturalPhoto = true) since task #37 — a plain
         // test character (naturalPhoto not overridden) now gets the natural-mode phrasing, not the
         // pre-Natural-Photo-Mode "Ordinary smartphone photo, minimal processing" text this assertion

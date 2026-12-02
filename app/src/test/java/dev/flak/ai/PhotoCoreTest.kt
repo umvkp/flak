@@ -48,20 +48,20 @@ class PhotoCoreTest {
     fun realismProfileUsesMattePoresAndPhysicalLightWithoutPlasticOrNegationTriggers() {
         val skin = PhotoRealismProfile.NATURAL_SKIN
         assertTrue("Expected natural unretouched skin micro-texture: $skin",
-            skin.contains("authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, and subtle under-eye creases"))
+            skin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases"))
         listOf("gentle natural sheen", "clear", "even tone", "even-toned", "soft", "freckles", "visible pores", "fine vellus hair", "matte where dry").forEach { bad ->
             assertFalse("NATURAL_SKIN must not contain «$bad»: $skin", skin.contains(bad, ignoreCase = true))
         }
 
         val freckledSkin = PhotoRealismProfile.skinFor(freckles = true, materials = PhotoRealismProfile.MATERIALS, photographic = true)
-        assertTrue(freckledSkin, freckledSkin.contains("authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, subtle under-eye creases and her own freckles"))
+        assertTrue(freckledSkin, freckledSkin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles"))
 
         val style = PhotoRealismProfile.NATURAL_STYLE
         assertTrue(style, style.contains("unposed candid everyday snapshot"))
         assertTrue(style, style.contains("natural 28mm camera lens perspective"))
         assertTrue(style, style.contains("natural moderate depth of field"))
         assertTrue(style, style.contains("raw existing ambient light"))
-        assertTrue(style, style.contains("authentic ungraded white balance"))
+        assertTrue(style, style.contains("ungraded white balance"))
         listOf("no beauty smoothing", "no plastic or waxy skin", "no studio look", "high-quality optics", "clear even-toned", "human skin", "pores", "to the room behind her", "crisp micro-contrast", "crisp background detail", "RAW-like", "phone").forEach { bad ->
             assertFalse("NATURAL_STYLE must not contain «$bad»: $style", style.contains(bad, ignoreCase = true))
         }

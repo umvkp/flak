@@ -66,7 +66,7 @@ class PhotoExpressionAndRealismAuditTest {
         )
         assertTrue(
             "Blank expression with face reference must emit anti-clone fallback:\n$blankExprWithRef",
-            blankExprWithRef.contains("Expression: natural candid expression for this moment, visibly different from the reference photo's pose and smile."),
+            blankExprWithRef.contains("Expression: fresh candid expression for this moment, not the reference photo's smile."),
         )
     }
 
@@ -76,7 +76,7 @@ class PhotoExpressionAndRealismAuditTest {
         val face2 = CharacterReference(id = "f2", characterId = "c1", path = "/tmp/f2.jpg", mime = "image/jpeg", tags = ReferenceTag.json(listOf(ReferenceTag.FACE)))
         val idSet = IdentitySet.of(listOf(face1, face2))
         val legend = CharacterImagePromptCompiler.legend("Ania", listOf(face1, face2), idSet, user = 0, userRoles = "", previous = false)
-        assertTrue(legend, legend.contains("match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes"))
+        assertTrue(legend, legend.contains("identity only, not its expression, gaze, head tilt, pose or clothes"))
         assertTrue(legend, legend.contains("another angle — identity only, not its expression, gaze, pose or clothes"))
 
         assertFalse("SELFIE_VIEW must not force static lens stare", SELFIE_VIEW.contains("looking into the lens or at the screen"))
@@ -96,20 +96,20 @@ class PhotoExpressionAndRealismAuditTest {
         assertTrue(style.contains("natural 28mm camera lens perspective"))
         assertTrue(style.contains("mild ISO sensor noise"))
         assertTrue(skin.contains("real fine pores"))
-        assertTrue(skin.contains("slight natural sheen where ambient light hits the nose and cheeks"))
+        assertTrue(skin.contains("slight ambient nose/cheek sheen"))
         assertTrue(skin.contains("subtle under-eye creases"))
         listOf("visible pores", "fine vellus hair", "matte where dry", "crisp micro-contrast", "subtle fine texture", "gentle natural depth falloff", "soft highlight rolloff").forEach { old ->
             assertFalse("Must not contain old trigger «$old»", style.contains(old, ignoreCase = true) || skin.contains(old, ignoreCase = true))
         }
 
         val fluxModel = ModelInfo.parse(JSONObject().put("id", "black-forest-labs/flux-3-image"))
-        val raw = "Reference images, in order: 1: Ania's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes.\n" +
+        val raw = "Reference images, in order: 1: Ania's face — identity only, not its expression, gaze, head tilt, pose or clothes.\n" +
             "Camera: front camera at eye level in front of her, natural lens perspective; gaze and head tilt follow her live expression; never from above, the side, behind or a distance.\n" +
             "Do not show: studio light, hoodie."
         val adapted = ImagePromptBudget.forGenerator(raw, fluxModel)
         assertFalse("No Do not show: $adapted", adapted.contains("Do not show"))
         assertFalse("No dangling fragments after multi-item negation strip: $adapted", adapted.contains("gaze, head tilt, pose or clothes") || adapted.contains("from above, the side"))
         assertFalse("No dangling '; .' or ', .': $adapted", Regex("[;,]\\s*\\.").containsMatchIn(adapted))
-        assertTrue(adapted, adapted.contains("1: Ania's face — match her identity and facial structure only."))
+        assertTrue(adapted, adapted.contains("1: Ania's face — identity only."))
     }
 }

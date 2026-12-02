@@ -155,7 +155,7 @@ class AnatomyAndFramingQaTest {
                 faceInFrame = true,
             ),
         )
-        assertTrue(prompt, prompt.contains("Capture: SELFIE — natural front-camera selfie"))
+        assertTrue(prompt, prompt.contains("Capture: SELFIE — eye-level front-camera selfie"))
         assertFalse("must not flip to MIRROR SELFIE: $prompt", prompt.contains("MIRROR SELFIE"))
         assertFalse("must not add phone-in-hand: $prompt", prompt.contains("phone in one hand held toward the mirror"))
 

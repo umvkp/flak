@@ -24,13 +24,13 @@ object PhotoRealismProfile {
         "hair in separate strands; fabric with its weave, seams and creases; water, wherever there is any, comes only from its real source, a shower head or a tap, and falls from it onto what is under it; where it reaches her it is clear and transparent: wet skin glistening with a thin film, streams running down it and droplets beading, wet hair heavy, darker and clinging; "
 
     const val NATURAL_SKIN =
-        "authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, and subtle under-eye creases; "
+        "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases; "
 
     private const val FRECKLED_SKIN =
-        "authentic unretouched skin for her age with real fine pores, faint natural tonal variation, slight natural sheen where ambient light hits the nose and cheeks, subtle under-eye creases and her own freckles; "
+        "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles; "
 
     const val NATURAL_STYLE =
-        "unposed candid everyday snapshot, natural 28mm camera lens perspective with slight off-center framing imperfection and natural moderate depth of field; raw existing ambient light of the place with real uneven shadows, honest auto-exposure highlights, mild ISO sensor noise and authentic ungraded white balance."
+        "unposed candid everyday snapshot, natural 28mm camera lens perspective, natural moderate depth of field; raw existing ambient light, uneven shadows, mild ISO sensor noise, ungraded white balance."
 
     fun skinFor(freckles: Boolean, materials: String = MATERIALS, photographic: Boolean = true): String = when {
         !photographic -> if (freckles) ANATOMY else "natural human skin; $ANATOMY"

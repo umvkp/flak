@@ -706,7 +706,7 @@ class MediaRecoveryTest {
         assertFalse("never the front camera next to a mirror shot: $mirror", mirror.contains("front camera at arm's-length"))
         briefAnswer = """{"photo_type":"SELFIE","location":"kitchen","composition":"close selfie from arm's length","face_in_frame":true,"others_in_frame":"","taken_by":"SELF"}"""
         assertEquals("Completed", send(c, "Скинь селфі").status)
-        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — natural front-camera selfie at eye level"))
+        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — eye-level front-camera selfie"))
     }
 
     /**
@@ -722,7 +722,7 @@ class MediaRecoveryTest {
         assertEquals("Completed", send(c, "Скинь селфі").status)
         val prompt = imageBodies().last().getString("prompt")
         // IMG-57: the phone and its hand are out of the selfie's picture; the other hand is still the only free one.
-        assertTrue(prompt, prompt.contains("chest-up portrait with natural head-to-shoulder proportions and normal lens perspective; relaxed shoulders, no phone in the shot"))
+        assertTrue(prompt, prompt.contains("eye-level front-camera selfie, chest-up framing; relaxed shoulders, no phone in the shot"))
         assertTrue("anatomy said once, with no limb count (IMG-81)", prompt.contains(dev.flak.ai.domain.character.CharacterImagePromptCompiler.ANATOMY) && !prompt.contains("two arms"))
         val brief = bodies.map { it.second }.last { it.contains("CHARACTER_SCENE_BRIEF") }
         assertTrue("the brief is told that a selfie's phone takes a hand", brief.contains("in a SELFIE or a mirror shot one of her two hands holds the phone"))
@@ -746,7 +746,7 @@ class MediaRecoveryTest {
         val prompt = imageBodies().last().getString("prompt")
         assertTrue(prompt, prompt.contains("Appearance: slim, figure 90/60/90, large breasts."))
         assertFalse("no Ukrainian description reaches the generator: $prompt", prompt.contains("великі груди"))
-        assertTrue(prompt, prompt.contains("same woman as the face references (facial structure, eye colour, skin tone, age); the rest of her as Appearance says"))
+        assertTrue(prompt, prompt.contains("same person as the face references (face structure, eyes, skin tone, age); the rest of her as Appearance says"))
         assertFalse("the build no longer comes from the reference: $prompt", prompt.contains("apparent age and build"))
     }
 
@@ -887,8 +887,8 @@ class MediaRecoveryTest {
         briefAnswer = """{"photo_type":"PORTRAIT","location":"shower","composition":"three-quarter view from the side","face_in_frame":true,"emotional":"eyes closed, relaxed under the warm water","others_in_frame":"","taken_by":"USER"}"""
         assertEquals("Completed", send(c, "Скинь фото з душу").status)
         val prompt = imageBodies().last().getString("prompt")
-        assertTrue(prompt, prompt.contains("same woman as the face references (facial structure, eye colour, skin tone, age)"))
-        assertTrue(prompt, prompt.contains("fresh live expression, gaze, head angle and lighting for this moment"))
+        assertTrue(prompt, prompt.contains("same person as the face references (face structure, eyes, skin tone, age)"))
+        assertTrue(prompt, prompt.contains("fresh live expression, gaze, head angle and light"))
         assertFalse("the reference no longer fixes the whole face: $prompt", prompt.contains("the face may not"))
         assertTrue("the moment's expression is the photo's own: $prompt", prompt.contains("Expression: eyes closed, relaxed under the warm water"))
     }
@@ -940,7 +940,7 @@ class MediaRecoveryTest {
         // IMG-74: «shot on a phone camera» still drew a phone's frame round her (25.10 17:39, 17:52): the style names no phone.
         assertFalse(style, Regex("(?i)phone").containsMatchIn(style))
         // IMG-73: the face reference gives her face, never the top she wears in it (25.10 17:52: «no top on» came in its grey top).
-        assertTrue(prompt, prompt.contains("face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes"))
+        assertTrue(prompt, prompt.contains("face — identity only, not its expression, gaze, head tilt, pose or clothes"))
         // His shirt she wears is her clothes, not him.
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bed","activity":"curled up next to him","posture":"lying on her side","clothing":"his oversized grey t-shirt","face_in_frame":true,"others_in_frame":"","others_quote":"","taken_by":"UNSEEN"}"""
         assertEquals("Completed", send(c, "Покажи ще").status)
@@ -1086,7 +1086,7 @@ class MediaRecoveryTest {
         val first = imageBodies().last()
         assertEquals("a full-length photo is 3:4", "3:4", first.getString("aspect_ratio"))
         // IMG-157: default skin stays free of positive "freckles" negation tokens and artificial polish buzzwords.
-        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes.") && !first.getString("prompt").contains("freckles"))
+        assertTrue(first.getString("prompt"), first.getString("prompt").contains("Maryna's face — identity only, not its expression, gaze, head tilt, pose or clothes.") && !first.getString("prompt").contains("freckles"))
 
         briefAnswer = """{"photo_type":"PORTRAIT","location":"by the window","lighting":"daylight from the window","composition":"waist-up from the front","face_in_frame":true,"taken_by":"USER","person":"a young adult woman"}"""
         assertEquals("Completed", send(c, "Фото при денному освітленні").status)
@@ -1101,7 +1101,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, з веснянками").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з кухні").status)
         val freckled = imageBodies().last().getString("prompt")
-        assertTrue(freckled, freckled.contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes."))
+        assertTrue(freckled, freckled.contains("Maryna's face — identity only, not its expression, gaze, head tilt, pose or clothes."))
         assertTrue(freckled, freckled.contains("her own freckles"))
         assertFalse(freckled, freckled.contains("or any freckles"))
 
@@ -1109,7 +1109,7 @@ class MediaRecoveryTest {
         runBlocking { characters.save(characters.character("ksy")!!.copy(visualIdentity = JSONObject().put("skin", "світла, без веснянок").toString())) }
         assertEquals("Completed", send(c, "Скинь фото з балкона").status)
         val clear = imageBodies().last().getString("prompt")
-        assertTrue(clear, clear.contains("Maryna's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes.") && clear.contains("authentic unretouched skin for her age with real fine pores") && !clear.contains("freckles"))
+        assertTrue(clear, clear.contains("Maryna's face — identity only, not its expression, gaze, head tilt, pose or clothes.") && clear.contains("authentic unretouched skin for her age with real fine pores") && !clear.contains("freckles"))
     }
 
     /**
@@ -1394,7 +1394,7 @@ class MediaRecoveryTest {
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         briefAnswer = """{"photo_type":"SELFIE","location":"a shop aisle","posture":"one arm raised, elbow slightly bent, the other arm relaxed down at her side","composition":"close selfie at arm's length","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
         assertEquals("Completed", send(c, "Скинь своє селфі зараз 😘").status)
-        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — natural front-camera selfie at eye level"))
+        assertTrue(imageBodies().last().getString("prompt").contains("Capture: SELFIE — eye-level front-camera selfie"))
         val brief = bodies.last { it.second.contains("CHARACTER_SCENE_BRIEF") }.second
         assertTrue("the brief is told which type a mirror selfie is", brief.contains("A selfie in a mirror is photo_type MIRROR, never SELFIE"))
         briefAnswer = """{"shot_relation":"ANOTHER_FRAME","location":"wherever she is right now, reflected in the mirror","activity":"taking a mirror selfie, looking at her reflection","posture":"standing facing the mirror, the phone held toward the mirror, the other arm relaxed down at her side","held_objects":"the phone with its screen toward the mirror","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman","change":"now a mirror selfie instead of a front-camera selfie"}"""
@@ -1409,7 +1409,7 @@ class MediaRecoveryTest {
         for (text in listOf("Я стою біля дзеркала в ліфті. Скинь ще одне селфі", "Ти казала, що розбила дзеркало. Скинь ще одне селфі")) {
             assertEquals("Completed", send(c, text).status)
             val after = imageBodies().last().getString("prompt")
-            assertTrue("«$text» stays her front camera: $after", after.contains("Capture: SELFIE — natural front-camera selfie at eye level"))
+            assertTrue("«$text» stays her front camera: $after", after.contains("Capture: SELFIE — eye-level front-camera selfie"))
         }
     }
 

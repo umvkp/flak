@@ -200,9 +200,9 @@ object PhotoPromptAssembler {
             if (conciseAppearance.isNotBlank()) append(" — her body and proportions as Appearance says; framing, orientation and light are this photo's")
             else append(" — framing, orientation and light are this photo's")
         } else if (faceReference) {
-            append(" — same woman as the face references (facial structure, eye colour, skin tone, age)")
+            append(" — same person as the face references (face structure, eyes, skin tone, age)")
                 .append(if (conciseAppearance.isNotBlank()) "; the rest of her as Appearance says" else "")
-                .append("; fresh live expression, gaze, head angle and lighting for this moment")
+                .append("; fresh live expression, gaze, head angle and light")
         } else if (conciseAppearance.isNotBlank()) {
             append(" — the same person and face in every photo, as described below")
         }
@@ -216,7 +216,7 @@ object PhotoPromptAssembler {
                     .append(if (spec.expressionLocked) " (expression only; it does not change the outfit, place or light)" else "")
                     .append(".\n")
             } else if (faceReference) {
-                append("Expression: natural candid expression for this moment, visibly different from the reference photo's pose and smile.\n")
+                append("Expression: fresh candid expression for this moment, not the reference photo's smile.\n")
             }
         }
     }

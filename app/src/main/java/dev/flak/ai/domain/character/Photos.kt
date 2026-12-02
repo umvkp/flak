@@ -586,15 +586,15 @@ object CharacterImagePromptCompiler {
 
     private val COMPACT: List<Pair<String, String>> by lazy {
         listOf(
-            " — same woman as the face references (facial structure, eye colour, skin tone, age); the rest of her as Appearance says; fresh live expression, gaze, head angle and lighting for this moment" to
-                " — same woman as the face references; her body as Appearance says; fresh live expression, gaze, head angle and light",
-            " — same woman as the face references (facial structure, eye colour, skin tone, age); fresh live expression, gaze, head angle and lighting for this moment" to
-                " — same woman as the face references; fresh live expression, gaze, head angle and light",
-            "'s face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes (clear unblemished even-toned skin)" to "'s face: identity and clear skin only, not expression or clothes",
-            "'s face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes" to "'s face: identity only, not expression or clothes",
+            " — same person as the face references (face structure, eyes, skin tone, age); the rest of her as Appearance says; fresh live expression, gaze, head angle and light" to
+                " — same person as the face references; her body as Appearance says; fresh live expression, gaze, head angle and light",
+            " — same person as the face references (face structure, eyes, skin tone, age); fresh live expression, gaze, head angle and light" to
+                " — same person as the face references; fresh live expression, gaze, head angle and light",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes (clear unblemished even-toned skin)" to "'s face: identity and clear skin only, not expression or clothes",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes" to "'s face: identity only, not expression or clothes",
             "'s face from another angle — identity only, not its expression, gaze, pose or clothes (clear unblemished even-toned skin)" to "'s face, another angle: clear skin identity only",
             "'s face from another angle — identity only, not its expression, gaze, pose or clothes" to "'s face, another angle: identity only",
-            "'s face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes or any freckles" to "'s face: identity only, not expression or clothes",
+            "'s face — identity only, not its expression, gaze, head tilt, pose or clothes or any freckles" to "'s face: identity only, not expression or clothes",
             "'s face from another angle — identity only, not its expression, gaze, pose or clothes or any freckles" to "'s face, another angle: identity only",
             ", not an identity source and not a colour/skin-tone/processing reference: match this prompt's own lighting and skin instructions, never this photo's tone or polish" to
                 "; never its face, tone or skin",
@@ -815,7 +815,7 @@ object CharacterImagePromptCompiler {
                     when {
                         // IMG-73: an identity reference gives who she is, never what she wears in it.
                         // Keep face reference legend focused on likeness without skin-polish buzzwords.
-                        r == identity.primaryFace -> "$who's face — match her identity and facial structure only, not its expression, gaze, head tilt, pose or clothes"
+                        r == identity.primaryFace -> "$who's face — identity only, not its expression, gaze, head tilt, pose or clothes"
                         r in identity.secondaryFaces -> "$who's face from another angle — identity only, not its expression, gaze, pose or clothes"
                         r in identity.body -> "$who's body proportions (identity), not its clothes"
                         else -> "${r.tagList.filterNot { it.identity }.joinToString("/") { it.name.lowercase() }.ifBlank { "look" }} reference for $who — use only for ${r.tagList.filterNot { it.identity }.joinToString(", ") { it.name.lowercase() }.ifBlank { "the look" }}; never take the face or copy its pose from it"
