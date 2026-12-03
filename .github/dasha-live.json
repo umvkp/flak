@@ -1,1 +1,1 @@
-{"part": "both", "text_max": 4, "photo_max": 8, "lang": "uk2,en,ru", "photo_ids": "morning-coffee,night-walk,night-walk-differently,balcony-golden-hour,car-passenger,bed-lingerie,mirror-full-body,cafe-differently", "note": "run 2: 3x4 text, 8 photos"}
+{"part": "text", "text_max": 1, "photo_max": 0, "lang": "en-imagine", "photo_ids": "", "note": "run 3: last text call, EN imagine after the routing fix"}

@@ -150,7 +150,8 @@ object PhotoPromptAssembler {
                 appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
-                    effectiveComposition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
+                    // Only a framing the brief or the request gave: FlaK's default «chest-up selfie» overrode «feet on the dashboard» (live eval 2).
+                    physicalNormalized.composition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
                     projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
                     // «зроби інакше» / "do it differently": the same moment, a new frame — said positively, so it is never the same shot.
                     if (!spec.freshScene && !spec.moved && spec.shotRelation == ShotRelation.ANOTHER_FRAME)
@@ -210,6 +211,8 @@ object PhotoPromptAssembler {
         val all = text.replace(';', ',').trim().trimEnd('.', ',', ' ').split(Regex("\\s+")).filter { it.isNotBlank() }
         if (all.size <= words) return all.joinToString(" ")
         var cut = all.take(words).joinToString(" ").trimEnd(',', ' ')
+        // «parked cars and wet» — a cut inside an «and» pair keeps only its first part.
+        Regex("(?iu)\\s+and\\s+[^,]*$").find(cut)?.let { m -> if (m.range.first > 0) cut = cut.substring(0, m.range.first) }
         while (HANGING_WORD.containsMatchIn(cut)) cut = cut.replace(HANGING_WORD, "").trimEnd(',', ' ')
         return cut
     }

@@ -137,7 +137,7 @@ class DashaLiveEval {
         runBlocking {
             characters.save(dasha)
             val c = Conversation.character(dasha).also { dao.save(it) }
-            val script = when (lang) { "en" -> SCRIPT_EN; "ru" -> SCRIPT_RU; "uk2" -> SCRIPT_UK2; else -> SCRIPT }
+            val script = when (lang) { "en" -> SCRIPT_EN; "en-imagine" -> listOf("imagine" to "imagine i'm there right now, kissing your neck"); "ru" -> SCRIPT_RU; "uk2" -> SCRIPT_UK2; else -> SCRIPT }
             for ((stage, line) in script) {
                 if (calls >= max) break
                 dao.save(Message(conversationId = c.id, role = "user", text = line))
