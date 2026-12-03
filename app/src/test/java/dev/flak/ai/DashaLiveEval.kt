@@ -161,7 +161,9 @@ class DashaLiveEval {
         val look = "slim woman with dark blonde shoulder-length hair and grey-green eyes"
         var faceRef: String? = null
         val results = JSONArray()
-        for ((i, s) in PHOTOS.withIndex()) {
+        val ids = System.getenv("DASHA_PHOTO_IDS").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val shots = if (ids.isEmpty()) PHOTOS else ids.mapNotNull { id -> PHOTOS.firstOrNull { it.id == id } }
+        for ((i, s) in shots.withIndex()) {
             if (i >= max) break
             val labels = if (faceRef != null) listOf("IDENTITY_PRIMARY_FACE") else emptyList()
             val prompt = characterPhotoInput(

@@ -251,7 +251,7 @@ object PhotoPromptAssembler {
         append("; ").append(cap(scene.hair, 8).ifBlank { "loose flyaway hair strands" })
         append(", one natural skin tone across her face, neck, shoulders and body, visible pores and fine skin texture")
         if (CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())) append(", her freckles")
-        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot, slight wide-angle perspective" else "unedited iPhone main-camera photo, natural phone HDR")
+        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, her arm with the phone just outside the frame, slight wide-angle perspective" else "unedited iPhone main-camera photo, natural phone HDR")
         append(".\n")
     }
 

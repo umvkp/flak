@@ -1,7 +1,7 @@
 # Loop state — FlaK: Dasha AG / natural chat / Seedream realism / JSON import
 
 Iteration: 2 / 10
-Budget: Photo: 0/15 | Text: 0/30
+Budget: Photo: 7/15 | Text: 18/30
 
 ## Environment
 - Local Mac: NO ./gradlew, no Android build, no emulator (user rule). Compile + unit tests only via GitHub Actions (`gh workflow run ci.yml --ref <branch>`).
@@ -29,3 +29,9 @@ Budget: Photo: 0/15 | Text: 0/30
 ## Scores (gate: every criterion ≥ 8, no Auto-Fail)
 - Dialog: naturalness –, no-AI-clichés –, memory/legend/aim –, emotions/desire –
 - Photo: skin/pores –, camera/light –, hair/background –, context –
+
+## Live run 1 (UK, 18 text + 7 photo; run deleted after download)
+- Import: aim extracted from prose and in request; legend absent — the secret held the original file (no «Легенда»).
+- Dialog: naturalness 8, no clichés 8, memory 8, bot 9, intimacy/emotion 6 (braking, no «!!!»), length 7 (2 paragraphs, up to 50 words).
+- Photos (Seedream 5 Pro, old compact caption): skin 8–9, camera/light 8–9 (night-walk arm artifact 7), hair/bg 9, context 8–9.
+- Fixes after: texting voice — loud, impatient want in intimacy; play-along with «imagine»/role-play; selfie arm just outside the frame.
