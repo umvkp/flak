@@ -152,6 +152,9 @@ object PhotoPromptAssembler {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
                     effectiveComposition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
                     projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
+                    // «зроби інакше» / "do it differently": the same moment, a new frame — said positively, so it is never the same shot.
+                    if (!spec.freshScene && !spec.moved && spec.shotRelation == ShotRelation.ANOTHER_FRAME)
+                        append("A new frame of the same moment: another camera angle, a different pose and framing.\n")
                     // Its own line: recentPhotoExpressions reads it back so the next photo gets another face (PhotoExpressionTest).
                     if (spec.cast?.faceInFrame != false) cap(spec.expression, 10).takeIf { it.isNotBlank() }?.let { append("Expression: ").append(it).append(".\n") }
                     val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }

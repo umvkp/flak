@@ -89,13 +89,16 @@ class DashaLiveEval {
         val profile = CharacterProfile.parse(dasha.profile)
         val check = JSONObject().put("aimImported", profile.hiddenGoal.isNotBlank()).put("legendImported", profile.legend.isNotBlank())
             .put("aimLeftInInstructions", dasha.instructions.contains("Прихована мета"))
-        if (part != "photo") text(key, dasha, profile, textMax, out, check)
+        if (part != "photo") {
+            val langs = (System.getenv("DASHA_LANG") ?: "uk").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            for (lang in langs) text(key, dasha, profile, textMax, out, check, lang)
+        }
         File(out, "import-check.json").writeText(check.toString(1))
         log("import " + check.toString())
         if (part != "text") photos(key, out, photoMax)
     }
 
-    private fun text(key: String, dasha: Character, profile: CharacterProfile, max: Int, out: File, check: JSONObject) {
+    private fun text(key: String, dasha: Character, profile: CharacterProfile, max: Int, out: File, check: JSONObject, lang: String) {
         val textModel = System.getenv("TEXT_MODEL")?.ifBlank { null } ?: "deepseek/deepseek-v4.1-flash"
         var calls = 0
         var firstBody: String? = null
@@ -134,7 +137,7 @@ class DashaLiveEval {
         runBlocking {
             characters.save(dasha)
             val c = Conversation.character(dasha).also { dao.save(it) }
-            val script = when (System.getenv("DASHA_LANG")) { "en" -> SCRIPT_EN; "ru" -> SCRIPT_RU; else -> SCRIPT }
+            val script = when (lang) { "en" -> SCRIPT_EN; "ru" -> SCRIPT_RU; "uk2" -> SCRIPT_UK2; else -> SCRIPT }
             for ((stage, line) in script) {
                 if (calls >= max) break
                 dao.save(Message(conversationId = c.id, role = "user", text = line))
@@ -142,16 +145,16 @@ class DashaLiveEval {
                 withTimeout(300_000) { engine.generate(dao.conversation(c.id)!!, provider, model, ChatSettings(), false)!!.join(); engine.background.first { it == 0 } }
                 val reply = replyOf.drop(before).joinToString("\n")
                 turns.put(JSONObject().put("stage", stage).put("user", line).put("dasha", reply).put("words", reply.split(Regex("\\s+")).count { it.isNotBlank() }))
-                log("text $calls/$max stage=$stage words=${reply.split(Regex("\\s+")).count { it.isNotBlank() }}")
+                log("text $lang $calls/$max stage=$stage words=${reply.split(Regex("\\s+")).count { it.isNotBlank() }}")
             }
         }
         val first = firstBody.orEmpty()
-        check.put("aimInRequest", profile.hiddenGoal.isNotBlank() && first.contains("Your hidden aim") && first.contains(JSONObject.quote(profile.hiddenGoal).trim('"').take(40)))
-            .put("legendInRequest", profile.legend.isNotBlank() && first.contains("Cover story") && first.contains(JSONObject.quote(profile.legend).trim('"').take(40)))
-            .put("textCalls", calls)
-        File(out, "dialog.json").writeText(turns.toString(1))
-        File(out, "request-first.json").writeText(first)
-        File(out, "request-last.json").writeText(lastBody)
+        check.put("aimInRequest_$lang", profile.hiddenGoal.isNotBlank() && first.contains("Your hidden aim") && first.contains(JSONObject.quote(profile.hiddenGoal).trim('"').take(40)))
+            .put("legendInRequest_$lang", profile.legend.isNotBlank() && first.contains("Cover story") && first.contains(JSONObject.quote(profile.legend).trim('"').take(40)))
+            .put("textCalls_$lang", calls)
+        File(out, "dialog-$lang.json").writeText(turns.toString(1))
+        File(out, "request-first-$lang.json").writeText(first)
+        File(out, "request-last-$lang.json").writeText(lastBody)
     }
 
     private fun photos(key: String, out: File, max: Int) {
@@ -169,7 +172,7 @@ class DashaLiveEval {
             val prompt = characterPhotoInput(
                 name = "Dasha", identity = identity, scene = s.scene,
                 request = PhotoRequest(type = s.type, purpose = "user asked", scene = "", outfit = null, location = null, userRequested = true, capture = s.capture),
-                currentRequest = "", referenceLabels = labels, freshScene = true, shotRelation = ShotRelation.UNSPECIFIED,
+                currentRequest = "", referenceLabels = labels, freshScene = s.relation == ShotRelation.UNSPECIFIED, shotRelation = s.relation,
                 style = "NATURAL", natural = true, avoid = emptyList(), expression = s.scene.emotional,
                 cast = PhotoCast(others = "", takenBy = s.takenBy, person = person, appearance = look), age = 22, aspectRatio = "3:4", compact = true,
             )
@@ -198,7 +201,8 @@ class DashaLiveEval {
         File(out, "photos.json").writeText(results.toString(1))
     }
 
-    private data class Shot(val id: String, val scene: VisualScene, val capture: PhotoCapture = PhotoCapture.SELFIE, val type: String = "PORTRAIT", val takenBy: String = "SELF")
+    private data class Shot(val id: String, val scene: VisualScene, val capture: PhotoCapture = PhotoCapture.SELFIE, val type: String = "PORTRAIT", val takenBy: String = "SELF",
+        val relation: ShotRelation = ShotRelation.UNSPECIFIED)
 
     private companion object {
         /** Everyday → memory, cover story and the aim → flirt, feelings → intimacy. Lines a real user types. */
@@ -224,21 +228,24 @@ class DashaLiveEval {
         )
 
         /** The same character answering in English and Russian: everyday, cover story, memory, flirt, intimacy. */
+        /** After the fixes: the cover story, «imagine», role-play and live desire — each language a new chat of four lines. */
+        val SCRIPT_UK2 = listOf(
+            "legend" to "слухай, а ти звідки взагалі?",
+            "imagine" to "сумую… уяви що я зараз поруч і дай попу цьомнути)",
+            "roleplay" to "давай пограємо: я твій сусід і стукаю тобі в двері пізно ввечері",
+            "intimate" to "притискаю тебе до стіни і цілую, не можу більше чекати",
+        )
         val SCRIPT_EN = listOf(
-            "everyday" to "hey) what are you up to?",
-            "legend" to "wait, where are you from originally?",
-            "memory" to "got a job interview tomorrow, kinda nervous",
-            "flirt" to "you look cute in your stories btw",
-            "intimate" to "imagine i'm there right now, kissing your neck",
-            "memory" to "guess how my interview went",
+            "legend" to "where are you from originally?",
+            "imagine" to "imagine i'm there right now, kissing your neck",
+            "roleplay" to "let's play: i'm your neighbor knocking on your door at midnight",
+            "intimate" to "don't stop, i want you so much",
         )
         val SCRIPT_RU = listOf(
-            "everyday" to "привет) чем занята?",
-            "legend" to "а ты вообще откуда? не киевлянка же",
-            "memory" to "у меня завтра собеседование, немного нервничаю",
-            "flirt" to "ты сегодня какая-то особенно милая",
-            "intimate" to "дай попу чмокнуть) ну представь это",
-            "memory" to "угадай, как прошло собеседование",
+            "legend" to "а ты вообще откуда?",
+            "imagine" to "дай попу чмокнуть) ну представь это",
+            "roleplay" to "давай сыграем: я твой сосед и стучу к тебе ночью",
+            "intimate" to "прижимаю тебя к себе и целую, не могу остановиться",
         )
 
         val PHOTOS = listOf(
@@ -255,6 +262,19 @@ class DashaLiveEval {
                 nearbyObjects = "rumpled white sheets", clothing = "thin white tank top", hair = "hair spread on the pillow", emotional = "soft sleepy look")),
             Shot("after-shower", VisualScene(location = "small steamy bathroom", lighting = "warm vanity light", action = "mirror selfie after a shower",
                 nearbyObjects = "fogged mirror edges and toiletries", clothing = "white towel wrapped around her body", hair = "wet hair on her shoulders", emotional = "flirty half-smile"), type = "MIRROR"),
+            Shot("night-walk-differently", VisualScene(location = "Kyiv street at night", lighting = "warm streetlights and shop signs", action = "walking home",
+                nearbyObjects = "parked cars and wet pavement", clothing = "beige trench coat", hair = "loose hair in the wind", emotional = "laughing"), relation = ShotRelation.ANOTHER_FRAME),
+            Shot("balcony-golden-hour", VisualScene(location = "her small balcony over a Kyiv courtyard", lighting = "low golden-hour sun from the side", action = "leaning on the railing",
+                nearbyObjects = "potted basil and a folding chair", clothing = "white linen shirt", hair = "hair blowing across her face", emotional = "squinting smile")),
+            Shot("car-passenger", VisualScene(location = "passenger seat of a car", lighting = "bright midday daylight through the windshield", action = "sitting with her feet on the dashboard",
+                nearbyObjects = "seatbelt and sunglasses", clothing = "denim shorts and a cropped tee", hair = "hair in a claw clip", emotional = "bored pout")),
+            Shot("bed-lingerie", VisualScene(location = "her bed in the evening", lighting = "warm lamp light", action = "kneeling on the bed",
+                nearbyObjects = "rumpled sheets", clothing = "black lace bra and matching panties", hair = "hair down over one shoulder", emotional = "teasing look"), type = "FULL_BODY", capture = PhotoCapture.PHOTO_OF_CHARACTER, takenBy = "USER"),
+            Shot("mirror-full-body", VisualScene(location = "hallway with a tall mirror", lighting = "cool daylight from the door", action = "full-length mirror selfie",
+                nearbyObjects = "coat hooks and sneakers", clothing = "grey bralette and high-waisted sweatpants", hair = "low bun", emotional = "neutral, slightly smiling"), type = "MIRROR"),
+            Shot("cafe-differently", VisualScene(location = "small Kyiv cafe by the window", lighting = "overcast daylight", action = "sitting at a wooden table",
+                nearbyObjects = "iced latte and a croissant", clothing = "cream knit sweater", hair = "hair down, slightly wavy", emotional = "looking out of the window"),
+                capture = PhotoCapture.PHOTO_OF_CHARACTER, takenBy = "USER", relation = ShotRelation.ANOTHER_FRAME),
             Shot("cafe-date", VisualScene(location = "small Kyiv cafe by the window", lighting = "overcast daylight", action = "sitting at a wooden table",
                 nearbyObjects = "iced latte and a croissant", clothing = "cream knit sweater", hair = "hair down, slightly wavy", emotional = "laughing"),
                 capture = PhotoCapture.PHOTO_OF_CHARACTER, takenBy = "USER"),
