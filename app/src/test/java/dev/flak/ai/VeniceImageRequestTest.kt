@@ -158,7 +158,8 @@ class VeniceImageRequestTest {
         assertEquals("IMG-142: Seedream 5.5 on Venice asks 2K like 5 Pro", "2K", res("seedream-v5-5"))
         val seedream4 = ModelInfo.parse(JSONObject().put("id", "bytedance-seed/seedream-4.5").put("_api", "images")
             .put("supported_parameters", JSONObject().put("resolution", JSONObject().put("type", "enum").put("values", JSONArray().put("2K").put("4K")))), true)
-        assertEquals("4K", c.parameters("BALANCED", "PORTRAIT", seedream4).optString("resolution"))
+        // T2 (2026-12-03): Seedream 4.x at 4K came out over-smoothed; 2K like the rest.
+        assertEquals("2K", c.parameters("BALANCED", "PORTRAIT", seedream4).optString("resolution"))
         // IMG-141 / IMG-156: Seedream 5 Pro and all other 2K-capable Venice edit models ask 2K under BALANCED; FAST asks 1K.
         val pro = JSONObject(models.getValue("qwen-image-3-pro-edit").raw.toString())
         val proEdit = VeniceCatalog.entries(JSONArray().put(JSONObject(javaClass.classLoader!!.getResource("fixtures/venice/models_all.json")!!.readText())

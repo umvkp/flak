@@ -123,7 +123,8 @@ class CharacterOwnAdditionsTest {
         assertEquals("only the chat's history and files", dev.flak.ai.domain.files.FileTools.NAMES.toSet(), offered.toSet())
         assertFalse(text.contains("A photo only ever reaches the user"))
         // The template's length rule is FlaK's, said as FlaK's, and the instructions come first.
-        assertTrue(text.contains("writes (FlaK's default for length and rhythm; the saved instructions come first)"))
+        // FlaK's default style now travels as the texting voice, the last text before her reply (T1, 2026-12-03).
+        assertTrue(text, text.contains("next message reads like a real person's text"))
         assertFalse(text.contains("their saved communication style"))
     }
 
@@ -226,7 +227,7 @@ class CharacterOwnAdditionsTest {
         val text = system(body)
         assertTrue(text.contains("You are Character 5."))
         assertFalse(text, Regex("(?i)(love|romant|tender|moral|ethic|dignit|boundar|consent)").containsMatchIn(text))
-        assertTrue("CHR-27: a blank person gets FlaK's default style for length and rhythm", text.contains("FlaK's default for length and rhythm"))
+        assertTrue("CHR-27: a blank person gets FlaK's default texting voice", text.contains("next message reads like a real person's text"))
         seed(c, "user" to "Ти любиш каву?", "assistant" to "Обожнюю, особливо чорну.")
         extraction = JSONObject().put("memories", JSONArray()).put("out_of_character", false).put("out_of_character_replies", JSONArray())
             .put("model_additions", JSONArray()).put("state", JSONObject().put("mood", "cheerful"))

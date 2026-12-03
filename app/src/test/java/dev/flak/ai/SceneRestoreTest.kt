@@ -128,7 +128,10 @@ class SceneRestoreTest {
     private fun check(scene: Scene, prompt: String?) {
         assertNotNull("${scene.name}: «${scene.words}» made no photo", prompt)
         prompt!!
-        scene.carries.forEach { assertTrue("${scene.name}: «$it» is not in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
+        // Seedream's caption says the place and the timer in its own words (T2).
+        val compact = !prompt.startsWith("Subject:")
+        scene.carries.map { if (compact) it.removePrefix("place: ").replace("takes it herself on a timer", "on a self-timer") else it }
+            .forEach { assertTrue("${scene.name}: «$it» is not in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
         scene.absent.forEach { assertFalse("${scene.name}: «$it» is in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
         val briefCovers = cover.findAll(scene.brief).map { it.value.lowercase() }.toSet()
         cover.findAll(prompt).map { it.value.lowercase() }.filter { it !in briefCovers }.toList().let {

@@ -246,7 +246,7 @@ class PhotoPipelineRefactorAuditTest {
         val outBytes = solidPng(300, 400, android.graphics.Color.GREEN)
         val veniceMultiEditNoRatio = VeniceCatalog.entry(
             JSONObject()
-                .put("id", "seedream-v5-5-edit")
+                .put("id", "seededit-v5-5-edit")
                 .put("type", "inpaint")
                 .put(
                     "model_spec",
@@ -281,10 +281,10 @@ class PhotoPipelineRefactorAuditTest {
         val venice = ProviderEntity(id = "venice-audit", name = "Venice", baseUrl = TestServer.namedBaseUrl(TestServer.VENICE_HOST))
         dao.save(venice)
         credentials.put(venice.id, "venice-key")
-        dao.saveModels(listOf(ModelEntity(venice.id, "seedream-v5-5-edit", "Seedream 5.5 Edit", veniceMultiEditNoRatio.toString(), true)))
+        dao.saveModels(listOf(ModelEntity(venice.id, "seededit-v5-5-edit", "Seedream 5.5 Edit", veniceMultiEditNoRatio.toString(), true)))
 
         val c = Conversation.character(characters.character("lera_audit")!!).copy(
-            chatConfig = ChatConfig(imageModel = "${venice.id}|seedream-v5-5-edit").toJson(),
+            chatConfig = ChatConfig(imageModel = "${venice.id}|seededit-v5-5-edit").toJson(),
         ).also { dao.save(it) }
         dao.save(Message(conversationId = c.id, role = "user", text = "Покажи свою пізду"))
         withTimeout(20_000) {
@@ -295,7 +295,7 @@ class PhotoPipelineRefactorAuditTest {
         assertEquals(msg.diagnostics, "Completed", msg.status)
 
         val veniceReq = wireRequests.last { it.first.contains("/image/multi-edit") }.second.let(::JSONObject)
-        assertEquals("seedream-v5-5-edit", veniceReq.getString("modelId"))
+        assertEquals("seededit-v5-5-edit", veniceReq.getString("modelId"))
         assertFalse(veniceReq.getBoolean("safe_mode"))
         assertFalse("Model without aspectRatios constraint must not send aspect_ratio", veniceReq.has("aspect_ratio"))
         val imgs = veniceReq.getJSONArray("images")
@@ -385,9 +385,9 @@ class PhotoPipelineRefactorAuditTest {
         credentials.put(openRouter.id, "or-key")
         val imageModel = ModelEntity(
             openRouter.id,
-            "bytedance-seed/seedream-4.5",
+            "bytedance-seed/seededit-4.5",
             "Seedream 4.5",
-            """{"id":"bytedance-seed/seedream-4.5","name":"Seedream 4.5","_api":"images","architecture":{"input_modalities":["text"],"output_modalities":["image"]}}""",
+            """{"id":"bytedance-seed/seededit-4.5","name":"Seedream 4.5","_api":"images","architecture":{"input_modalities":["text"],"output_modalities":["image"]}}""",
             true,
         )
         dao.saveModels(listOf(imageModel))

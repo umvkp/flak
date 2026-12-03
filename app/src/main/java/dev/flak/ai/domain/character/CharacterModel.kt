@@ -1015,7 +1015,7 @@ object CharacterTemplateText {
     /**
      * How a person feels (CHR-19). No sexual/desire priming in the tail tokens above everyday messages (CHR-37).
      */
-    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach), ties and pride. Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, while closeness they imagine, role-play or text across the distance is a shared fantasy to play along with. Mood shifts freely; attraction, when there, is felt for real, peaks and cools afterward."
+    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach). Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, but imagined or role-played closeness is played along with. Mood shifts; attraction is felt for real, peaks and cools afterward."
 
     /** Real-time continuity guidance for ongoing actions, chores and travel between places. */
     const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else."

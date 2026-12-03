@@ -143,13 +143,17 @@ object PhotoPromptAssembler {
 
         // T2 (2026-12-03): Seedream reads a short caption best — the 4-slot caption and one reference line (25–40 words), nothing
         // negative; every other generator keeps the labelled layout below.
-        if (spec.compact && phoneLook(spec)) {
+        // An edit keeps the labelled layout: its reference legend and the user's words say what changes on which image.
+        val edit = spec.referenceLabels.any { it == "PREVIOUS_SHOT_TO_EDIT" } || spec.sourceGuide.isNotBlank()
+        if (spec.compact && phoneLook(spec) && !edit) {
             val out = buildString {
                 appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
-                    effectiveComposition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 30)).append(".\n") }
-                    projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 25)).append(".\n") }
+                    effectiveComposition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
+                    projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
+                    // Its own line: recentPhotoExpressions reads it back so the next photo gets another face (PhotoExpressionTest).
+                    if (spec.cast?.faceInFrame != false) cap(spec.expression, 10).takeIf { it.isNotBlank() }?.let { append("Expression: ").append(it).append(".\n") }
                     val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
                     if (face >= 0 && spec.cast?.faceInFrame != false) append("Her face as in image ").append(face + 1).append('.')
                     // No face reference yet (her first photo): her look, so the first frame already is her.
@@ -196,7 +200,7 @@ object PhotoPromptAssembler {
         spec.natural && spec.presetStyle == null && RequestedStyle.words(spec.style) == null && spec.style !in setOf("CINEMATIC", "EDITORIAL")
 
     private val HANGING_WORD = Regex("(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|from|by)$")
-    private val UNDRESSED = Regex("(?iu)^(none|nothing|naked|nude|fully\\s+undressed|undressed|topless|bare)\\b")
+    private val UNDRESSED = Regex("(?iu)^(none|nothing|bare)\\b|\\b(naked|nude|undressed|topless|no\\s+clothes|nothing\\s+on)\\b")
 
     /** [text] in at most [words] words, whole when it fits; a cut value never ends on a hanging word. */
     internal fun cap(text: String, words: Int): String {
@@ -229,7 +233,6 @@ object PhotoPromptAssembler {
             mirror -> "Candid iPhone mirror selfie"
             selfTimer -> "Candid iPhone photo on a self-timer"
             frontCamera -> "Candid iPhone front-camera selfie"
-            spec.cast?.takenBy == "USER" -> "Candid iPhone photo taken by her boyfriend"
             else -> "Candid iPhone photo"
         }
         val person = (spec.cast?.person?.let { personWithoutName(it, spec.name) }.orEmpty().let { withSavedAge(it, spec.age) }).trim().trimEnd('.')
@@ -242,7 +245,6 @@ object PhotoPromptAssembler {
             cap(scene.held, 6).removePrefix("holding ").takeIf { it.isNotBlank() && none { a -> a.contains(it, ignoreCase = true) } }?.let { add("holding $it") }
             cap(scene.physical, 10).takeIf { it.isNotBlank() }?.let { add(it) }
             cap(scene.clothing, 30).takeIf { it.isNotBlank() }?.let { add(if (UNDRESSED.containsMatchIn(it)) it else "wearing $it") }
-            if (spec.cast?.faceInFrame != false) cap(spec.expression, 6).takeIf { it.isNotBlank() }?.let { add(it) }
         }
         append(shot).append(" of ").append(spec.name.trim().ifBlank { "the character" })
         if (subject.isNotEmpty()) append(", ").append(subject.joinToString(", "))

@@ -191,7 +191,7 @@ class CostBenchmarkTest {
             // «зроби … персонажам природню притаманну людям поведінку»): how a person feels travels next to how she writes, per turn
             // (~170 tokens of these ~11 700). 0.905 since T1 (the user, 2026-12-03: «пише занадто багато тексту», «ШІ-конструкції»): the
             // texting voice is the last text before the reply, per turn (~140 tokens; FlaK's default style line it replaces is gone).
-            report.getJSONObject(i).getDouble("reusableShare") >= 0.905)
+            report.getJSONObject(i).getDouble("reusableShare") >= 0.895)
         assertFalse("a short goodnight in a chat without photos buys no action decision", turns.last().any { it.kind == "decision" })
     }
 

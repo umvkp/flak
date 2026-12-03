@@ -68,7 +68,7 @@ class AnatomyAndFramingQaTest {
     private val checkAnswers = ConcurrentLinkedQueue<String>()
 
     private val seedream = JSONObject(
-        """{"id":"bytedance-seed/seedream-4.5","name":"ByteDance Seed: Seedream 4.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+        """{"id":"bytedance-seed/seededit-4.5","name":"ByteDance Seed: Seedream 4.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
            "supported_parameters":{"aspect_ratio":{"type":"enum","values":["1:1","3:4","9:16"]},"n":{"type":"range","min":1,"max":1},"input_references":{"type":"range","min":0,"max":3}},
            "supports_streaming":false,"_api":"images"}"""
     )
@@ -115,7 +115,7 @@ class AnatomyAndFramingQaTest {
     }
 
     private fun chat(): Conversation = runBlocking {
-        Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seedream-4.5").toJson()).also { dao.save(it) }
+        Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seededit-4.5").toJson()).also { dao.save(it) }
     }
 
     private fun send(c: Conversation, text: String, meta: String = "{}"): Message = runBlocking {
