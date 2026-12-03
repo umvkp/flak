@@ -235,7 +235,13 @@ constructor(
         val handWritten = !o.has("format") && o.optString("name").isNotBlank() && (o.has("profile") || o.has("instructions") || o.has("instructionSections"))
         require(handWritten || o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }
         require(handWritten || o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_character_version) }
+        // T4: an aim or a cover story written as its own paragraph of the instructions («Прихована мета\n…», «Легенда: …») is the
+        // character's hidden aim / cover story, not one more line of instructions (the Dasha file of 2026-12-03 never started its aim).
         val profileJson = importedProfile(o)
+        val prose = proseAimAndCover(o.optString("instructions"), takeAim = profileJson.optString("hiddenGoal").isBlank(),
+            takeCover = profileJson.optString("legend").isBlank())
+        if (prose.aim.isNotBlank()) profileJson.put("hiddenGoal", prose.aim)
+        if (prose.cover.isNotBlank()) profileJson.put("legend", prose.cover)
         val sectionsJson = o.optJSONObject("instructionSections")
         val importedVoice = portableVoiceConfig(o.optJSONObject("voiceConfig")?.toString() ?: "{}")
         val voiceRef = localModel(importedVoice.optString("modelId"))
@@ -246,7 +252,7 @@ constructor(
                 avatar = o.optString("avatar").takeUnless { it.startsWith("avatar:") }.orEmpty().take(2),
                 description = o.optString("description"),
                 projectId = projectId,
-                instructions = o.optString("instructions"),
+                instructions = prose.rest,
                 instructionSections = sectionsJson?.toString() ?: "{}",
                 // Sections without a mode were ignored as «simple» (the hand-written file's sections never reached the model).
                 instructionMode = o.optString("instructionMode").ifBlank { if (sectionsJson != null && sectionsJson.length() > 0) "advanced" else "simple" },
@@ -450,8 +456,39 @@ constructor(
         const val FORMAT_AGENT = "FlaK agent"
         const val SCHEMA = 1
 
+        /** The instructions with the aim's and the cover story's own paragraphs taken out ([proseAimAndCover]). */
+        data class ProseAimAndCover(val rest: String, val aim: String = "", val cover: String = "")
+
+        private val AIM_HEADING = Regex("(?iu)^(?:прихована|таємна|секретна|скрита|скрытая|тайная)\\s+(?:мета|ціль|цель)|^(?:hidden|secret)\\s+(?:goal|aim)")
+        private val COVER_HEADING = Regex("(?iu)^(?:легенда|cover\\s+story|legend)")
+
+        /**
+         * A paragraph of [instructions] headed «Прихована мета» / «Hidden goal» (or «Легенда» / «Cover story»): the heading on its own
+         * line, or followed by «:» and the text. The paragraph runs to the next blank line. Both are taken out of the instructions so
+         * they travel once, as the aim and the cover story.
+         */
+        internal fun proseAimAndCover(instructions: String, takeAim: Boolean = true, takeCover: Boolean = true): ProseAimAndCover {
+            if (instructions.isBlank()) return ProseAimAndCover(instructions)
+            val paragraphs = instructions.replace("\r\n", "\n").split(Regex("\n\\s*\n"))
+            var aim = ""; var cover = ""
+            val kept = paragraphs.filter { para ->
+                val first = para.trim().lineSequence().firstOrNull().orEmpty()
+                val heading = first.trim().trimStart('#', '*', ' ').replace("**", "").trim()
+                val label = heading.substringBefore(':').trim()
+                val body = (heading.substringAfter(':', "").trim() + "\n" + para.trim().lineSequence().drop(1).joinToString("\n")).trim()
+                val short = label.split(Regex("\\s+")).size <= 4 && (heading.contains(':') || heading.length <= 40)
+                when {
+                    takeAim && short && aim.isEmpty() && AIM_HEADING.containsMatchIn(label) && body.isNotBlank() -> { aim = body; false }
+                    takeCover && short && cover.isEmpty() && COVER_HEADING.containsMatchIn(label) && body.isNotBlank() -> { cover = body; false }
+                    else -> true
+                }
+            }
+            return if (aim.isEmpty() && cover.isEmpty()) ProseAimAndCover(instructions)
+            else ProseAimAndCover(kept.joinToString("\n\n").trim(), aim, cover)
+        }
+
         private val HIDDEN_GOAL_KEYS = listOf("hiddenGoal", "hidden_goal", "secretGoal", "secret_goal", "hiddenAim", "hidden_aim", "secretAim", "прихована_мета", "прихована мета")
-        private val LEGEND_KEYS = listOf("legend", "coverStory", "cover_story", "cover", "легенда")
+        private val LEGEND_KEYS = listOf("legend", "coverStory", "cover_story", "cover", "backstory", "легенда")
 
         /** «```json … ```» around a file (as a chat model hands it out) is no part of the JSON. */
         internal fun withoutCodeFence(text: String): String {

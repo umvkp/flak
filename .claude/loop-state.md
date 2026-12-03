@@ -1,41 +1,31 @@
-# Loop state — FlaK: Dasha / natural chat / Seedream realism / JSON import
+# Loop state — FlaK: Dasha AG / natural chat / Seedream realism / JSON import
 
-Iteration: 1 / 10
+Iteration: 2 / 10
 Budget: Photo: 0/15 | Text: 0/30
 
 ## Environment
-- Pixel backup (`Download`) and reference photos (`проекти/1`): NOT reachable (no computer/phone attached). User chose: work from repo (branch = 9.3.24).
-- Network: personal env `flak` (openrouter.ai, dl.google.com). OpenRouter key: NOT available in this session — user must add it in env `flak` → Network secrets (host openrouter.ai, Bearer). Paid tests blocked until then.
-- Android SDK installed at /opt/android-sdk (platform 37.0 symlinked as android-37) for unit tests.
+- Local Mac: NO ./gradlew, no Android build, no emulator (user rule). Compile + unit tests only via GitHub Actions (`gh workflow run ci.yml --ref <branch>`).
+- Live API tests: local Python against OpenRouter (key file ~/.config/flak/openrouter-test.key or openrouter.key; never printed/committed).
+- Handoff (/Users/grim/flak-handoff: backups, refs, dasha_ag.json) is read-only and never enters git.
+- Baseline main CI (46934059009): 3009 tests, 2 unrelated flaky failures (ResearchAcceptanceTest, SessionConcurrencyTest).
+- Backups: one provider OpenRouter; text deepseek/deepseek-v4.1-flash; image bytedance-seed/seedream-5-0-pro (3:4, 2K).
 
-## Completed & Verified (unit level, offline)
-- T4 import: aliases/top-level/string profile/code fence/sections→advanced; HiddenGoalTest (4 shapes + Dasha file) → aim + cover story reach the request.
-- T1/T3: per-turn last "Texting voice" part; STYLE/WILL rewritten (old → past*); Reminder shorter; IntimacyClock = bare fact; FEELING keeps its contract clauses.
-- T2: phone-look caption [Shot+Subject][Light+Context][Skin&Hair][Camera look], ~43–46 words, head-noun-preserving slot trimming; face ref = face structure only, one skin tone with body.
-- Dasha JSON: docs/characters/dasha.flak-character.json (6 dialogue examples, hiddenGoal, legend, canon).
+## Root causes (audit iteration 1+2)
+- T4: aim/legend read only from profile.hiddenGoal/legend; Dasha keeps them as prose («Прихована мета» paragraph in instructions, canon, profile.goals) → GoalSetup.aim()==null, no CHARACTER_AIM, no goal planner. profile.goals is a background section, sent only on topic match.
+- T1/T3: ~2k tokens of English policy prose before the reply; STYLE allowed «longer…»; dialogueExamples far from the reply; aimSection's 600-char influence manual; Reminder «what it means to you… how you feel»; IntimacyClock 45-min norm.
+- T2: 250–400-word instruction-sheet prompt, >12 «no/never» phrases, skin tone only from the face crop (body drifts), Seedream 4.x at 4K, freckles in negative_prompt.
 
-## Open Issues
-- P0 T4: hidden aim / legend not imported from user JSON (root cause audit in progress)
-- P0 T1: long "sheet" replies, AI clichés
-- P0 T2: artificial-looking Seedream photos
-- P1 T3: genuine emotion / desire expression
-- P1 T4: Dasha character JSON
+## Completed (code; CI pending)
+- T4: importer reads keyed aliases (prev. commit) + headed prose paragraphs «Прихована мета»/«Легенда» from instructions (moved out of instructions, keyed fields win). Test in HiddenGoalTest.
+- T1/T3: Texting voice part last per turn (prev. commit); aimSection technique list → one line.
 
-## Iteration 1 — AUDIT findings (subagents)
-- T4 root cause: Owners.importCharacter read only profile.hiddenGoal/secretGoal/legend; top-level keys, aliases (hidden_goal, coverStory…), profile-as-string, ```json fences, sections without instructionMode were silently dropped.
-- T1/T3 root cause: style block not last (2–4k chars EN policy after it); STYLE invites "longer… one flowing message"; Reminder "what it means to you… how you feel" → therapy talk; IntimacyClock "45 min… gently say you need more time" + WILL/FEELING "warming gradually / soft not yet" damp desire; dialogueExamples far from reply.
-- T2 root cause: prompt = spec sheet (Subject:/Capture:/Style:/Skin:), no device prior, selfie framing said 3×, nearbyObjects/hair dropped, "skin tone" copied from face crop → face/body mismatch, 4K on Seedream 4.x.
-
-## PLAN (iteration 1)
-1. T4: normalize import (aliases, top-level, string profile, code fence, sections→advanced, hand-written w/o format) + tests (import → context contains aim & cover). [code done, tests pending]
-2. T1/T3: new last per-turn part "Texting voice" (compact, + character's dialogueExamples as tone/length model); rewrite STYLE/WILL/FEELING (old → past*); shorter Reminder; IntimacyClock → bare fact.
-3. T2: render() opens with 4-slot caption [Shot+Subject] [Light+Context/Background] [Skin&Hair] [Camera look], 25–40 words; keep only needed short lines (references, others, continuity, requested change, avoid); add nearbyObjects/hair; face ref = face structure only; Seedream 4.x 2K.
-4. Dasha JSON at docs/characters/dasha.flak-character.json.
-5. TEST: unit tests; live dialog + Seedream via OpenRouter (BLOCKED: key).
+## Next
+- T2: compact 4-slot Seedream renderer (25–40 words), 2K, no negative_prompt for Seedream.
+- Capture test for the exact character request (placeholder character) → local live harness with Dasha.
 
 ## Failed Hypotheses
-- Plain word-cap truncation of caption slots ("standing in front", "in a slightly steamy home", "wrapped around") — loses head nouns → replaced by phrase-cut + modifier drop + room phrase.
+- (none yet)
 
-## Scores (EVALUATE gate: every criterion ≥ 8, no Auto-Fail)
-- Dialog: naturalness –, no-AI-clichés –, context/memory/legend/aim –, emotions/desire –
+## Scores (gate: every criterion ≥ 8, no Auto-Fail)
+- Dialog: naturalness –, no-AI-clichés –, memory/legend/aim –, emotions/desire –
 - Photo: skin/pores –, camera/light –, hair/background –, context –

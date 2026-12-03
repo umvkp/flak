@@ -171,6 +171,25 @@ class HiddenGoalTest {
             assertTrue("shape $i: $prefix", prefix.contains("## Your hidden aim") && prefix.contains(aim))
             assertTrue("shape $i: $prefix", prefix.contains("### Cover story") && prefix.contains(cover))
         }
+        // The aim and the cover story written as their own headed paragraphs of the instructions («Прихована мета\n…», «Легенда: …»)
+        // become the aim and the cover story, travel once, and leave the rest of the instructions as they were.
+        val proseFile = JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Character 3")
+            .put("instructions", "INSTRUCTIONS_MARKER живе в Києві.\n\nПрихована мета\n$aim\n\n**Легенда:** $cover\n\nСтиль переписки\nКоротко.")
+            .put("profile", JSONObject().put("personality", "смілива")).toString()
+        val prose = owners.importCharacter(proseFile)
+        val pp = CharacterProfile.parse(prose.profile)
+        assertEquals(aim, pp.hiddenGoal)
+        assertEquals(cover, pp.legend)
+        assertEquals("INSTRUCTIONS_MARKER живе в Києві.\n\nСтиль переписки\nКоротко.", prose.instructions)
+        replies.clear()
+        chat(prose)
+        val prosePrefix = messages(replies.last()).first().text()
+        assertTrue(prosePrefix, prosePrefix.contains("## Your hidden aim") && prosePrefix.contains("### Cover story"))
+        assertEquals(1, replies.last().toString().split("GOAL_MARKER").size - 1)
+        // A keyed aim wins, and then the paragraph stays in the instructions as written.
+        val keyed = owners.importCharacter(JSONObject(proseFile).put("hiddenGoal", "KEYED_AIM").toString())
+        assertEquals("KEYED_AIM", CharacterProfile.parse(keyed.profile).hiddenGoal)
+        assertTrue(keyed.instructions, keyed.instructions.contains("Прихована мета\n$aim"))
         // Sections given without a mode are the character's sections, not ignored as «simple».
         val sectioned = owners.importCharacter(JSONObject().put("name", "Character 3").put("instructionSections", JSONObject().put("PERSONALITY", "SECTION_MARKER")).toString())
         assertEquals("advanced", sectioned.instructionMode)
