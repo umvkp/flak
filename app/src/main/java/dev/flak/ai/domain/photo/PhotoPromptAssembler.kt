@@ -146,6 +146,14 @@ object PhotoPromptAssembler {
         // [Skin & Hair], [Camera look] — and keeps only the lines this frame needs after it. A style the user named, a CUSTOM preset
         // or a character with natural photos off keeps the earlier labelled layout.
         val phone = phoneLook(spec)
+        if (phone && spec.compact) {
+            val out = buildString {
+                appendPhoneCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
+                val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
+                if (!environment && face >= 0 && spec.cast?.faceInFrame != false) append("Her face as in image ").append(face + 1).append('.')
+            }.trim()
+            return GeneratorEnglish.names(out, spec.name)
+        }
         if (phone) {
             val out = buildString {
                 appendPhoneCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
@@ -266,7 +274,7 @@ object PhotoPromptAssembler {
         val room = ROOM_PHRASE.findAll(scene.location.substringBefore(';')).lastOrNull()?.value?.trim()?.takeIf { it.split(' ').size <= 5 }
         val place = (room ?: slot(scene.location, 4, article = true)).let { if (it.isBlank() || PLACE_PREPOSITION.containsMatchIn(it)) it else "in $it" }
         val light = slot(scene.lighting, 4)
-        val around = slot(scene.nearbyObjects, 4)
+        val around = slot(scene.nearbyObjects, if (spec.compact) 3 else 4)
         val cameraLook = "raw unedited photo"
         if (environment) {
             append("Candid iPhone 15 Pro photo")
@@ -291,6 +299,7 @@ object PhotoPromptAssembler {
         if (rearShot && spec.cast?.faceInFrame == false) append(", seen from behind")
         val doing = slot(scene.action.ifBlank { scene.posture }, 5, minHead = 1)
         if (doing.isNotBlank()) append(", ").append(doing)
+        if (spec.compact && spec.cast?.faceInFrame != false) slot(spec.expression, 3).takeIf { it.isNotBlank() }?.let { append(", ").append(it) }
         val held = slot(scene.held, 3).removePrefix("holding ").takeIf { it.isNotBlank() && !doing.contains(it, ignoreCase = true) }
         if (held != null) append(", holding ").append(held)
         slot(scene.physical, 4).takeIf { it.isNotBlank() }?.let { append(", ").append(it) }
@@ -307,7 +316,8 @@ object PhotoPromptAssembler {
         if (hasFreckles) append(", her freckles")
         // [Camera look]
         append("; ").append(cameraLook)
-        if (frontCamera) append(", phone out of frame")
+        if (frontCamera && !spec.compact) append(", phone out of frame")
+        if (spec.compact) append(if (frontCamera) ", slight wide-angle front camera" else ", natural phone HDR")
         append(".\n")
     }
 

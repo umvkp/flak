@@ -38,4 +38,6 @@ data class PhotoShotSpec(
     val presetStyle: String? = null,
     val age: Int? = null,
     val aspectRatio: String? = null,
+    /** T2: Seedream reads a short caption best — only the 4-slot caption and one reference line, 25–40 words, nothing negative. */
+    val compact: Boolean = false,
 )
