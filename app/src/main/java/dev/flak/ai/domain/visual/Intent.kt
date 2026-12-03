@@ -298,6 +298,7 @@ object MultimodalIntentRouter {
      */
     /** The reason of a turn whose short words are about coffee, an idea, advice, a text or a mockup ([CharacterIntentDecisionPolicy]). */
     const val NOT_A_PICTURE = "about something other than a picture"
+    private val IMAGINE_PLAY = Regex("(?iu)(?<![\\p{L}])(?:imagine|уяви|уявімо|представь|представ|представим)\\s+(?:i'?m|i\\s+am|we|we'?re|us|me|that|if|я|ми|мы|що|что|ніби|будто|як|как|це|это|нас|себе)(?![\\p{L}])")
     private const val TAIL = "[!).?\\p{So}\\s]*"
     private val SHOW_SELF = Regex("(?iu)^\\s*(?:покажи|покажись|покажіть|show)\\s+(?:себе|себя|yourself)$TAIL$")
     private val MORE_OF_HER = Regex("(?iu)^\\s*(?:(?:ще|ещё|еще)\\s+(?:дай|давай|скинь|кинь|покажи|одну|одне|одно|фото|фотку|разок)|(?:хочу|want)\\s+(?:ще|ещё|еще|more)|(?:send|give me)\\s+(?:another|one more)(?:\\s+one)?|one more|more)$TAIL$")
@@ -588,6 +589,9 @@ object MultimodalIntentRouter {
         val herPhotoNear = ctx.activeImageIsCharacter && (ctx.lastTurnWasImage || ctx.photoInExchange || ctx.hasActiveImage)
         if (character && herPhotoNear && (MORE_OF_HER.matches(t) || DIFFERENTLY.matches(t)))
             return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character").copy(shotRelation = ShotRelation.ANOTHER_FRAME)
+        // «imagine I'm there…», «уяви що я поруч», «представь это»: role-play in a character chat, not /imagine (live eval 2, 2026-12-03:
+        // the turn went to the image path and she never answered).
+        if (character && !noun && IMAGINE_PLAY.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
         // Coffee, an idea, advice, a text or a mockup is what these short words are about, not a picture.
         if (!noun && !isEdit && !self.containsMatchIn(t) && NON_PHOTO_OBJECT.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
 
