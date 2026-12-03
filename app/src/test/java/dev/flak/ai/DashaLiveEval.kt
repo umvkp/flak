@@ -227,7 +227,7 @@ class DashaLiveEval {
             "legend" to "wait, where are you from originally?",
             "memory" to "got a job interview tomorrow, kinda nervous",
             "flirt" to "you look cute in your stories btw",
-            "intimate" to "i'm right behind you, kissing your neck",
+            "intimate" to "imagine i'm there right now, kissing your neck",
             "memory" to "guess how my interview went",
         )
         val SCRIPT_RU = listOf(
@@ -235,7 +235,7 @@ class DashaLiveEval {
             "legend" to "а ты вообще откуда? не киевлянка же",
             "memory" to "у меня завтра собеседование, немного нервничаю",
             "flirt" to "ты сегодня какая-то особенно милая",
-            "intimate" to "я уже рядом, обнимаю тебя сзади и целую в шею",
+            "intimate" to "дай попу чмокнуть) ну представь это",
             "memory" to "угадай, как прошло собеседование",
         )
 
