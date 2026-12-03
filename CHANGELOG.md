@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.3.26]
+
+### Fixed
+- Seedream photos with a face reference open with «Exact same woman/man from the reference photo, keeping her/his identical face, eyes, nose, lips, and hair» and no longer carry face, eye or hair-colour words that competed with the reference.
+- Seedream skin reads as a phone photo: unretouched skin with visible pores, subtle uneven tone, faint shine on forehead and nose, tiny blemishes, one tone from face to body; natural smartphone depth of field with a clear background and slight JPEG grain.
+
 ## [9.3.25]
 
 ### Fixed

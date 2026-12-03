@@ -77,28 +77,31 @@ class PhonePhotoCaptionTest {
         for (s in listOf(cafe, bathroom, sofa)) {
             val prompt = PhotoPromptAssembler.render(s)
             println("----\n$prompt")
-            val caption = prompt.lineSequence().first()
+            val caption = prompt.lineSequence().first().removePrefix(PhotoPromptAssembler.REFERENCE_BINDING + " ")
             assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
             // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
             val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
             val skin = caption.indexOf("visible pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
-            assertTrue(caption, caption.contains("one natural skin tone across her face, neck, shoulders and body"))
+            assertTrue(caption, caption.contains("the same skin tone from face to body"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..75)
+            assertTrue("caption of $words words: $caption", words in 25..100)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
-            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 110)
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 130)
             assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
         }
     }
 
     @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
         val prompt = PhotoPromptAssembler.render(bathroom)
-        assertTrue(prompt, prompt.contains("one natural skin tone across her face, neck, shoulders and body"))
-        assertTrue(prompt, Regex("Her face as in image \\d\\.").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("the same skin tone from face to body"))
+        // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
+        assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
+        assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("faint natural shine on forehead and nose") && prompt.contains("clear background") && prompt.contains("JPEG grain"))
         // Any other generator keeps the labelled layout.
         assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }

@@ -151,7 +151,7 @@ class SceneRestoreTest {
         // T2 (2026-12-03): Seedream gets the compact 4-slot caption — the same scene words, her name in Latin, nothing in Cyrillic, no
         // cut on a hanging word, and the view the scene asks for.
         if (!prompt.startsWith("Subject:")) {
-            assertTrue("${scene.name}: the caption opens with the shot and her name:\n$prompt", prompt.startsWith("Candid iPhone") && prompt.contains(" of Personazh 1"))
+            assertTrue("${scene.name}: the caption opens with the shot and her name:\n$prompt", prompt.removePrefix(dev.flak.ai.domain.photo.PhotoPromptAssembler.REFERENCE_BINDING + " ").startsWith("Candid iPhone") && prompt.contains(" of Personazh 1"))
             assertFalse("${scene.name}: Cyrillic reaches the generator:\n$prompt", dev.flak.ai.domain.visual.GeneratorEnglish.cyrillic(prompt))
             assertFalse("${scene.name}: a value cut on a hanging word:\n$prompt", Regex("(?i)\\b(the|a|an|of|and|with|to)[;.]\\s").containsMatchIn(prompt))
             when (scene.view) {
