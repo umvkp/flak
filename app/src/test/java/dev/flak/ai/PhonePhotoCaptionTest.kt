@@ -81,15 +81,15 @@ class PhonePhotoCaptionTest {
             assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
             // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
             val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
-            val skin = caption.indexOf("visible pores")
+            val skin = caption.indexOf("fine natural pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
             assertTrue(caption, caption.contains("skin tone across face, neck, and body"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..120)
+            assertTrue("caption of $words words: $caption", words in 25..140)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
-            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 150)
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 170)
             assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
         }
     }

@@ -220,7 +220,8 @@ class ReasoningModelResponseTest {
             characters.save(Character(id = "trinity1", name = "Character 2", memoryMode = "OFF"))
             Conversation.character(characters.character("trinity1")!!).also { dao.save(it) }
         }
-        assertAnswer("*усміхається* Привіт, радий тебе бачити!", send("Привіт, як ти?", c))
+        // The finished reply keeps her spoken words only: the action in asterisks goes (StageDirections, 9.3.26).
+        assertAnswer("Привіт, радий тебе бачити!", send("Привіт, як ти?", c))
     }
 
     // ------------------------------------------------------------------ parser
