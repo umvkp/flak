@@ -3324,6 +3324,11 @@ constructor(
                 if (checked.isBlank()) meta.put(TECHNICAL_EMPTY, "the whole reply claimed a photo that was not sent")
             }
         }
+        // Messenger texting has no *actions* in asterisks (the user, 2026-12-03): they go, her spoken words stay.
+        if (route.guardCharacterProse && raw.isNotBlank()) {
+            val spoken = dev.flak.ai.domain.character.StageDirections.strip(raw.toString())
+            if (spoken != raw.toString() && spoken.isNotBlank()) { raw.clear(); raw.append(spoken) }
+        }
         // No local censorship: the provider's reply is shown and stored as it came, whatever the
         // Adult Words setting (which only tells the character it may use such words). docs/CONTENT_POLICY.md
         applyRaw(complete = true)

@@ -4,7 +4,8 @@
 
 ### Fixed
 - Seedream photos with a face reference open with «Exact same woman/man from the reference photo, keeping her/his identical face, eyes, nose, lips, and hair» and no longer carry face, eye or hair-colour words that competed with the reference.
-- Seedream skin reads as a phone photo: unretouched skin with visible pores, subtle uneven tone, faint shine on forehead and nose, tiny blemishes, one tone from face to body; 26mm smartphone wide lens with deep depth of field so background details stay naturally clear, and slight JPEG grain.
+- Seedream skin reads as a phone photo: healthy clear freckle-free skin with fine natural pores and one fair-warm tone across face and body (freckles or another tone only when her saved look has them); 26mm smartphone wide lens with deep depth of field and a clear natural background, slight JPEG grain.
+- Character replies carry no *actions* in asterisks: the texting voice says so and the finished reply drops them.
 
 ## [9.3.25]
 

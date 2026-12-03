@@ -229,14 +229,14 @@ object PhotoPromptAssembler {
      * kept short. Nothing negative: the generator draws the words it reads.
      */
     /** Seedream's first words when her face reference travels: the reference decides who she is. */
-    internal const val REFERENCE_BINDING = "Exact same woman from the reference photo, keeping her identical face, eyes, nose, lips, and hair."
-    internal const val REFERENCE_BINDING_MAN = "Exact same man from the reference photo, keeping his identical face, eyes, nose, lips, and hair."
+    internal const val REFERENCE_BINDING = "Exact same woman from the reference photo, preserving her identical facial features and proportions."
+    internal const val REFERENCE_BINDING_MAN = "Exact same man from the reference photo, preserving his identical facial features and proportions."
 
     /** Her skin as a phone camera sees it: live micro-detail, one tone from face to body. */
-    internal const val SEEDREAM_SKIN = "unretouched natural skin with visible pores, subtle uneven skin tone, faint natural shine on forehead and nose, " +
-        "tiny natural blemishes and fine skin texture, the same skin tone from face to body"
+    internal const val SEEDREAM_SKIN = "healthy clear freckle-free skin with fine natural pores, uniform fair-warm tone across face and body"
 
     private val HAIR_COLOUR = Regex("(?iu)\\b(?:(?:dark|light|ash|golden|honey|platinum|strawberry|dirty|deep|jet)[- ]?)?(?:blonde?|brunette|brown|black|red|auburn|ginger|chestnut|copper|grey|gray|silver|fair)(?:-haired)?\\b\\s*")
+    private val SKIN_TONE = Regex("(?iu)\\b(?:olive|tan(?:ned)?|bronze|brown|dark|deep|black|ebony)\\b(?=[^,;.]*\\bskin)")
     private val WITH_TRAITS = Regex("(?iu)\\s+with\\s+.*$")
 
     private fun StringBuilder.appendSeedreamCaption(spec: PhotoShotSpec, environment: Boolean, mirror: Boolean, frontCamera: Boolean, rearShot: Boolean, scene: VisualScene,
@@ -280,11 +280,16 @@ object PhotoPromptAssembler {
         append("; ").append(background.ifBlank { "the place's own light" })
         val hair = cap(scene.hair, 6).let { if (bound) it.replace(HAIR_COLOUR, "").replace(Regex("\\s+"), " ").trim().trimStart(',', ' ') else it }
         append("; ").append(hair.takeIf { Regex("(?iu)\\b(hair|bun|ponytail|braid|strands|curls|clip)\\b").containsMatchIn(it) } ?: "loose flyaway hair strands")
-        append(", ").append(SEEDREAM_SKIN)
-        if (CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())) append(", her freckles")
+        // The user, 2026-12-03: clean healthy skin; a character whose saved look has freckles or another tone keeps them.
+        val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
+        val tone = SKIN_TONE.find(spec.cast?.appearance.orEmpty())?.value
+        append(", ").append(when {
+            !freckles && tone == null -> SEEDREAM_SKIN
+            else -> "healthy clear skin with fine natural pores" + (if (freckles) " and her natural freckles" else "") + ", uniform ${tone ?: "fair-warm"} tone across face and body"
+        })
         append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo, natural phone HDR")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
-        append(", 26mm smartphone wide lens, deep depth of field, background details naturally clear, slight iPhone JPEG grain.\n")
+        append(", 26mm smartphone wide lens, deep depth of field, clear natural background, slight iPhone JPEG grain.\n")
     }
 
     private val PLACE_PREPOSITION = Regex("(?iu)^(in|at|on|by|inside|outside|near|under|behind|beside|in front of)\\b")
