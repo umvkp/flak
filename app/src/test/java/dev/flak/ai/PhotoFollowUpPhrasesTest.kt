@@ -43,6 +43,17 @@ class PhotoFollowUpPhrasesTest {
         }
     }
 
+    /** The same short words about coffee, ideas, advice or a mockup stay talk: no photo, and with no photo near no image decision. */
+    @Test fun moreOrDifferentlyAboutSomethingElseIsNoPhoto() {
+        val talk = afterPhoto.copy(visualTopic = false, hasActiveImage = false, lastTurnWasImage = false, activeImageIsCharacter = false, photoInExchange = false)
+        for (t in listOf("хочу ще кави", "дай ще одну ідею", "зроби інакше цей текст", "зроби інакше цей макет",
+            "I want more coffee", "give me another idea", "do it differently next time",
+            "хочу ещё кофе", "дай ещё совет", "сделай иначе этот макет")) {
+            assertTrue("$t (talk): ${MultimodalIntentRouter.route(t, talk)}", !photo(t, talk))
+            assertTrue("$t (after her photo): ${MultimodalIntentRouter.route(t, afterPhoto)}", !MultimodalIntentRouter.route(t, afterPhoto).intent.isImage)
+        }
+    }
+
     @Test fun differentlyIsANewFrameNotTheSamePhoto() {
         for (t in differently) {
             val r = MultimodalIntentRouter.route(t, afterPhoto)
