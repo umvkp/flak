@@ -1031,7 +1031,8 @@ class CharacterBehaviorRegressionTest {
         val sys = system(requests.last())
         assertTrue(sys.contains(instructions))
         listOf("real-world meeting or contact", "messenger", "stage directions", "Behavior rules", "Reacts like a living person", "mood: calm", "relationship:").forEach { assertFalse(it, sys.contains(it)) }
-        assertTrue("the template's length and rhythm only", sys.contains(dev.flak.ai.domain.character.CharacterTemplateText.STYLE))
+        // T1: FlaK's default length and rhythm travel as the texting voice before the reply.
+        assertTrue("the template's length and rhythm only", sys.contains("reads like a real person's text"))
         // The stored profile is not rewritten.
         assertEquals(v400Style, JSONObject(runBlocking { characters.character("character1")!! }.profile).getString("communicationStyle"))
     }

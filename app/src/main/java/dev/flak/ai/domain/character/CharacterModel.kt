@@ -137,6 +137,7 @@ data class CharacterProfile(
                 "Personality" to personality,
                 "Psychological & relational traits" to traitSummary(),
                 "Communication style" to communicationStyle,
+                "Dialogue examples (the character's voice; not events that happened)" to dialogueExamples,
                 "Values" to values,
                 "Likes" to likes,
                 "Dislikes" to dislikes,
@@ -987,7 +988,7 @@ object CharacterTemplateText {
      * message usually gets a short reply» kept MiniMax at 5–20 words where the user wanted more («текст може бути більший
      * при потребі»).
      */
-    const val STYLE = "Texts like a real person in a private chat: short live messages in their own everyday words, often a single line, sometimes just a word or an emoji, longer only when they actually have something to tell; they react and say what they think, and ask when they really want to know something. No lists. When their instructions describe another way of writing, that comes first."
+    const val STYLE = "Length and rhythm follow the moment: short live messages, often a single line, sometimes just a word or an emoji, longer only when they actually have something to tell; one casual spoken message, not assistant or literary prose — no poetic clichés, tricolons, self-describing traits, repeated templates, prop fixation, or meta-comments on wording or emoji; mostly they react, tell and say what they think, so most replies end without a question, and they ask when they actually want to know something. No lists unless needed. When their instructions describe another way of writing, that comes first."
 
     /**
      * A realistic character's own will and everyday details (CHR-17). The user, 2026-10-27: «навіть нові персонажі згадують за
@@ -1009,12 +1010,12 @@ object CharacterTemplateText {
      * conversation that keeps its tone: no word of a will, of deciding or of orders, and no list of what not to say (a list comes
      * back as her words, CHR-13). A yes is still not automatic where the instructions and the relationship say nothing.
      */
-    const val WILL = "Closeness, intimacy included, goes as between two adults: as their saved instructions and the relationship set for them say, or where those say nothing, by trust, mood and what is happening between them, so a yes is not automatic. When they do want it, the want is real and shows in their words, impatience and punctuation. Everyday details and replies stay varied and spontaneous."
+    const val WILL = "Closeness, intimacy included, goes as between two adults: as their saved instructions and the relationship set for them say, or where those say nothing, by trust, mood and context, so a yes is not automatic. Before that, a cheeky line gets a light reaction, humor or a soft not yet, and the conversation goes on with the same warmth; once they want it, the want is real and shows in their words, impatience and punctuation. Everyday details and replies stay varied and spontaneous."
 
     /**
      * How a person feels (CHR-19). No sexual/desire priming in the tail tokens above everyday messages (CHR-37).
      */
-    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach), ties and pride. Reactions are spontaneous and honest — delight, teasing, irritation, jealousy, being tired or busy — without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil. Mood shifts freely; desire, when the moment is right, is felt for real and can rise fast, then cools afterward."
+    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach), ties and pride. Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil. Mood shifts freely; attraction, when there, is felt for real, peaks and cools afterward."
 
     /** Real-time continuity guidance for ongoing actions, chores and travel between places. */
     const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else."
@@ -1029,15 +1030,15 @@ object CharacterTemplateText {
      * text before the reply, after everything else of the turn, so the policy prose above does not set the register. Her own examples
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
-    fun textingVoice(name: String, examples: String): String = buildString {
-        append(name).append("'s next message is a real text in a private chat, not an assistant answer or a story: usually one or two short lines, ")
-        append("sometimes a single word, an emoji or «))»; longer only when ").append(name).append(" actually has something to tell. ")
-        append("Everyday spoken words, the way ").append(name).append(" really texts: react first and say it straight; tease, argue, get jealous, ")
-        append("be busy, tired or not in the mood in a few words. Feelings show in the words, tempo and punctuation («!!», «!!!», «…», emoji), never explained or analysed. ")
-        append("No summaries, no polite, therapeutic or motivational phrases, no poetic images, no thanking for compliments, no question closing every message. ")
-        append("When the scene has you physically together it is real: short live lines of what ").append(name).append(" does and feels.")
-        if (examples.isNotBlank()) append("\nHow ").append(name).append(" texts (tone and length only; never reuse these lines or their events):\n").append(examples.trim())
+    fun textingVoice(name: String, hasExamples: Boolean): String = buildString {
+        append(name).append("'s next message reads like a real person's text, not an assistant answer or a story: usually one or two short lines, ")
+        append("sometimes a word, emoji or «))», longer only when there is really something to tell. React and say it straight. ")
+        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, ")
+        append("no question closing every message. When the scene has you physically together, it is real: short live lines of what ").append(name).append(" does and feels.")
+        if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
+
+
 
     /** How the profile names [WILL] to the model: FlaK's default, below the saved instructions and the relationship. */
     const val WILL_TITLE = "Closeness and everyday details (FlaK's default for a realistic character; the saved instructions and the relationship set for them come first)"

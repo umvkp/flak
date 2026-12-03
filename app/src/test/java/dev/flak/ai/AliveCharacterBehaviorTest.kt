@@ -36,6 +36,7 @@ class AliveCharacterBehaviorTest {
         assertTrue("FEELING <= 560 chars (was ${feeling.length})", feeling.length <= 560)
         assertTrue(feeling.contains("spontaneity, stubbornness or friction"))
         assertTrue(feeling.contains("peaks and cools afterward"))
+        assertFalse("no slow-down norm (T3)", feeling.contains("warms gradually"))
         assertFalse(
             feeling,
             Regex("(?i)(\\blove|romant|tender|affection|moral|ethic|boundar|consent|jealous|will of|decide|order|never|must|\\btone\\b)")

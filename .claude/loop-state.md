@@ -8,8 +8,11 @@ Budget: Photo: 0/15 | Text: 0/30
 - Network: personal env `flak` (openrouter.ai, dl.google.com). OpenRouter key: NOT available in this session — user must add it in env `flak` → Network secrets (host openrouter.ai, Bearer). Paid tests blocked until then.
 - Android SDK installed at /opt/android-sdk (platform 37.0 symlinked as android-37) for unit tests.
 
-## Completed & Verified
-- (none yet)
+## Completed & Verified (unit level, offline)
+- T4 import: aliases/top-level/string profile/code fence/sections→advanced; HiddenGoalTest (4 shapes + Dasha file) → aim + cover story reach the request.
+- T1/T3: per-turn last "Texting voice" part; STYLE/WILL rewritten (old → past*); Reminder shorter; IntimacyClock = bare fact; FEELING keeps its contract clauses.
+- T2: phone-look caption [Shot+Subject][Light+Context][Skin&Hair][Camera look], ~43–46 words, head-noun-preserving slot trimming; face ref = face structure only, one skin tone with body.
+- Dasha JSON: docs/characters/dasha.flak-character.json (6 dialogue examples, hiddenGoal, legend, canon).
 
 ## Open Issues
 - P0 T4: hidden aim / legend not imported from user JSON (root cause audit in progress)
@@ -31,7 +34,7 @@ Budget: Photo: 0/15 | Text: 0/30
 5. TEST: unit tests; live dialog + Seedream via OpenRouter (BLOCKED: key).
 
 ## Failed Hypotheses
-- (none yet)
+- Plain word-cap truncation of caption slots ("standing in front", "in a slightly steamy home", "wrapped around") — loses head nouns → replaced by phrase-cut + modifier drop + room phrase.
 
 ## Scores (EVALUATE gate: every criterion ≥ 8, no Auto-Fail)
 - Dialog: naturalness –, no-AI-clichés –, context/memory/legend/aim –, emotions/desire –

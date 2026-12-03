@@ -148,8 +148,9 @@ class AiCharacterSelfTest {
         assertTrue("the saved character's identity: $person", person.contains("a person, as your saved character describes"))
         assertTrue("and next to the message it answers", person.contains("Reminder: answer the next message as Character 2, the person you are"))
         // CHR-21: from her own side — what it means to her, what she wants, how she feels — never a rule to refuse or disagree.
-        assertTrue(person.contains("from your own side: what it means to you, what you want, how you feel."))
-        assertFalse(Regex("(?i)\\b(refuse|disagree|don't agree|never agree|not a yes|push back)").containsMatchIn(person.substringAfter("Reminder:").substringBefore("how you feel.")))
+        // T1 (2026-12-03): her own side without an order to explain her feelings.
+        assertTrue(person.contains("from your own side, with your own mood and wants."))
+        assertFalse(Regex("(?i)\\b(refuse|disagree|don't agree|never agree|not a yes|push back)").containsMatchIn(person.substringAfter("Reminder:").substringBefore("own mood and wants.")))
         val ai = turn(character("ai-told", identity = "character 2 осознала що вона штучний інтелект. і засумувала."), "Ти ші?").toString()
         assertFalse("a character saved as an AI is not told she is a person", ai.contains("a person, as your saved character describes"))
         assertFalse(ai.contains("the person you are"))

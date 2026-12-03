@@ -124,7 +124,8 @@ class CharacterStyleTest {
         val realistic = Templates.characters.first { it.key == "realistic" }
         val text = realistic.profile.communicationStyle
         assertTrue(text.contains("Length and rhythm follow the moment"))
-        assertTrue(text.contains("longer when they have more to tell or the topic calls for it"))
+        // T1 (2026-12-03, «пише занадто багато тексту»): short by default, longer only when there is something to tell.
+        assertTrue(text.contains("longer only when they actually have something to tell"))
         // Adaptive, never a number: a long reply stays possible when the topic calls for it.
         assertFalse(text, Regex("\\d").containsMatchIn(text))
         // No framing of the conversation and no ban on scene actions: «Writes like a real person in a messenger …
@@ -150,8 +151,9 @@ class CharacterStyleTest {
         val previous = "Length and rhythm follow the moment: a short message usually gets a short reply, a longer one only when the topic really calls for it; natural wording rather than set phrases; emoji only where they fit, not in every message. No lists unless needed. When their instructions describe another way of writing, that comes first."
         val body = turn(Character(id = "lira-q", name = "Character 3", instructions = "Ти Character 3.", profile = CharacterProfile(communicationStyle = previous).toJson().toString()))
         val perTurn = messages(body).let { it[it.size - 2] }.getString("content")
-        assertTrue(perTurn, perTurn.contains("most replies end without a question"))
-        assertTrue(perTurn.contains("FlaK's default for length and rhythm"))
+        // T1: FlaK's default style is said by the texting voice, the last text before the reply.
+        assertTrue(perTurn, perTurn.contains("no question closing every message"))
+        assertFalse(perTurn.contains("FlaK's default for length and rhythm"))
         assertEquals(previous, runBlocking { characters.character("lira-q")!! }.let { CharacterProfile.parse(it.profile).communicationStyle })
     }
 
@@ -187,7 +189,7 @@ class CharacterStyleTest {
         val template = messages(turn(Character(id = "lira-len2", name = "Character 3", instructions = "Ти Character 3.",
             profile = CharacterProfile(communicationStyle = dev.flak.ai.domain.character.CharacterTemplateText.STYLE).toJson().toString())))
         val block = template[template.size - 2].getString("content")
-        assertTrue(block.contains("a few words when that says it, longer when they have more to tell or the topic calls for it"))
+        assertTrue(block, block.contains("usually one or two short lines") && block.contains("longer only when there is really something to tell"))
         assertFalse(block.contains("tone"))
     }
 
@@ -240,7 +242,7 @@ class CharacterStyleTest {
         val blank = messages(turn(Character(id = "blank-1", name = "Аі", instructions = instructions, fictionMode = "blank")))
         val all = blank.joinToString("\n") { it.optString("content") }
         listOf("You are Аі.", instructions, "Local time:", "You are a person", "never an AI", "the person you are",
-            "feels (FlaK's default", "writes (FlaK's default", "How you know things", "Do not invent past events", "Keep third-person references").forEach {
+            "feels (FlaK's default", "reads like a real person's text", "How you know things", "Do not invent past events", "Keep third-person references").forEach {
             assertTrue("a blank character is told «$it»: $all", all.contains(it))
         }
         listOf("Adult words are on", "speaks: ", "Closeness and everyday details").forEach {

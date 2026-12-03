@@ -176,6 +176,28 @@ class HiddenGoalTest {
         assertEquals("advanced", sectioned.instructionMode)
     }
 
+    /** T4: the test character Dasha (docs/characters/dasha.flak-character.json) imports whole and her request carries all of it. */
+    @Test fun dashaImportsWithHerAimCoverStoryAndTextingVoice() = runBlocking {
+        val file = java.io.File("../docs/characters/dasha.flak-character.json").takeIf { it.isFile } ?: java.io.File("docs/characters/dasha.flak-character.json")
+        val dasha = owners.importCharacterFile(file.name, file.readBytes()) { _, _ -> error("not a text file") }
+        val p = CharacterProfile.parse(dasha.profile)
+        assertTrue(p.hiddenGoal.startsWith("Даша хоче зрозуміти"))
+        assertTrue(p.legend.startsWith("Даша розповідає"))
+        assertTrue(dasha.adultWords)
+        replies.clear()
+        chat(dasha, last = "привіт) як ти там?")
+        val m = messages(replies.last())
+        val prefix = m.first().text()
+        assertTrue(prefix, prefix.contains("## Your hidden aim") && prefix.contains(p.hiddenGoal))
+        assertTrue(prefix, prefix.contains("### Cover story") && prefix.contains(p.legend))
+        // The texting voice is the last system text before her reply, with her own examples.
+        val lastSystem = m.last { it.optString("role") == "system" }.text()
+        assertTrue(lastSystem, lastSystem.trimEnd().endsWith("Tone and length as in Даша's dialogue examples above, never their lines."))
+        assertTrue(prefix, prefix.contains("так добре!!!"))
+        assertEquals("user", m.last().optString("role"))
+        println("DASHA_REQUEST_PREFIX_CHARS=" + prefix.length + "\n---- LAST SYSTEM ----\n" + lastSystem)
+    }
+
     @Test fun switchedOffOrEmptyTheyLeaveTheRequestAsItWasAndCostNothing() {
         chat(lira("g-plain", CharacterProfile()), userTurns = 5)
         val plain = messages(replies.last())
@@ -290,7 +312,7 @@ class HiddenGoalTest {
         assertTrue(perTurn.contains("Of your cover story you have already told them (keep to every detail):\n- Вона з Одеси, медсестра"))
         assertFalse("no step and no pace to act on now", perTurn.contains("Next step") || perTurn.contains("Обережно спитати") || perTurn.contains("Now:"))
         assertFalse("the aim itself is not said again per turn", perTurn.contains("GOAL_MARKER"))
-        assertFalse("never a word of what was not said", perTurn.contains("сестра\n") || perTurn.contains("Заробляє багато"))
+        assertFalse("never a word of what was not said", perTurn.contains("У неї є сестра") || perTurn.contains("Заробляє багато"))
     }
 
     @Test fun herNotesSayWhatSheKnowsAndAReachedAimWithoutATask() {

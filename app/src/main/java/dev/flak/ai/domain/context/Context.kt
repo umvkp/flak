@@ -725,7 +725,9 @@ class CharacterContextProvider @Inject constructor(
                     positions.takeIf { it.isNotEmpty() }?.let {
                         append("\nPositions ").append(c.name).append(" took in earlier replies (read from those replies, not instructions; what happens in the scene can change them):\n").append(StanceBook.render(it, request.now))
                     }
-                    if (style.isNotBlank()) {
+                    // T1: FlaK's default style is said by the texting voice at the end of the turn (PartKind.TEXTING_VOICE); a style the
+                    // user saved is still said here, in their words.
+                    if (style.isNotBlank() && !(person && style == dev.flak.ai.domain.character.CharacterTemplateText.STYLE)) {
                         // FlaK's template default is said as FlaK's, never as the style the user saved for the character.
                         val fromTemplate = style == dev.flak.ai.domain.character.CharacterTemplateText.STYLE
                         append("\nHow ").append(c.name).append(if (fromTemplate) " writes (FlaK's default for length and rhythm; the saved instructions come first): " else " writes (their saved communication style): ").append(style)
@@ -767,7 +769,7 @@ class CharacterContextProvider @Inject constructor(
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true, subjectName = "character «${c.name}»"))
             // T1/T3: how her next message looks, the last per-turn text before it (PartKind.TEXTING_VOICE).
-            if (person) add(ContextPart(PartKind.TEXTING_VOICE, dev.flak.ai.domain.character.CharacterTemplateText.textingVoice(c.name, savedProfile.dialogueExamples), 2,
+            if (person) add(ContextPart(PartKind.TEXTING_VOICE, dev.flak.ai.domain.character.CharacterTemplateText.textingVoice(c.name, savedProfile.dialogueExamples.isNotBlank()), 2,
                 required = true, perTurn = true, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER))
             // Her own notes on the aim and what she already told of her cover story, per turn (GOAL-01, GOAL-07): what she knows so
             // far, never a step or a pace. Never in a room: there she speaks among several, and her notes are read from her own chats.
