@@ -151,7 +151,10 @@ object PhotoPromptAssembler {
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
                     // Only a framing the brief or the request gave: FlaK's default «chest-up selfie» overrode a pose the brief gave (2026-12-03).
-                    physicalNormalized.composition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
+                    // A selfie seen from behind is shot on a self-timer: the brief's «front-camera selfie from behind» says it in those words.
+                    val behindSelfie = rearShot && spec.request.capture == PhotoCapture.SELFIE && !mirror
+                    physicalNormalized.composition.let { if (behindSelfie) it.replace(Regex("(?iu)front[- ]camera\\s+selfie"), "photo on a self-timer") else it }
+                        .takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
                     projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
                     // «зроби інакше» / "do it differently": the same moment, a new frame — said positively, so it is never the same shot.
                     if (!spec.freshScene && !spec.moved && spec.shotRelation == ShotRelation.ANOTHER_FRAME)

@@ -191,6 +191,8 @@ object CharacterIntentDecisionPolicy {
         if (context.attachedDocuments > 0 && context.attachedImages == 0 && !context.forceImage &&
             base.intent == ImageIntent.TEXT_RESPONSE && !namesMedia(text)) return false
         if (base.intent != ImageIntent.TEXT_RESPONSE || base.reason !in TALK_REASONS) return true
+        // Coffee, an idea, advice, a mockup or «уяви…» role-play: the router already read it as talk, with no photo near or far.
+        if (base.reason == MultimodalIntentRouter.NOT_A_PICTURE) return false
         // [undeliveredOpen]: an undelivered photo is still the chat's open item (MediaLedger: the user's next turns may take it up).
         // Only the turn right after it reached the decision: «Ще разок зай» and «Зай візьми у футболці і … рукою прикрий» a few lines
         // later went to words (ROUTE-17, Pixel 10, 7.0.4, 17:40–17:41).
