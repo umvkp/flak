@@ -589,7 +589,7 @@ object MultimodalIntentRouter {
         val herPhotoNear = ctx.activeImageIsCharacter && (ctx.lastTurnWasImage || ctx.photoInExchange || ctx.hasActiveImage)
         if (character && herPhotoNear && (MORE_OF_HER.matches(t) || DIFFERENTLY.matches(t)))
             return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character").copy(shotRelation = ShotRelation.ANOTHER_FRAME)
-        // «imagine I'm there…», «уяви що я поруч», «представь это»: role-play in a character chat, not /imagine (live eval 2, 2026-12-03:
+        // «imagine I'm there…», «уяви що я поруч», «представь это»: role-play in a character chat, not /imagine (2026-12-03:
         // the turn went to the image path and she never answered).
         if (character && !noun && IMAGINE_PLAY.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
         // Coffee, an idea, advice, a text or a mockup is what these short words are about, not a picture.

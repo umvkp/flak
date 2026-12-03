@@ -15,7 +15,7 @@ import org.junit.Test
  * [Shot + Subject], [Light + Context/Background], [Skin & Hair], [Camera look] — and no spec-sheet labels for what it already says.
  */
 class PhonePhotoCaptionTest {
-    private val dasha = VisualIdentity(
+    private val look = VisualIdentity(
         face = "oval face, slightly upturned nose, full lips, small mole above her left eyebrow",
         hair = "shoulder-length dark-blonde hair with darker roots",
         eyes = "grey-green eyes",
@@ -23,8 +23,8 @@ class PhonePhotoCaptionTest {
     )
 
     private fun spec(type: String, scene: VisualScene, cast: PhotoCast, refs: List<String> = emptyList()) = PhotoShotSpec(
-        name = "Dasha",
-        identity = dasha,
+        name = "Character 3",
+        identity = look,
         scene = scene,
         request = PhotoRequest(type, "show the moment", "", null, null, true),
         currentRequest = "",
@@ -78,7 +78,7 @@ class PhonePhotoCaptionTest {
             val prompt = PhotoPromptAssembler.render(s)
             println("----\n$prompt")
             val caption = prompt.lineSequence().first()
-            assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Dasha") || caption.startsWith("Candid iPhone mirror selfie of Dasha"))
+            assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
             // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
             val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
             val skin = caption.indexOf("visible pores")
@@ -100,12 +100,12 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, Regex("Her face as in image \\d\\.").containsMatchIn(prompt))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         // Any other generator keeps the labelled layout.
-        assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Dasha"))
+        assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }
 
     @Test fun aStyleTheUserNamedKeepsTheEarlierLayout() {
         val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
-        assertTrue(prompt, prompt.startsWith("Subject: Dasha"))
+        assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
         assertTrue(prompt, prompt.contains("Style: cinematic photograph"))
     }
 }

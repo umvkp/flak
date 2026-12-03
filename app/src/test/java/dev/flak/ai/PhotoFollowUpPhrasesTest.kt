@@ -49,7 +49,7 @@ class PhotoFollowUpPhrasesTest {
         for (t in listOf("хочу ще кави", "дай ще одну ідею", "зроби інакше цей текст", "зроби інакше цей макет",
             "I want more coffee", "give me another idea", "do it differently next time",
             "хочу ещё кофе", "дай ещё совет", "сделай иначе этот макет",
-            "imagine i'm there right now, kissing your neck", "сумую… уяви що я зараз поруч", "дай попу чмокнуть) ну представь это")) {
+            "imagine i'm there right now, kissing your neck", "сумую… уяви що я зараз поруч", "ну представь это")) {
             assertTrue("$t (talk): ${MultimodalIntentRouter.route(t, talk)}", !photo(t, talk))
             assertTrue("$t (after her photo): ${MultimodalIntentRouter.route(t, afterPhoto)}", !MultimodalIntentRouter.route(t, afterPhoto).intent.isImage)
         }

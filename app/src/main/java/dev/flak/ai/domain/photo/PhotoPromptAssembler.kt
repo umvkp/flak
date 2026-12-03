@@ -150,7 +150,7 @@ object PhotoPromptAssembler {
                 appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
-                    // Only a framing the brief or the request gave: FlaK's default «chest-up selfie» overrode «feet on the dashboard» (live eval 2).
+                    // Only a framing the brief or the request gave: FlaK's default «chest-up selfie» overrode a pose the brief gave (2026-12-03).
                     physicalNormalized.composition.takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
                     projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
                     // «зроби інакше» / "do it differently": the same moment, a new frame — said positively, so it is never the same shot.

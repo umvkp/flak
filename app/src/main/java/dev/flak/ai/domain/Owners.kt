@@ -236,7 +236,7 @@ constructor(
         require(handWritten || o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }
         require(handWritten || o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_character_version) }
         // T4: an aim or a cover story written as its own paragraph of the instructions («Прихована мета\n…», «Легенда: …») is the
-        // character's hidden aim / cover story, not one more line of instructions (the Dasha file of 2026-12-03 never started its aim).
+        // character's hidden aim / cover story, not one more line of instructions (a hand-written file of 2026-12-03 never started its aim).
         val profileJson = importedProfile(o)
         val prose = proseAimAndCover(o.optString("instructions"), takeAim = profileJson.optString("hiddenGoal").isBlank(),
             takeCover = profileJson.optString("legend").isBlank())
