@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.3.25]
+
+### Fixed
+- Character import reads the hidden aim and cover story from top-level keys, aliases (`hidden_goal`, `secretAim`, `coverStory`, `backstory`…), a string profile, a ```json fence, and from headed «Прихована мета» / «Легенда» paragraphs of the instructions; sections without a mode import as advanced.
+- Character replies read like real messenger texts: a compact per-turn texting voice is the last text before the reply, the aim section is one line shorter, intimacy is no longer damped by a 45-minute norm, desire shows live, and «imagine…», role-play and sexting are played along with instead of answered with distance talk.
+- Seedream photos get a compact 4-slot caption (shot and subject, light and background, one skin tone face to body with visible pores and hair, iPhone camera look) with nothing negative and no `negative_prompt`; what the brief and the request ask stays whole, edits keep the labelled layout, Seedream 4.x renders at 2K, and a new frame is said as another angle and pose.
+- Short photo asks route in Ukrainian, English and Russian («покажи себе», «ще дай», «хочу ещё», "send another one", «зроби інакше» → a new frame), while look-alikes about coffee, ideas, advice, texts, mockups or «imagine I'm…» stay talk.
+
 ## [9.3.24]
 
 ### Fixed
