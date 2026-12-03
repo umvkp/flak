@@ -217,9 +217,10 @@ object PhotoPromptAssembler {
      * kept short. Nothing negative: the generator draws the words it reads.
      */
     private fun StringBuilder.appendSeedreamCaption(spec: PhotoShotSpec, environment: Boolean, mirror: Boolean, frontCamera: Boolean, rearShot: Boolean, scene: VisualScene) {
-        val place = cap(scene.location, 10).let { if (it.isBlank() || PLACE_PREPOSITION.containsMatchIn(it)) it else "in $it" }
-        val light = cap(scene.lighting, 8)
-        val around = cap(scene.nearbyObjects, 6)
+        // «a grey fabric sofa in her living room» is a thing in a room: «on/at …», never «in a sofa».
+        val place = cap(scene.location, 8).let { when { it.isBlank() || PLACE_PREPOSITION.containsMatchIn(it) -> it; Regex("(?iu)^(a|an|the)\\s").containsMatchIn(it) -> "at $it"; else -> "in $it" } }
+        val light = cap(scene.lighting, 6)
+        val around = cap(scene.nearbyObjects, 4)
         val background = listOf(place, light, around).filter { it.isNotBlank() }.joinToString(", ")
         if (environment) {
             append("Candid iPhone photo")
@@ -228,7 +229,8 @@ object PhotoPromptAssembler {
             append("; unedited iPhone main-camera photo, natural phone HDR.\n")
             return
         }
-        val selfTimer = rearShot && spec.request.capture == PhotoCapture.SELFIE && !mirror
+        val selfTimer = !mirror && (rearShot && spec.request.capture == PhotoCapture.SELFIE ||
+            spec.cast?.takenBy == "SELF" && spec.request.capture != PhotoCapture.SELFIE)
         val shot = when {
             mirror -> "Candid iPhone mirror selfie"
             selfTimer -> "Candid iPhone photo on a self-timer"
@@ -250,10 +252,10 @@ object PhotoPromptAssembler {
         if (subject.isNotEmpty()) append(", ").append(subject.joinToString(", "))
         if (mirror) append(", phone in hand")
         append("; ").append(background.ifBlank { "the place's own light" })
-        append("; ").append(cap(scene.hair, 8).ifBlank { "loose flyaway hair strands" })
+        append("; ").append(cap(scene.hair, 6).ifBlank { "loose flyaway hair strands" })
         append(", one natural skin tone across her face, neck, shoulders and body, visible pores and fine skin texture")
         if (CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())) append(", her freckles")
-        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, her arm with the phone just outside the frame, slight wide-angle perspective" else "unedited iPhone main-camera photo, natural phone HDR")
+        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame, slight wide-angle" else "unedited iPhone main-camera photo, natural phone HDR")
         append(".\n")
     }
 

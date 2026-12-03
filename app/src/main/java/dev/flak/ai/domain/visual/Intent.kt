@@ -296,6 +296,8 @@ object MultimodalIntentRouter {
      * stripped) misclassified it — the request lost the previous image reference AND the stored
      * scene both, generating an unrelated photo instead of the same one with the coat removed.
      */
+    /** The reason of a turn whose short words are about coffee, an idea, advice, a text or a mockup ([CharacterIntentDecisionPolicy]). */
+    const val NOT_A_PICTURE = "about something other than a picture"
     private const val TAIL = "[!).?\\p{So}\\s]*"
     private val SHOW_SELF = Regex("(?iu)^\\s*(?:покажи|покажись|покажіть|show)\\s+(?:себе|себя|yourself)$TAIL$")
     private val MORE_OF_HER = Regex("(?iu)^\\s*(?:(?:ще|ещё|еще)\\s+(?:дай|давай|скинь|кинь|покажи|одну|одне|одно|фото|фотку|разок)|(?:хочу|want)\\s+(?:ще|ещё|еще|more)|(?:send|give me)\\s+(?:another|one more)(?:\\s+one)?|one more|more)$TAIL$")
@@ -582,12 +584,12 @@ object MultimodalIntentRouter {
 
         // The user, 2026-12-03: short asks for her photo in UK, EN and RU, each the whole message — so «хочу ще кави», «дай ще одну
         // ідею» or «зроби інакше цей макет» never match; «зроби інакше» is a new frame (angle, pose, setting), never the same shot.
-        if (character && SHOW_SELF.matches(t)) return r(ImageIntent.CHARACTER_PHOTO, 0.95, "asks to see her")
+        if (character && SHOW_SELF.matches(t)) return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character")
         val herPhotoNear = ctx.activeImageIsCharacter && (ctx.lastTurnWasImage || ctx.photoInExchange || ctx.hasActiveImage)
         if (character && herPhotoNear && (MORE_OF_HER.matches(t) || DIFFERENTLY.matches(t)))
-            return r(ImageIntent.CHARACTER_PHOTO, 0.9, if (DIFFERENTLY.matches(t)) "her photo done differently" else "another photo of her").copy(shotRelation = ShotRelation.ANOTHER_FRAME)
+            return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character").copy(shotRelation = ShotRelation.ANOTHER_FRAME)
         // Coffee, an idea, advice, a text or a mockup is what these short words are about, not a picture.
-        if (!noun && !self.containsMatchIn(t) && NON_PHOTO_OBJECT.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, "about something other than a picture")
+        if (!noun && !isEdit && !self.containsMatchIn(t) && NON_PHOTO_OBJECT.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
 
         // A selected/attached image is the edit base. It outranks the generic Character-photo
         // noun and the latest delivered image; a deictic edit cannot become NEW_IMAGE or search.

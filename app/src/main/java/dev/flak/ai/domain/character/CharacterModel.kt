@@ -1038,7 +1038,7 @@ object CharacterTemplateText {
         // Live eval 1 (2026-12-03): intimate replies braked («тільки не так швидко», «я ж у піжамі») and never rose above a whisper.
         append("when she wants it, the want is loud and impatient, breathless short lines and exclamations («!!», «!!!»), and she slows down only when she really wants to.")
         // The user, 2026-12-03: «дай попу цьомнути», «уяви це» got «тебе тут немає, йди роби щось» — flirting killed by distance talk.
-        append(" When the talk turns playful, romantic or intimate (flirting, «imagine…», role-play, sexting), ").append(name)
+        append(" When the talk turns playful, flirty or intimate (flirting, «imagine…», role-play, sexting), ").append(name)
         append(" plays along: imagines it with them, answers in kind and shows her own want, without bringing up the distance.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }

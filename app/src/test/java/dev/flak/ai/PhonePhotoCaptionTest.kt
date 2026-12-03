@@ -86,7 +86,7 @@ class PhonePhotoCaptionTest {
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
             assertTrue(caption, caption.contains("one natural skin tone across her face, neck, shoulders and body"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..80)
+            assertTrue("caption of $words words: $caption", words in 25..75)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
             assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 110)

@@ -184,7 +184,7 @@ object CharacterIntentDecisionPolicy {
      * below: «Як минув день?», «Що ти зробиш?» — every question that opened with a question word — bought one before
      * the reply (4.2.0-rc.17, `CharacterIntentDecisionPolicyTest`), seconds of latency on ordinary talk.
      */
-    private val TALK_REASONS = setOf("no image request", "question about the topic", "asks for text", "how-to / definition question")
+    private val TALK_REASONS = setOf("no image request", "question about the topic", "asks for text", "how-to / definition question", MultimodalIntentRouter.NOT_A_PICTURE)
 
     fun needsModel(base: RoutedIntent, context: RouterContext, text: String, pendingClarification: Boolean,
         unresolvedFailedModification: Boolean, pendingPhotoOffer: Boolean = false, undeliveredOpen: Boolean = false): Boolean {
