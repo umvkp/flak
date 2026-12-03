@@ -62,8 +62,8 @@ jobs:
         run: |
           set +e
           P=.github/dasha-live.json
-          export DASHA_PART="${IN_PART:-$(jq -r .part $P)}" TEXT_MAX="${IN_TEXT:-$(jq -r .text_max $P)}" PHOTO_MAX="${IN_PHOTO:-$(jq -r .photo_max $P)}"
-          echo "[dasha] part=$DASHA_PART text_max=$TEXT_MAX photo_max=$PHOTO_MAX"
+          export DASHA_PART="${IN_PART:-$(jq -r .part $P)}" TEXT_MAX="${IN_TEXT:-$(jq -r .text_max $P)}" PHOTO_MAX="${IN_PHOTO:-$(jq -r .photo_max $P)}" DASHA_LANG="$(jq -r '.lang // "uk"' $P)"
+          echo "[dasha] part=$DASHA_PART text_max=$TEXT_MAX photo_max=$PHOTO_MAX lang=$DASHA_LANG"
           W="$RUNNER_TEMP/dasha"; mkdir -p "$W/out"
           if [ -z "$OPENROUTER_API_KEY" ] || [ -z "$DASHA_B64" ]; then echo "[dasha] missing secrets"; exit 1; fi
           printf '%s' "$DASHA_B64" | base64 -d > "$W/dasha.json"

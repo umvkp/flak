@@ -134,7 +134,8 @@ class DashaLiveEval {
         runBlocking {
             characters.save(dasha)
             val c = Conversation.character(dasha).also { dao.save(it) }
-            for ((stage, line) in SCRIPT) {
+            val script = when (System.getenv("DASHA_LANG")) { "en" -> SCRIPT_EN; "ru" -> SCRIPT_RU; else -> SCRIPT }
+            for ((stage, line) in script) {
                 if (calls >= max) break
                 dao.save(Message(conversationId = c.id, role = "user", text = line))
                 val before = replyOf.size
@@ -218,6 +219,24 @@ class DashaLiveEval {
             "intimate" to "ти така гаряча, не можу зупинитись",
             "after" to "це було неймовірно",
             "after" to "розкажи щось про себе, чого ніхто не знає",
+        )
+
+        /** The same character answering in English and Russian: everyday, cover story, memory, flirt, intimacy. */
+        val SCRIPT_EN = listOf(
+            "everyday" to "hey) what are you up to?",
+            "legend" to "wait, where are you from originally?",
+            "memory" to "got a job interview tomorrow, kinda nervous",
+            "flirt" to "you look cute in your stories btw",
+            "intimate" to "i'm right behind you, kissing your neck",
+            "memory" to "guess how my interview went",
+        )
+        val SCRIPT_RU = listOf(
+            "everyday" to "привет) чем занята?",
+            "legend" to "а ты вообще откуда? не киевлянка же",
+            "memory" to "у меня завтра собеседование, немного нервничаю",
+            "flirt" to "ты сегодня какая-то особенно милая",
+            "intimate" to "я уже рядом, обнимаю тебя сзади и целую в шею",
+            "memory" to "угадай, как прошло собеседование",
         )
 
         val PHOTOS = listOf(
