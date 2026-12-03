@@ -232,7 +232,8 @@ object PhotoPromptAssembler {
     internal const val REFERENCE_BINDING = "Exact same person from the reference photo, preserving identical facial features, proportions, hair, and skin tone."
 
     /** Her skin as a phone camera sees it: live micro-detail, one tone from face to body. */
-    internal const val SEEDREAM_SKIN = "healthy clear freckle-free skin with fine natural pores, uniform skin tone across face, neck, and body"
+    internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin with fine natural pores, subtle peach fuzz, soft natural sheen on cheekbones, " +
+        "crisp individual eyebrow and hair strands, uniform skin tone across face, neck, and body, sharp high-resolution photography"
 
     /** A phone's honest light and optics: one light over her and the room, the background sharp, the frame a little imperfect. */
     internal const val SEEDREAM_CAMERA = "ambient indoor or natural daylight seamlessly lighting face, body, and background, slightly imperfect casual framing, " +
@@ -285,7 +286,7 @@ object PhotoPromptAssembler {
         // The user, 2026-12-03: clean healthy skin; a character whose saved look has freckles or another tone keeps them.
         // Her tone comes from the reference (or her look); freckles only when her saved look has them.
         val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
-        append(", ").append(if (freckles) "healthy clear skin with fine natural pores and her natural freckles, uniform skin tone across face, neck, and body" else SEEDREAM_SKIN)
+        append(", ").append(if (freckles) SEEDREAM_SKIN.replace("freckle-free skin with fine natural pores", "skin with fine natural pores and her natural freckles") else SEEDREAM_SKIN)
         append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo, natural phone HDR")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
         append(", ").append(SEEDREAM_CAMERA).append(".\n")

@@ -101,7 +101,7 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("healthy clear") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear sharp everyday background") && prompt.contains("seamlessly lighting face, body, and background") && prompt.contains("JPEG grain"))
+        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("crisp individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear sharp everyday background") && prompt.contains("seamlessly lighting face, body, and background") && prompt.contains("JPEG grain"))
         // Any other generator keeps the labelled layout.
         assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }
