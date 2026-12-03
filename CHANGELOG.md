@@ -3,9 +3,10 @@
 ## [9.3.26]
 
 ### Fixed
-- Seedream photos with a face reference open with «Exact same woman/man from the reference photo, keeping her/his identical face, eyes, nose, lips, and hair» and no longer carry face, eye or hair-colour words that competed with the reference.
-- Seedream skin reads as a phone photo: healthy clear freckle-free skin with fine natural pores and one fair-warm tone across face and body (freckles or another tone only when her saved look has them); 26mm smartphone wide lens with deep depth of field and a clear natural background, slight JPEG grain.
-- Character replies carry no *actions* in asterisks: the texting voice says so and the finished reply drops them.
+- Seedream photos with a face reference open with «Exact same person from the reference photo, preserving identical facial features, proportions, hair, and skin tone»; the saved look's face, eye and hair-colour words no longer compete with it, and the reference goes as her head with its hair (no longer a forehead-to-chin crop).
+- Seedream skin: healthy clear freckle-free skin with fine natural pores and one skin tone across face, neck and body (freckles only when her saved look has them).
+- Seedream camera: ambient indoor or natural daylight over face, body and background, slightly imperfect casual framing, 26mm smartphone wide lens, deep depth of field, a clear sharp everyday background, slight JPEG grain.
+- Character replies are only first-person spoken words: no *actions* in asterisks, italics or brackets and no third-person narration; the finished reply drops actions in asterisks.
 
 ## [9.3.25]
 

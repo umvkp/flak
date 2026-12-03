@@ -79,6 +79,22 @@ object IdentityImage {
         return if (share >= 0.7f) null else Rect(left, top, right, bottom)
     }
 
+    /**
+     * The user, 2026-12-03: «перевір, що референс іде без агресивної обрізки» — Seedream keeps her face, hair and skin tone from the
+     * reference, so it gets her head with its hair (2.4 eye distances above the eyes, 2.0 to each side) down to the neck (2.3 below),
+     * still short of the shoulders, hands and room that brought third arms (IMG-126).
+     */
+    fun headRegion(width: Int, height: Int, face: Face): Rect? {
+        val e = face.eyesDistance.coerceAtLeast(1f)
+        val left = (face.midX - 2.0f * e).toInt().coerceAtLeast(0)
+        val right = (face.midX + 2.0f * e).toInt().coerceAtMost(width)
+        val top = (face.midY - 2.4f * e).toInt().coerceAtLeast(0)
+        val bottom = (face.midY + 2.3f * e).toInt().coerceAtMost(height)
+        if (right - left < 64 || bottom - top < 64) return null
+        val share = (right - left).toFloat() * (bottom - top) / (width.toFloat() * height)
+        return if (share >= 0.7f) null else Rect(left, top, right, bottom)
+    }
+
     /** The least side of a face crop sent to an image model: a smaller one is scaled up to it, never widened ([region]). */
     const val MIN_SIDE = 512
     private const val MIN_TINY_CROP = 128
@@ -105,11 +121,11 @@ object IdentityImage {
      * The "mime|path" an image model gets for the face reference at [path]: a face crop kept in [cacheDir] (made
      * once per file version), or [value] itself.
      */
-    fun forFace(value: String, cacheDir: File): String {
+    fun forFace(value: String, cacheDir: File, head: Boolean = false): String {
         val path = value.substringAfter('|')
         val source = File(path)
         if (!source.isFile) return value
-        val out = File(File(cacheDir, "identity").apply { mkdirs() }, "${source.nameWithoutExtension}$MARK${source.length()}-${source.lastModified()}.png")
+        val out = File(File(cacheDir, "identity").apply { mkdirs() }, "${source.nameWithoutExtension}$MARK${if (head) "head-" else ""}${source.length()}-${source.lastModified()}.png")
         if (out.isFile && out.length() > 0) return "image/png|${out.absolutePath}"
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(path, it) }
@@ -131,14 +147,14 @@ object IdentityImage {
                     ?: small
             }
             var scale = target.width.toFloat() / small.width
-            var rect = region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale))
+            var rect = (if (head) headRegion(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)) else region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)))
             if (rect != null && cropSample > 1 && minOf(rect.width(), rect.height()) < MIN_TINY_CROP) {
                 val native = decodeTurned(source, 1)
                 if (native != null) {
                     if (target !== small) target.recycle()
                     target = native
                     scale = target.width.toFloat() / small.width
-                    rect = region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale))
+                    rect = (if (head) headRegion(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)) else region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)))
                 }
             }
             if (rect == null) {

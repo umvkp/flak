@@ -1595,7 +1595,7 @@ constructor(
                 // A face reference goes as the person only: a screen capture whole sent its interface, text and thumbnails into
                 // the photo (Pixel 10, 2026-10-15). The user's file is kept as it is.
                 val value = "${it.mime}|${it.path}"
-                add((if (label == "IDENTITY_PRIMARY_FACE" || label == "IDENTITY_FACE") referenceStore.identityImage(value) else value) to label)
+                add((if (label == "IDENTITY_PRIMARY_FACE" || label == "IDENTITY_FACE") referenceStore.identityImage(value, head = info.id.contains("seedream", ignoreCase = true)) else value) to label)
             }
             userRefs.forEach { add(it to "USER_REFERENCE:" + roles.joinToString("+") { r -> r.name }) }
             if (previous != null && !context.edit) add(previous to "PREVIOUS_SHOT_SCENE_ONLY")

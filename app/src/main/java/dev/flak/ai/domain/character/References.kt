@@ -31,7 +31,7 @@ constructor(
     class Rejected(message: String) : IllegalArgumentException(message)
 
     /** What an image model gets for a face reference: the person, cut from a wider picture (IdentityImage); the file stays. */
-    fun identityImage(value: String): String = IdentityImage.forFace(value, context.cacheDir)
+    fun identityImage(value: String, head: Boolean = false): String = IdentityImage.forFace(value, context.cacheDir, head)
 
     /** VEN-07: the empty base of a new photo on a Venice edit model, a mid-grey PNG of the photo's [aspect] («3:4»). */
     fun canvas(aspect: String): String = NewPhotoCanvas.of(aspect, context.cacheDir)

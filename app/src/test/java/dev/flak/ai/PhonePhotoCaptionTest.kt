@@ -84,24 +84,24 @@ class PhonePhotoCaptionTest {
             val skin = caption.indexOf("visible pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
-            assertTrue(caption, caption.contains("tone across face and body"))
+            assertTrue(caption, caption.contains("skin tone across face, neck, and body"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..100)
+            assertTrue("caption of $words words: $caption", words in 25..120)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
-            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 130)
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 150)
             assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
         }
     }
 
     @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
         val prompt = PhotoPromptAssembler.render(bathroom)
-        assertTrue(prompt, prompt.contains("tone across face and body"))
+        assertTrue(prompt, prompt.contains("skin tone across face, neck, and body"))
         // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("healthy clear") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear natural background") && prompt.contains("JPEG grain"))
+        assertTrue(prompt, prompt.contains("healthy clear") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear sharp everyday background") && prompt.contains("seamlessly lighting face, body, and background") && prompt.contains("JPEG grain"))
         // Any other generator keeps the labelled layout.
         assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }
