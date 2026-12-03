@@ -217,7 +217,7 @@ constructor(
      * («[СИСТЕМНА РОЛЬ: ЮЛЯ…») was read as JSON and failed with «Unterminated array» (Pixel 10, 2026-10-11).
      */
     suspend fun importCharacterFile(fileName: String, bytes: ByteArray, parse: (String, ByteArray) -> String): Character {
-        val raw = bytes.decodeToString().trim().removePrefix("\uFEFF")
+        val raw = withoutCodeFence(bytes.decodeToString().trim().removePrefix("\uFEFF").trim())
         if (raw.startsWith("{") && runCatching { JSONObject(raw) }.isSuccess) return importCharacter(raw)
         val text = parse(fileName, bytes).trim()
         require(text.isNotBlank()) { "empty" }
@@ -230,9 +230,13 @@ constructor(
     }
 
     suspend fun importCharacter(json: String, projectId: String? = null): Character {
-        val o = JSONObject(json)
-        require(o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }
-        require(o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_character_version) }
+        val o = JSONObject(withoutCodeFence(json.trim().removePrefix("﻿").trim()))
+        // A hand-written character file (no «format»/«schemaVersion», but a name and a profile or instructions) is a character file too.
+        val handWritten = !o.has("format") && o.optString("name").isNotBlank() && (o.has("profile") || o.has("instructions") || o.has("instructionSections"))
+        require(handWritten || o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }
+        require(handWritten || o.optInt("schemaVersion") in 1..SCHEMA) { ui(dev.flak.ai.R.string.owner_character_version) }
+        val profileJson = importedProfile(o)
+        val sectionsJson = o.optJSONObject("instructionSections")
         val importedVoice = portableVoiceConfig(o.optJSONObject("voiceConfig")?.toString() ?: "{}")
         val voiceRef = localModel(importedVoice.optString("modelId"))
         if (voiceRef.isNotBlank()) importedVoice.put("providerId", voiceRef.substringBefore('|'))
@@ -243,10 +247,11 @@ constructor(
                 description = o.optString("description"),
                 projectId = projectId,
                 instructions = o.optString("instructions"),
-                instructionSections = o.optJSONObject("instructionSections")?.toString() ?: "{}",
-                instructionMode = o.optString("instructionMode", "simple"),
+                instructionSections = sectionsJson?.toString() ?: "{}",
+                // Sections without a mode were ignored as «simple» (the hand-written file's sections never reached the model).
+                instructionMode = o.optString("instructionMode").ifBlank { if (sectionsJson != null && sectionsJson.length() > 0) "advanced" else "simple" },
                 canon = o.optString("canon"),
-                profile = o.optJSONObject("profile")?.toString() ?: "{}",
+                profile = profileJson.toString(),
                 textModel = localModel(o.optString("textModel")),
                 textReasoning = o.optString("textReasoning"),
                 imageModel = localModel(o.optString("imageModel")),
@@ -444,5 +449,35 @@ constructor(
         const val FORMAT_CHARACTER = "FlaK character"
         const val FORMAT_AGENT = "FlaK agent"
         const val SCHEMA = 1
+
+        private val HIDDEN_GOAL_KEYS = listOf("hiddenGoal", "hidden_goal", "secretGoal", "secret_goal", "hiddenAim", "hidden_aim", "secretAim", "прихована_мета", "прихована мета")
+        private val LEGEND_KEYS = listOf("legend", "coverStory", "cover_story", "cover", "легенда")
+
+        /** «```json … ```» around a file (as a chat model hands it out) is no part of the JSON. */
+        internal fun withoutCodeFence(text: String): String {
+            val t = text.trim()
+            if (!t.startsWith("```")) return t
+            return t.removePrefix("```").substringAfter('\n', "").substringBeforeLast("```").trim()
+        }
+
+        private fun JSONObject.firstText(keys: List<String>): String? =
+            keys.firstNotNullOfOrNull { k -> if (has(k) && !isNull(k)) optString(k).trim().takeIf { it.isNotEmpty() } else null }
+
+        /**
+         * The profile of an imported file with the hidden aim and the cover story where [dev.flak.ai.domain.character.CharacterProfile.parse]
+         * reads them. A hand-written file put them beside the profile («hiddenGoal»/«legend» at the top), under another name
+         * («hidden_goal», «coverStory»…) or gave the profile as a string, and both were lost without a word (T4, 2026-12-03).
+         */
+        internal fun importedProfile(o: JSONObject): JSONObject {
+            val profile = o.optJSONObject("profile")
+                ?: o.optString("profile").takeIf { it.trim().startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: JSONObject()
+            if (profile.optString("hiddenGoal").isBlank()) (profile.firstText(HIDDEN_GOAL_KEYS) ?: o.firstText(HIDDEN_GOAL_KEYS))?.let { profile.put("hiddenGoal", it) }
+            if (profile.optString("legend").isBlank()) (profile.firstText(LEGEND_KEYS) ?: o.firstText(LEGEND_KEYS))?.let { profile.put("legend", it) }
+            listOf("hiddenGoalOn", "legendOn", "age", "gender", "responseLanguage", "dialogueExamples").forEach { k ->
+                if (!profile.has(k) && o.has(k) && !o.isNull(k)) profile.put(k, o.get(k))
+            }
+            return profile
+        }
     }
 }

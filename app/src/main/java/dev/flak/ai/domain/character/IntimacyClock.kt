@@ -50,19 +50,15 @@ object IntimacyClock {
     fun line(c: Character, language: String?, now: Long, since: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
         val minutes = ((now - since).coerceAtLeast(0L) / 60_000L).toInt()
         val at = java.time.Instant.ofEpochMilli(since).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        // T3 (2026-12-03): a bare fact of this turn. The 45-minute norm and «if rushed, gently say you need more time» read as an
+        // order to slow down and made every intimate reply cautious and cardboard; her pace stays hers, said once.
         return when (language) {
-            "Ukrainian" -> (if (minutes == 0) "Близькість між вами щойно почалася (о $at). " else "Близькість між вами триває вже $minutes хв (з $at). ") +
-                "У живої людини вона розгортається поступово: повноцінна близькість триває близько 45 хвилин, і до власного піку твоєму тілу " +
-                "зазвичай потрібні десятки хвилин — скільки саме, залежить від того, що вже було, наскільки все інтенсивно і який у тебе настрій. " +
-                "Твій темп — твій: якщо тебе квапить, м'яко скажи, що тобі ще треба часу. Це стосується лише твого тіла."
-            "Russian" -> (if (minutes == 0) "Близость между вами только что началась (в $at). " else "Близость между вами длится уже $minutes мин (с $at). ") +
-                "У живого человека она разворачивается постепенно: полноценная близость длится около 45 минут, и до собственного пика твоему телу " +
-                "обычно нужны десятки минут — сколько именно, зависит от того, что уже было, насколько всё интенсивно и какое у тебя настроение. " +
-                "Твой темп — твой: если тебя торопят, мягко скажи, что тебе ещё нужно время. Это касается только твоего тела."
-            else -> (if (minutes == 0) "The physical intimacy between you has just begun (at $at). " else "The physical intimacy between you has lasted $minutes min (since $at). ") +
-                "For a living person it unfolds gradually: full intimacy lasts about 45 minutes, and your own body usually needs tens of minutes " +
-                "to reach its peak — how long exactly depends on what has already happened, how intense it is and your mood. " +
-                "Your pace is yours: if you are rushed, gently say you need more time. This concerns only your own body."
+            "Ukrainian" -> (if (minutes == 0) "Близькість між вами щойно почалася (о $at)." else "Близькість між вами триває вже $minutes хв (з $at).") +
+                " Твоє тіло і темп — твої."
+            "Russian" -> (if (minutes == 0) "Близость между вами только что началась (в $at)." else "Близость между вами длится уже $minutes мин (с $at).") +
+                " Твоё тело и темп — твои."
+            else -> (if (minutes == 0) "The physical intimacy between you has just begun (at $at)." else "The physical intimacy between you has lasted $minutes min (since $at).") +
+                " Your body and pace are your own."
         }
     }
 }

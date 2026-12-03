@@ -87,6 +87,8 @@ enum class PartKind(val defaultTitle: String) {
     // would otherwise be dropped, so losing it would lose continuity of the chat itself.
     SUMMARY("Earlier conversation summary"),
     CHARACTER_REFERENCES("Character reference files"),
+    /** T1/T3: how the character's next message looks (CharacterTemplateText.textingVoice); per turn, the last text before the reply. */
+    TEXTING_VOICE("Texting voice"),
 }
 
 /** Kinds whose text changes between consecutive turns and should not disrupt the stable prefix. */
@@ -95,7 +97,7 @@ private val PER_TURN_KINDS = setOf(
     PartKind.SHARED_WORLD, PartKind.VISUAL_STATE,
     PartKind.VISUAL_HISTORY, PartKind.ACTIVE_EDIT, PartKind.OPEN_LOOPS, PartKind.PENDING_PROPOSAL,
     PartKind.MEMORY, PartKind.KNOWLEDGE, PartKind.CHARACTER_KNOWLEDGE, PartKind.EARLIER_CHATS,
-    PartKind.LOCAL_TIME, PartKind.CHARACTER_GOAL, PartKind.CHARACTER_SOURCES,
+    PartKind.LOCAL_TIME, PartKind.CHARACTER_GOAL, PartKind.CHARACTER_SOURCES, PartKind.TEXTING_VOICE,
 )
 
 /** Local device time; no network call and no dependence on conversation text. */
@@ -640,7 +642,8 @@ class CharacterContextProvider @Inject constructor(
                     // other's wish. A persona's state at the end of the prompt predicts the trait it shows (Chen et al. 2025, persona
                     // vectors); the reminder now names her own side of the moment, never a rule to refuse or disagree (that overcorrects
                     // into contrarianism, the community reports and CHR-17→18).
-                    append(if (person) ", from your own side: what it means to you, what you want, how you feel.\n" else ", in your own voice.\n")
+                    // T1 (2026-12-03): «what it means to you … how you feel» read as an order to explain her feelings every turn (therapy talk).
+                    append(if (person) ", from your own side, with your own mood and wants.\n" else ", in your own voice.\n")
                     // Whose mother, home or thing it is, from the speaker's side (Pixel 10, 6.0.0-rc.1, Character 2): the user's «твоя мама»
                     // is her mother, yet she answered «з твоєю мамою» and «твоїй мамі» about her own — the model kept the user's words
                     // instead of turning them to her side.
@@ -763,6 +766,9 @@ class CharacterContextProvider @Inject constructor(
             // are the person the user has actually been building something with — compressing a long
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true, subjectName = "character «${c.name}»"))
+            // T1/T3: how her next message looks, the last per-turn text before it (PartKind.TEXTING_VOICE).
+            if (person) add(ContextPart(PartKind.TEXTING_VOICE, dev.flak.ai.domain.character.CharacterTemplateText.textingVoice(c.name, savedProfile.dialogueExamples), 2,
+                required = true, perTurn = true, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER))
             // Her own notes on the aim and what she already told of her cover story, per turn (GOAL-01, GOAL-07): what she knows so
             // far, never a step or a pace. Never in a room: there she speaks among several, and her notes are read from her own chats.
             val allowGoalNotes = !scope.conversation.incognito && !charMemoryOff && !chatMemoryOff && scope.conversation.kind != ConversationType.ROOM
