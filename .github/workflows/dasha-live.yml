@@ -1,0 +1,97 @@
+name: Dasha Live Eval
+
+on:
+  # A run = a commit changing .github/dasha-live.json (part, text_max, photo_max) on this branch; a new workflow cannot be dispatched
+  # before it is on main.
+  push:
+    branches: [ "claude/zealous-tesla-r2crfz" ]
+    paths: [ ".github/dasha-live.json" ]
+  workflow_dispatch:
+    inputs:
+      part:
+        description: "text, photo or both"
+        required: false
+        default: "both"
+      text_max:
+        description: "Paid character replies in this run (0-30)"
+        required: false
+        default: "18"
+      photo_max:
+        description: "Paid Seedream photos in this run (0-15)"
+        required: false
+        default: "7"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dasha-live-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    if: github.repository == 'umvkp/flak'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Install p7zip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full >/dev/null
+      - name: Run (counters only in the log)
+        id: run
+        env:
+          FLAK_DASHA_LIVE: "1"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DASHA_B64: ${{ secrets.DASHA_AG_JSON_B64 }}
+          IN_PART: ${{ github.event.inputs.part }}
+          IN_TEXT: ${{ github.event.inputs.text_max }}
+          IN_PHOTO: ${{ github.event.inputs.photo_max }}
+        run: |
+          set +e
+          P=.github/dasha-live.json
+          export DASHA_PART="${IN_PART:-$(jq -r .part $P)}" TEXT_MAX="${IN_TEXT:-$(jq -r .text_max $P)}" PHOTO_MAX="${IN_PHOTO:-$(jq -r .photo_max $P)}"
+          echo "[dasha] part=$DASHA_PART text_max=$TEXT_MAX photo_max=$PHOTO_MAX"
+          W="$RUNNER_TEMP/dasha"; mkdir -p "$W/out"
+          if [ -z "$OPENROUTER_API_KEY" ] || [ -z "$DASHA_B64" ]; then echo "[dasha] missing secrets"; exit 1; fi
+          printf '%s' "$DASHA_B64" | base64 -d > "$W/dasha.json"
+          export DASHA_JSON="$W/dasha.json" DASHA_OUT="$W/out"
+          ./gradlew --no-daemon :app:testDebugUnitTest --tests dev.flak.ai.DashaLiveEval -i > "$W/gradle.log" 2>&1
+          RC=$?
+          grep -E '^\s*\[dasha\] (text|photo) ' "$W/gradle.log" | sed -E 's/^\s*//' || true
+          grep -E '^\s*\[dasha\] import ' "$W/gradle.log" | sed -E 's/^\s*//' || true
+          echo "[dasha] gradle_exit=$RC"
+          cp "$W/gradle.log" "$W/out/gradle.log"
+          rm -f "$W/dasha.json"
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+      - name: Encrypt results
+        if: always()
+        env:
+          PW: ${{ secrets.DASHA_EVAL_PW }}
+        run: |
+          [ -n "$PW" ] || { echo "[dasha] missing DASHA_EVAL_PW"; exit 1; }
+          7z a -t7z -mhe=on -mx=5 -p"$PW" "$RUNNER_TEMP/dasha-eval.7z" "$RUNNER_TEMP/dasha/out/." >/dev/null
+          echo "[dasha] archive bytes=$(stat -c%s "$RUNNER_TEMP/dasha-eval.7z")"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dasha-eval-encrypted
+          path: ${{ runner.temp }}/dasha-eval.7z
+          retention-days: 2
+      - name: Wipe
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/dasha" "$RUNNER_TEMP/dasha-eval.7z"
+          exit "${{ steps.run.outputs.rc || 1 }}"

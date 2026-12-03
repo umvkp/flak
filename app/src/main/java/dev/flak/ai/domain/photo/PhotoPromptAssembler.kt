@@ -151,6 +151,8 @@ object PhotoPromptAssembler {
                 appendPhoneCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
                 val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
                 if (!environment && face >= 0 && spec.cast?.faceInFrame != false) append("Her face as in image ").append(face + 1).append('.')
+                // No face reference yet (her first photo): her look in a few words, so the first frame already is her.
+                else if (!environment && face < 0) spec.cast?.appearance?.let { slot(it, 10) }?.takeIf { it.isNotBlank() }?.let { append("Her look: ").append(it).append('.') }
             }.trim()
             return GeneratorEnglish.names(out, spec.name)
         }
