@@ -5,6 +5,7 @@
 ### Fixed
 - Seedream photos with a face reference open with «Exact same person from the reference photo, preserving identical facial features, proportions, hair, and skin tone»; the saved look's face, eye and hair-colour words no longer compete with it, and the reference goes as her head with its hair (no longer a forehead-to-chin crop).
 - Seedream skin: clean healthy freckle-free skin with fine natural pores, subtle peach fuzz, soft natural sheen on cheekbones, crisp individual eyebrow and hair strands, one skin tone across face, neck and body, sharp high-resolution photography (freckles only when her saved look has them).
+- Seedream mirror selfies say she is alone with only her own reflection (a reference-bound mirror shot came as two of her).
 - Seedream camera: ambient indoor or natural daylight over face, body and background, slightly imperfect casual framing, 26mm smartphone wide lens, deep depth of field, a clear sharp everyday background, slight JPEG grain.
 - Character replies are only first-person spoken words: no *actions* in asterisks, italics or brackets and no third-person narration; the finished reply drops actions in asterisks.
 

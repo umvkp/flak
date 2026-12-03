@@ -279,7 +279,8 @@ object PhotoPromptAssembler {
         }
         append(shot).append(" of ").append(spec.name.trim().ifBlank { "the character" })
         if (subject.isNotEmpty()) append(", ").append(subject.joinToString(", "))
-        if (mirror) append(", phone in hand")
+        // Live check 2026-12-03: a mirror selfie with her reference came as two of her side by side; one person and her reflection.
+        if (mirror) append(", phone in hand, she is alone, only her own reflection in the mirror")
         append("; ").append(background.ifBlank { "the place's own light" })
         val hair = cap(scene.hair, 6).let { if (bound) it.replace(HAIR_COLOUR, "").replace(Regex("\\s+"), " ").trim().trimStart(',', ' ') else it }
         append("; ").append(hair.takeIf { Regex("(?iu)\\b(hair|bun|ponytail|braid|strands|curls|clip)\\b").containsMatchIn(it) } ?: "loose flyaway hair strands")
