@@ -282,9 +282,9 @@ object PhotoPromptAssembler {
         append("; ").append(hair.takeIf { Regex("(?iu)\\b(hair|bun|ponytail|braid|strands|curls|clip)\\b").containsMatchIn(it) } ?: "loose flyaway hair strands")
         append(", ").append(SEEDREAM_SKIN)
         if (CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())) append(", her freckles")
-        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame, slight wide-angle" else "unedited iPhone main-camera photo, natural phone HDR")
-        // A phone keeps the room in focus: a heavy portrait blur made her look pasted in.
-        append(", natural smartphone depth of field, clear background, slight iPhone JPEG grain.\n")
+        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo, natural phone HDR")
+        // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
+        append(", 26mm smartphone wide lens, deep depth of field, background details naturally clear, slight iPhone JPEG grain.\n")
     }
 
     private val PLACE_PREPOSITION = Regex("(?iu)^(in|at|on|by|inside|outside|near|under|behind|beside|in front of)\\b")
