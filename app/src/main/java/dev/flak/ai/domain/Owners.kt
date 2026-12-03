@@ -230,7 +230,7 @@ constructor(
     }
 
     suspend fun importCharacter(json: String, projectId: String? = null): Character {
-        val o = JSONObject(withoutCodeFence(json.trim().removePrefix("﻿").trim()))
+        val o = JSONObject(withoutCodeFence(json.trim().removePrefix("\uFEFF").trim()))
         // A hand-written character file (no «format»/«schemaVersion», but a name and a profile or instructions) is a character file too.
         val handWritten = !o.has("format") && o.optString("name").isNotBlank() && (o.has("profile") || o.has("instructions") || o.has("instructionSections"))
         require(handWritten || o.optString("format") == FORMAT_CHARACTER) { ui(dev.flak.ai.R.string.owner_not_character_file) }

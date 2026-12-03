@@ -71,8 +71,10 @@ class MediaRecoveryTest {
     /** What the chat's text model writes as the reworked prompt; null → the default Ukrainian description. */
     @Volatile private var revisionAnswer: String? = null
 
+    // T2 (2026-12-03): Seedream itself now gets the compact caption (SceneRestoreTest, PhonePhotoCaptionTest); this suite keeps checking
+    // the labelled layout every other generator gets, on the same capabilities under a non-Seedream id.
     private val seedream = JSONObject(
-        """{"id":"bytedance-seed/seedream-4.5","name":"ByteDance Seed: Seedream 4.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+        """{"id":"bytedance-seed/seededit-4.5","name":"ByteDance Seed: Seedream 4.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
            "supported_parameters":{"aspect_ratio":{"type":"enum","values":["1:1","3:4","9:16"]},"n":{"type":"range","min":1,"max":1},"input_references":{"type":"range","min":0,"max":3}},
            "supports_streaming":false,"_api":"images"}""")
 
@@ -124,7 +126,7 @@ class MediaRecoveryTest {
     }
 
     private fun chat(): Conversation = runBlocking {
-        Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seedream-4.5").toJson()).also { dao.save(it) }
+        Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seededit-4.5").toJson()).also { dao.save(it) }
     }
 
     private fun send(c: Conversation, text: String, imageMode: Boolean = false): Message = runBlocking {
@@ -351,7 +353,7 @@ class MediaRecoveryTest {
         val sent = imageBodies().last()
         assertNotEquals("never the refused prompt again", refusedPrompt, sent.getString("prompt"))
         assertTrue("the new description: ${sent.getString("prompt")}", sent.getString("prompt").contains("шовковій піжамі"))
-        assertEquals("the same generator", "bytedance-seed/seedream-4.5", sent.getString("model"))
+        assertEquals("the same generator", "bytedance-seed/seededit-4.5", sent.getString("model"))
         assertEquals("lineage back to the refused request", failure(failed)!!.getString("imageRequestId"),
             JSONObject(again.meta).getJSONObject("visual").optString("retryOf"))
         assertTrue("the reworked photo is marked as made after the refusal", JSONObject(again.meta).getJSONObject("visual").optBoolean("afterRefusal"))
@@ -1122,11 +1124,11 @@ class MediaRecoveryTest {
         val entry = runBlocking {
             dao.save(venice); credentials.put(venice.id, "venice-key")
             val data = JSONObject(javaClass.classLoader!!.getResource("fixtures/venice/models_all.json")!!.readText()).getJSONArray("data")
-            val pro = (0 until data.length()).map { data.getJSONObject(it) }.first { it.getString("id") == "qwen-image-3-pro-edit" }.put("id", "seedream-v5-pro-edit")
+            val pro = (0 until data.length()).map { data.getJSONObject(it) }.first { it.getString("id") == "qwen-image-3-pro-edit" }.put("id", "seededit-v5-pro-edit")
             val raw = dev.flak.ai.network.VeniceCatalog.entries(JSONArray().put(pro), System.currentTimeMillis()).single()
-            dao.saveModels(listOf(ModelEntity(venice.id, "seedream-v5-pro-edit", "Seedream V5 Pro", raw.toString(), true)))
+            dao.saveModels(listOf(ModelEntity(venice.id, "seededit-v5-pro-edit", "Seedream V5 Pro", raw.toString(), true)))
         }
-        val c = runBlocking { Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "venice|seedream-v5-pro-edit").toJson()).also { dao.save(it) } }
+        val c = runBlocking { Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "venice|seededit-v5-pro-edit").toJson()).also { dao.save(it) } }
         refuse = false
         decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
         val firstMsg = send(c, "Скинь фото")
@@ -1138,12 +1140,12 @@ class MediaRecoveryTest {
         assertFalse(bodyWithRatio.getString("prompt").contains("an empty canvas"))
         runBlocking {
             val data = JSONObject(javaClass.classLoader!!.getResource("fixtures/venice/models_all.json")!!.readText()).getJSONArray("data")
-            val pro = (0 until data.length()).map { data.getJSONObject(it) }.first { it.getString("id") == "qwen-image-3-pro-edit" }.put("id", "seedream-v5-pro-edit-no-ar")
+            val pro = (0 until data.length()).map { data.getJSONObject(it) }.first { it.getString("id") == "qwen-image-3-pro-edit" }.put("id", "seededit-v5-pro-edit-no-ar")
             val raw = dev.flak.ai.network.VeniceCatalog.entries(JSONArray().put(pro), System.currentTimeMillis()).single()
             raw.getJSONObject("supported_parameters").remove("aspect_ratio")
-            dao.saveModels(listOf(ModelEntity(venice.id, "seedream-v5-pro-edit-no-ar", "Seedream V5 Pro No AR", raw.toString(), true)))
+            dao.saveModels(listOf(ModelEntity(venice.id, "seededit-v5-pro-edit-no-ar", "Seedream V5 Pro No AR", raw.toString(), true)))
         }
-        val cNoAr = runBlocking { Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "venice|seedream-v5-pro-edit-no-ar").toJson()).also { dao.save(it) } }
+        val cNoAr = runBlocking { Conversation.character(characters.character("ksy")!!).copy(chatConfig = ChatConfig(imageModel = "venice|seededit-v5-pro-edit-no-ar").toJson()).also { dao.save(it) } }
         val noArMsg = send(cNoAr, "Скинь фото")
         assertEquals("Completed", noArMsg.status)
         val body = JSONObject(bodies.last { it.first.contains("/image/multi-edit") }.second)
@@ -1590,7 +1592,7 @@ class MediaRecoveryTest {
         val detector = dev.flak.ai.domain.character.IdentityImage.detector
         dev.flak.ai.domain.character.IdentityImage.detector = { b -> dev.flak.ai.domain.character.IdentityImage.Face(b.width / 2f, b.height * 0.3f, b.width / 7f) }
         try {
-            val c = runBlocking { Conversation.character(characters.character("ksy2")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seedream-4.5").toJson()).also { dao.save(it) } }
+            val c = runBlocking { Conversation.character(characters.character("ksy2")!!).copy(chatConfig = ChatConfig(imageModel = "or|bytedance-seed/seededit-4.5").toJson()).also { dao.save(it) } }
             refuse = false
             decision = { JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", "Скинь фото") }
             assertEquals("Completed", send(c, "Скинь фото").status)
