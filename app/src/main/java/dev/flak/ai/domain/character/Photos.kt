@@ -899,9 +899,7 @@ object CharacterImagePromptCompiler {
      * `resolution` was omitted in BALANCED mode; requesting 2K keeps natural skin detail and facial likeness across all generators.
      */
     internal fun defaultResolution(info: ModelInfo, values: List<String>): String? {
-        if (info.id.startsWith("bytedance-seed/seedream-4", ignoreCase = true) || info.id.startsWith("seedream-v4", ignoreCase = true)) {
-            return values.lastOrNull()
-        }
+        // T2 (2026-12-03): Seedream 4.x at 4K came out over-smoothed and upscaled-looking; 2K keeps the phone-photo grain.
         return values.firstOrNull { it.equals("2K", ignoreCase = true) } ?: largestAtTheSmallestPrice(info, values)
     }
 
@@ -1597,7 +1595,7 @@ constructor(
                 // A face reference goes as the person only: a screen capture whole sent its interface, text and thumbnails into
                 // the photo (Pixel 10, 2026-10-15). The user's file is kept as it is.
                 val value = "${it.mime}|${it.path}"
-                add((if (label == "IDENTITY_PRIMARY_FACE" || label == "IDENTITY_FACE") referenceStore.identityImage(value) else value) to label)
+                add((if (label == "IDENTITY_PRIMARY_FACE" || label == "IDENTITY_FACE") referenceStore.identityImage(value, head = info.id.contains("seedream", ignoreCase = true)) else value) to label)
             }
             userRefs.forEach { add(it to "USER_REFERENCE:" + roles.joinToString("+") { r -> r.name }) }
             if (previous != null && !context.edit) add(previous to "PREVIOUS_SHOT_SCENE_ONLY")
@@ -1636,6 +1634,7 @@ constructor(
         // (context.style) still wins over the selected preset.
         val presetStyle = if (context.style == null && context.preset.mode == dev.flak.ai.domain.visual.PresetMode.CUSTOM)
             dev.flak.ai.domain.visual.ImagePresetCompiler.styleLine(context.preset.presets, selfie = photoRequest.capture == PhotoCapture.SELFIE) else null
+        val seedream = info.id.contains("seedream", ignoreCase = true)
         val providerPrompt = characterPhotoInput(
             name = character.name,
             identity = identity,
@@ -1668,6 +1667,7 @@ constructor(
             age = dev.flak.ai.domain.visual.Signals.savedAge(character),
             presetStyle = presetStyle,
             aspectRatio = resolvedAspect,
+            compact = seedream,
         )
         context.trace?.characterContext = true
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
@@ -1680,7 +1680,7 @@ constructor(
         if (dev.flak.ai.domain.visual.GeneratorEnglish.cyrillic(normalizedPrompt.text))
             dev.flak.ai.domain.background.JobLog.event("PROMPT_CYRILLIC", context.trace?.requestId.orEmpty(),
                 normalizedPrompt.text.lines().filter { dev.flak.ai.domain.visual.GeneratorEnglish.cyrillic(it) }.joinToString("|") { it.substringBefore(':').take(24) })
-        val autonomousPrompt = if (initiatedBy == "character") dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(normalizedPrompt.text, scene.clothing.isNotBlank()) else normalizedPrompt.text
+        val autonomousPrompt = if (initiatedBy == "character" && !seedream) dev.flak.ai.domain.visual.AutonomousPhotoSafety.initial(normalizedPrompt.text, scene.clothing.isNotBlank()) else normalizedPrompt.text
         suspend fun generate(promptOverride: String? = null, traceOverride: dev.flak.ai.domain.visual.ImageTrace? = context.trace) =
             dev.flak.ai.domain.visual.generateAdapted(
                 images,
@@ -1688,7 +1688,7 @@ constructor(
                 sent.map { it.first },
                 CharacterImagePromptCompiler.parameters(character.photoQuality, request.type, info, resolvedAspect).also { p ->
                     controls.keys().forEach { k -> p.put(k, controls.get(k)) }
-                    if (dev.flak.ai.domain.photo.PhotoGeneratorAdapter.shouldSendNegativePrompt(info) && !p.has("negative_prompt")) {
+                    if (!seedream && dev.flak.ai.domain.photo.PhotoGeneratorAdapter.shouldSendNegativePrompt(info) && !p.has("negative_prompt")) {
                         val freckles = CharacterImagePromptCompiler.hasFreckles(identity, context.cast?.appearance.orEmpty())
                         val faceCloseUp = CharacterImagePromptCompiler.isFaceCloseUp(context.cast?.composition.orEmpty())
                         val intimate = !faceCloseUp && CharacterImagePromptCompiler.isIntimateFrame(
@@ -2186,6 +2186,8 @@ internal fun characterPhotoInput(
     age: Int? = null,
     /** Context-aware aspect ratio (`3:4`, `4:3`, `16:9`, `1:1`, etc.) to align horizontal composition cues when landscape. */
     aspectRatio: String? = null,
+    /** T2: the image model is Seedream — the compact 4-slot caption ([dev.flak.ai.domain.photo.PhotoShotSpec.compact]). */
+    compact: Boolean = false,
 ): String = dev.flak.ai.domain.photo.PhotoPromptAssembler.render(
     dev.flak.ai.domain.photo.PhotoShotSpec(
         name = name,
@@ -2213,6 +2215,7 @@ internal fun characterPhotoInput(
         presetStyle = presetStyle,
         age = age,
         aspectRatio = aspectRatio,
+        compact = compact,
     )
 )
 

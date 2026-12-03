@@ -1,5 +1,22 @@
 # Changelog
 
+## [9.3.26]
+
+### Fixed
+- Seedream photos with a face reference open with «Exact same person from the reference photo, preserving identical facial features, proportions, hair, and skin tone»; the saved look's face, eye and hair-colour words no longer compete with it, and the reference goes as her head with its hair (no longer a forehead-to-chin crop).
+- Seedream skin: clean healthy freckle-free skin with fine natural pores, subtle peach fuzz, soft natural sheen on cheekbones, crisp individual eyebrow and hair strands, one skin tone across face, neck and body, sharp high-resolution photography (freckles only when her saved look has them).
+- Seedream mirror selfies say she is alone with only her own reflection (a reference-bound mirror shot came as two of her).
+- Seedream camera: ambient indoor or natural daylight over face, body and background, slightly imperfect casual framing, 26mm smartphone wide lens, deep depth of field, a clear sharp everyday background, slight JPEG grain.
+- Character replies are only first-person spoken words: no *actions* in asterisks, italics or brackets and no third-person narration; the finished reply drops actions in asterisks.
+
+## [9.3.25]
+
+### Fixed
+- Character import reads the hidden aim and cover story from top-level keys, aliases (`hidden_goal`, `secretAim`, `coverStory`, `backstory`…), a string profile, a ```json fence, and from headed «Прихована мета» / «Легенда» paragraphs of the instructions; sections without a mode import as advanced.
+- Character replies read like real messenger texts: a compact per-turn texting voice is the last text before the reply, the aim section is one line shorter, intimacy is no longer damped by a 45-minute norm, desire shows live, and «imagine…», role-play and sexting are played along with instead of answered with distance talk.
+- Seedream photos get a compact 4-slot caption (shot and subject, light and background, one skin tone face to body with visible pores and hair, iPhone camera look) with nothing negative and no `negative_prompt`; what the brief and the request ask stays whole, edits keep the labelled layout, Seedream 4.x renders at 2K, and a new frame is said as another angle and pose.
+- Short photo asks route in Ukrainian, English and Russian («покажи себе», «ще дай», «хочу ещё», "send another one", «зроби інакше» → a new frame), while look-alikes about coffee, ideas, advice, texts, mockups or «imagine I'm…» stay talk.
+
 ## [9.3.24]
 
 ### Fixed

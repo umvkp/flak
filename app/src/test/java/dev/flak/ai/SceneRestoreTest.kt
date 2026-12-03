@@ -128,7 +128,10 @@ class SceneRestoreTest {
     private fun check(scene: Scene, prompt: String?) {
         assertNotNull("${scene.name}: «${scene.words}» made no photo", prompt)
         prompt!!
-        scene.carries.forEach { assertTrue("${scene.name}: «$it» is not in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
+        // Seedream's caption says the place and the timer in its own words (T2).
+        val compact = !prompt.startsWith("Subject:")
+        scene.carries.map { if (compact) it.removePrefix("place: ").replace("takes it herself on a timer", "on a self-timer") else it }
+            .forEach { assertTrue("${scene.name}: «$it» is not in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
         scene.absent.forEach { assertFalse("${scene.name}: «$it» is in the prompt:\n$prompt", prompt.contains(it, ignoreCase = true)) }
         val briefCovers = cover.findAll(scene.brief).map { it.value.lowercase() }.toSet()
         cover.findAll(prompt).map { it.value.lowercase() }.filter { it !in briefCovers }.toList().let {
@@ -145,6 +148,20 @@ class SceneRestoreTest {
         // the brief said): with the brief's Composition in the prompt its English carries the request (`carries` above) and nothing in
         // Cyrillic reaches the generator; without it the user's words are its only carrier and reach it whole (IMG-117). Her name is
         // Latin in both.
+        // T2 (2026-12-03): Seedream gets the compact 4-slot caption — the same scene words, her name in Latin, nothing in Cyrillic, no
+        // cut on a hanging word, and the view the scene asks for.
+        if (!prompt.startsWith("Subject:")) {
+            assertTrue("${scene.name}: the caption opens with the shot and her name:\n$prompt", prompt.removePrefix(dev.flak.ai.domain.photo.PhotoPromptAssembler.REFERENCE_BINDING + " ").startsWith("Candid iPhone") && prompt.contains(" of Personazh 1"))
+            assertFalse("${scene.name}: Cyrillic reaches the generator:\n$prompt", dev.flak.ai.domain.visual.GeneratorEnglish.cyrillic(prompt))
+            assertFalse("${scene.name}: a value cut on a hanging word:\n$prompt", Regex("(?i)\\b(the|a|an|of|and|with|to)[;.]\\s").containsMatchIn(prompt))
+            when (scene.view) {
+                View.BEHIND, View.NOT_FRONT_CAMERA -> assertFalse("${scene.name}: a view from behind sent as her front camera's view:\n$prompt", prompt.contains("front-camera"))
+                View.FRONT_CAMERA -> assertTrue("${scene.name}: her selfie is her front camera's view:\n$prompt", prompt.contains("front-camera selfie"))
+                View.ANY -> Unit
+            }
+            System.getenv("SCENE_OUT")?.let { java.io.File(it).appendText("#### ${scene.name}\n${scene.words}\n$prompt\n\n") }
+            return
+        }
         assertTrue("${scene.name}: her name in Latin letters:\n$prompt", prompt.startsWith("Subject: Personazh 1"))
         if (prompt.contains("\nComposition: ")) {
             assertNull("${scene.name}: the user's Cyrillic words sent beside the brief:\n$prompt", prompt.lines().firstOrNull { it.startsWith("Current request: ") })

@@ -23,6 +23,12 @@ object PhotoRealismProfile {
     const val WATER_MATERIALS =
         "hair in separate strands; fabric with its weave, seams and creases; water, wherever there is any, comes only from its real source, a shower head or a tap, and falls from it onto what is under it; where it reaches her it is clear and transparent: wet skin glistening with a thin film, streams running down it and droplets beading, wet hair heavy, darker and clinging; "
 
+    /** T2: the phone look's one physics line (its skin and hair are in the caption). */
+    const val PHONE_ANATOMY = "Correct hands and anatomy, natural proportions, real contact and gravity on her body, clothes and hair."
+
+    const val PHONE_WATER =
+        "Water comes only from its real source, a shower head or a tap; on her skin a thin wet film, streams and drops, wet hair darker and clinging. "
+
     const val NATURAL_SKIN =
         "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases; "
 

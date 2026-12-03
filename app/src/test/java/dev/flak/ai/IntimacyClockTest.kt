@@ -92,8 +92,9 @@ class IntimacyClockTest {
         val (request, answer) = turn(true, scene, "Кінчай не стримуйся")
         val all = request.getJSONArray("messages").toString()
         assertTrue(all, all.contains("Близькість між вами триває вже 2 хв"))
-        assertTrue(all, all.contains("близько 45 хвилин"))
-        assertTrue(all, all.contains("м'яко скажи"))
+        // T3 (2026-12-03): a bare fact; no 45-minute norm and no order to slow down.
+        assertTrue(all, all.contains("Твоє тіло і темп — твої."))
+        assertFalse(all, all.contains("45 хвилин") || all.contains("м'яко скажи"))
         assertTrue("the moment reader is asked since which line", momentBodies.last().contains("INTIMATE_SINCE") && momentBodies.last().contains("[1] User: Обіймаю тебе й цілую шию"))
         val since = JSONObject(answer.meta).getJSONObject("contextSubstagesMs").optLong("intimateSince")
         assertTrue("the start is kept on her reply: $since", since > 0L)

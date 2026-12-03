@@ -296,6 +296,14 @@ object MultimodalIntentRouter {
      * stripped) misclassified it — the request lost the previous image reference AND the stored
      * scene both, generating an unrelated photo instead of the same one with the coat removed.
      */
+    /** The reason of a turn whose short words are about coffee, an idea, advice, a text or a mockup ([CharacterIntentDecisionPolicy]). */
+    const val NOT_A_PICTURE = "about something other than a picture"
+    private val IMAGINE_PLAY = Regex("(?iu)(?<![\\p{L}])(?:imagine|уяви|уявімо|представь|представ|представим)\\s+(?:i'?m|i\\s+am|we|we'?re|us|me|that|if|я|ми|мы|що|что|ніби|будто|як|как|це|это|нас|себе)(?![\\p{L}])")
+    private const val TAIL = "[!).?\\p{So}\\s]*"
+    private val SHOW_SELF = Regex("(?iu)^\\s*(?:покажи|покажись|покажіть|show)\\s+(?:себе|себя|yourself)$TAIL$")
+    private val MORE_OF_HER = Regex("(?iu)^\\s*(?:(?:ще|ещё|еще)\\s+(?:дай|давай|скинь|кинь|покажи|одну|одне|одно|фото|фотку|разок)|(?:хочу|want)\\s+(?:ще|ещё|еще|more)|(?:send|give me)\\s+(?:another|one more)(?:\\s+one)?|one more|more)$TAIL$")
+    private val DIFFERENTLY = Regex("(?iu)^\\s*(?:зроби|зробиш|сделай|давай|do it|do that|make it|try it)\\s+(?:інакше|по-іншому|иначе|по-другому|differently)$TAIL$")
+    private val NON_PHOTO_OBJECT = Regex("(?iu)(?<![\\p{L}])(?:кав\\p{L}*|кофе|coffee|ідею|ідеї|ідея|idea\\p{L}*|совет\\p{L}*|порад\\p{L}*|advice|текст\\p{L}*|макет\\p{L}*|mockup|layout|next time|наступного разу|в следующий раз)(?![\\p{L}])")
     private val modifyVerb = Regex("$F${B}(зніми|скинь з себе|перевдягн\\p{L}*|переодягн\\p{L}*|поміняй (одяг|вбрання))${B}")
     private val continuation =
         Regex(
@@ -574,6 +582,18 @@ object MultimodalIntentRouter {
         if (ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) && showExisting.containsMatchIn(t) &&
             !edit.containsMatchIn(t) && !drawVerb.containsMatchIn(t))
             return r(ImageIntent.IMAGE_LOOKUP, 1.0, "shows an existing successful image")
+
+        // The user, 2026-12-03: short asks for her photo in UK, EN and RU, each the whole message — so «хочу ще кави», «дай ще одну
+        // ідею» or «зроби інакше цей макет» never match; «зроби інакше» is a new frame (angle, pose, setting), never the same shot.
+        if (character && SHOW_SELF.matches(t)) return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character")
+        val herPhotoNear = ctx.activeImageIsCharacter && (ctx.lastTurnWasImage || ctx.photoInExchange || ctx.hasActiveImage)
+        if (character && herPhotoNear && (MORE_OF_HER.matches(t) || DIFFERENTLY.matches(t)))
+            return r(ImageIntent.CHARACTER_PHOTO, 0.95, "photo of the current character").copy(shotRelation = ShotRelation.ANOTHER_FRAME)
+        // «imagine I'm there…», «уяви що я поруч», «представь это»: role-play in a character chat, not /imagine (2026-12-03:
+        // the turn went to the image path and she never answered).
+        if (character && !noun && IMAGINE_PLAY.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
+        // Coffee, an idea, advice, a text or a mockup is what these short words are about, not a picture.
+        if (!noun && !isEdit && !self.containsMatchIn(t) && NON_PHOTO_OBJECT.containsMatchIn(t)) return r(ImageIntent.TEXT_RESPONSE, 0.9, NOT_A_PICTURE)
 
         // A selected/attached image is the edit base. It outranks the generic Character-photo
         // noun and the latest delivered image; a deictic edit cannot become NEW_IMAGE or search.

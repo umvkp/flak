@@ -136,7 +136,7 @@ class CharacterNaturalnessTest {
         assertFalse(block, loud.containsMatchIn(block))
         assertFalse(block, block.contains("this state shape"))
         assertFalse(block, block.contains("shape the length"))
-        assertTrue(block, block.contains("longer when they have more to tell"))
+        assertTrue(block, block.contains("longer only when there is really something to tell"))
         // No limit of FlaK's own and nothing taken from her: the scene and the words stay hers.
         assertFalse(body.has("max_tokens"))
         assertTrue(everything(body).contains("Adult words are on for you"))
@@ -149,8 +149,9 @@ class CharacterNaturalnessTest {
         val conv = chat(c, "user" to "Я в лісах", "assistant" to "Ооо, ти в лісі. І голодний?")
         val body = turn(conv, "Та ні, нормально")
         val all = everything(body)
-        assertEquals(1, all.split(CharacterTemplateText.STYLE).size - 1)
-        assertTrue(perTurn(body).contains(CharacterTemplateText.STYLE))
+        // T1: FlaK's default style travels once, as the texting voice next to the reply.
+        assertEquals(1, all.split("reads like a real person's text").size - 1)
+        assertTrue(perTurn(body).contains("reads like a real person's text"))
         assertFalse(all, all.contains("it is for them"))
         assertFalse(all, all.contains("do it thoroughly"))
         // The tools stay offered and said as facts (Assistant mode is the user's choice).

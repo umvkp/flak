@@ -150,7 +150,7 @@ class CharacterChatStabilityTest {
             assertEquals("${model.id}: $dialogue", order.sorted(), order)
             // The reply judged out of role is left out altogether (CharacterSystemRegressionTest), never a note in its place.
             assertTrue(dialogue.none { it.second.contains("Генератор заблокував") || it.second.contains("outside the role") })
-            assertEquals("the reply is the character's line", "*усміхається* Тут я.", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.text)
+            assertEquals("the reply is the character's line (its action in asterisks dropped, 9.3.26)", "Тут я.", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.text)
         }
     }
 

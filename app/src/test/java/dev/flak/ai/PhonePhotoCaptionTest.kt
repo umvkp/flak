@@ -1,0 +1,114 @@
+package dev.flak.ai
+
+import dev.flak.ai.domain.character.PhotoCast
+import dev.flak.ai.domain.character.PhotoRequest
+import dev.flak.ai.domain.character.VisualIdentity
+import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.photo.PhotoPromptAssembler
+import dev.flak.ai.domain.photo.PhotoShotSpec
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * T2 (the user, 2026-12-03): the character's everyday photo opens with one caption of a real phone photo —
+ * [Shot + Subject], [Light + Context/Background], [Skin & Hair], [Camera look] — and no spec-sheet labels for what it already says.
+ */
+class PhonePhotoCaptionTest {
+    private val look = VisualIdentity(
+        face = "oval face, slightly upturned nose, full lips, small mole above her left eyebrow",
+        hair = "shoulder-length dark-blonde hair with darker roots",
+        eyes = "grey-green eyes",
+        body = "slim, 168 cm",
+    )
+
+    private fun spec(type: String, scene: VisualScene, cast: PhotoCast, refs: List<String> = emptyList()) = PhotoShotSpec(
+        name = "Character 3",
+        identity = look,
+        scene = scene,
+        request = PhotoRequest(type, "show the moment", "", null, null, true),
+        currentRequest = "",
+        referenceLabels = refs,
+        freshScene = true,
+        natural = true,
+        compact = true,
+        cast = cast,
+        age = 23,
+    )
+
+    private val cafe = spec(
+        "SELFIE",
+        VisualScene(
+            location = "a small cafe by the window on Podil",
+            clothing = "a casual beige knit sweater",
+            lighting = "soft overcast daylight from the window",
+            action = "sitting at a wooden table",
+            nearbyObjects = "a half-empty iced latte and a napkin on the table",
+        ),
+        PhotoCast(others = "", takenBy = "SELF", person = "a 23-year-old Ukrainian woman"),
+    )
+    private val bathroom = spec(
+        "MIRROR",
+        VisualScene(
+            location = "a slightly steamy home bathroom",
+            clothing = "a white bath towel wrapped around her",
+            hair = "damp messy hair",
+            lighting = "warm overhead bathroom light",
+            nearbyObjects = "toiletries on the sink, water spots on the mirror",
+            action = "standing in front of the mirror",
+        ),
+        PhotoCast(others = "", takenBy = "SELF", composition = "mirror selfie, waist-up", person = "a 23-year-old Ukrainian woman"),
+        refs = listOf("IDENTITY_FACE"),
+    )
+    private val sofa = spec(
+        "SELFIE",
+        VisualScene(
+            location = "a grey fabric sofa in her living room",
+            clothing = "an oversized grey hoodie",
+            hair = "loose messy ponytail with flyaway hairs",
+            lighting = "a warm floor lamp and faint TV glow",
+            nearbyObjects = "a throw blanket and cushions",
+            action = "curled up on the sofa",
+        ),
+        PhotoCast(others = "", takenBy = "SELF", person = "a 23-year-old Ukrainian woman"),
+    )
+
+    @Test fun theCaptionComesFirstInTheFourSlotOrderAndTheSpecSheetIsGone() {
+        for (s in listOf(cafe, bathroom, sofa)) {
+            val prompt = PhotoPromptAssembler.render(s)
+            println("----\n$prompt")
+            val caption = prompt.lineSequence().first().removePrefix(PhotoPromptAssembler.REFERENCE_BINDING + " ")
+            assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
+            // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
+            val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
+            val skin = caption.indexOf("fine natural pores")
+            val look = caption.indexOf("unedited iPhone")
+            assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
+            assertTrue(caption, caption.contains("skin tone across face, neck, and body"))
+            val words = caption.split(Regex("\\s+")).size
+            assertTrue("caption of $words words: $caption", words in 25..140)
+            for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
+            // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 170)
+            assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
+        }
+    }
+
+    @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
+        val prompt = PhotoPromptAssembler.render(bathroom)
+        assertTrue(prompt, prompt.contains("skin tone across face, neck, and body"))
+        // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
+        assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
+        assertFalse(prompt, prompt.contains("skin tone, age"))
+        assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("crisp individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear sharp everyday background") && prompt.contains("seamlessly lighting face, body, and background") && prompt.contains("JPEG grain"))
+        // Any other generator keeps the labelled layout.
+        assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
+    }
+
+    @Test fun aStyleTheUserNamedKeepsTheEarlierLayout() {
+        val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
+        assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
+        assertTrue(prompt, prompt.contains("Style: cinematic photograph"))
+    }
+}

@@ -145,6 +145,56 @@ class HiddenGoalTest {
         assertFalse(section, Regex("(?i)\\b(ethic|moral|harm|safe|appropriate|consent|refuse)").containsMatchIn(section.replace(aim, "")))
     }
 
+    /**
+     * T4 (2026-12-03): a hand-written character file put the aim and the cover story beside the profile, under other names, in a
+     * string profile or inside a ```json fence — every shape imports both, and both reach the character's request.
+     */
+    @Test fun anImportedFileOfAnyShapeCarriesTheAimAndTheCoverStoryIntoTheRequest() = runBlocking {
+        val shapes = listOf(
+            JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Character 3").put("instructions", "INSTRUCTIONS_MARKER")
+                .put("profile", JSONObject().put("personality", "смілива")).put("hiddenGoal", aim).put("legend", cover).toString(),
+            JSONObject().put("name", "Character 3").put("instructions", "INSTRUCTIONS_MARKER")
+                .put("profile", JSONObject().put("hidden_goal", aim).put("cover_story", cover)).toString(),
+            JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Character 3")
+                .put("profile", JSONObject().put("secretAim", aim).put("coverStory", cover).toString()).toString(),
+            "```json\n" + JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Character 3")
+                .put("profile", JSONObject().put("hiddenGoal", aim).put("legend", cover)).toString(2) + "\n```",
+        )
+        shapes.forEachIndexed { i, file ->
+            val imported = owners.importCharacterFile("character-$i.json", file.toByteArray()) { _, _ -> error("not a text file") }
+            val p = CharacterProfile.parse(imported.profile)
+            assertEquals("shape $i", aim, p.hiddenGoal)
+            assertEquals("shape $i", cover, p.legend)
+            replies.clear()
+            chat(imported)
+            val prefix = messages(replies.last()).first().text()
+            assertTrue("shape $i: $prefix", prefix.contains("## Your hidden aim") && prefix.contains(aim))
+            assertTrue("shape $i: $prefix", prefix.contains("### Cover story") && prefix.contains(cover))
+        }
+        // The aim and the cover story written as their own headed paragraphs of the instructions («Прихована мета\n…», «Легенда: …»)
+        // become the aim and the cover story, travel once, and leave the rest of the instructions as they were.
+        val proseFile = JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Character 3")
+            .put("instructions", "INSTRUCTIONS_MARKER живе в Києві.\n\nПрихована мета\n$aim\n\n**Легенда:** $cover\n\nСтиль переписки\nКоротко.")
+            .put("profile", JSONObject().put("personality", "смілива")).toString()
+        val prose = owners.importCharacter(proseFile)
+        val pp = CharacterProfile.parse(prose.profile)
+        assertEquals(aim, pp.hiddenGoal)
+        assertEquals(cover, pp.legend)
+        assertEquals("INSTRUCTIONS_MARKER живе в Києві.\n\nСтиль переписки\nКоротко.", prose.instructions)
+        replies.clear()
+        chat(prose)
+        val prosePrefix = messages(replies.last()).first().text()
+        assertTrue(prosePrefix, prosePrefix.contains("## Your hidden aim") && prosePrefix.contains("### Cover story"))
+        assertEquals(1, replies.last().toString().split("GOAL_MARKER").size - 1)
+        // A keyed aim wins, and then the paragraph stays in the instructions as written.
+        val keyed = owners.importCharacter(JSONObject(proseFile).put("hiddenGoal", "KEYED_AIM").toString())
+        assertEquals("KEYED_AIM", CharacterProfile.parse(keyed.profile).hiddenGoal)
+        assertTrue(keyed.instructions, keyed.instructions.contains("Прихована мета\n$aim"))
+        // Sections given without a mode are the character's sections, not ignored as «simple».
+        val sectioned = owners.importCharacter(JSONObject().put("name", "Character 3").put("instructionSections", JSONObject().put("PERSONALITY", "SECTION_MARKER")).toString())
+        assertEquals("advanced", sectioned.instructionMode)
+    }
+
     @Test fun switchedOffOrEmptyTheyLeaveTheRequestAsItWasAndCostNothing() {
         chat(lira("g-plain", CharacterProfile()), userTurns = 5)
         val plain = messages(replies.last())
@@ -259,7 +309,7 @@ class HiddenGoalTest {
         assertTrue(perTurn.contains("Of your cover story you have already told them (keep to every detail):\n- Вона з Одеси, медсестра"))
         assertFalse("no step and no pace to act on now", perTurn.contains("Next step") || perTurn.contains("Обережно спитати") || perTurn.contains("Now:"))
         assertFalse("the aim itself is not said again per turn", perTurn.contains("GOAL_MARKER"))
-        assertFalse("never a word of what was not said", perTurn.contains("сестра\n") || perTurn.contains("Заробляє багато"))
+        assertFalse("never a word of what was not said", perTurn.contains("У неї є сестра") || perTurn.contains("Заробляє багато"))
     }
 
     @Test fun herNotesSayWhatSheKnowsAndAReachedAimWithoutATask() {

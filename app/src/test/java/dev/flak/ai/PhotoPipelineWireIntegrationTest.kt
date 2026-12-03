@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 
 /**
  * End-to-end wire integration verification for Wave 1 photo pipeline P0/P1 fixes:
- * - Venice multi-edit (`seedream-v5-5-edit`): dressed rear-view excludes ANATOMY/BODY, includes positive realism, disables SELFIE
+ * - Venice multi-edit (`seededit-v5-5-edit`): dressed rear-view excludes ANATOMY/BODY, includes positive realism, disables SELFIE
  * - Running-water shower + identity overflow: keeps canonical 3 faces + OUTFIT, excludes 4th+ FACE-only ref, keeps WATER_MATERIALS
  * - OpenRouter chatImages (`google/gemini-3-pro-image`): positive natural constraints + no overflow FACE-only ref
  * - Rework / Alternative wire replay (`ReplaySnapshot.edited`): dressed rewrite drops `IDENTITY_BODY` from wire references
@@ -61,7 +61,7 @@ class PhotoPipelineWireIntegrationTest {
     @Volatile private var reworkPrompt: String? = null
 
     private val openRouterSeedream = JSONObject(
-        """{"id":"bytedance-seed/seedream-5.5","name":"Seedream 5.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+        """{"id":"bytedance-seed/seededit-5.5","name":"Seedream 5.5","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
            "supported_parameters":{"aspect_ratio":{"type":"enum","values":["1:1","3:4","4:3","9:16"]},"resolution":{"type":"enum","values":["1K","2K"]},"n":{"type":"range","min":1,"max":1},"input_references":{"type":"range","min":0,"max":10}},
            "supports_streaming":false,"_api":"images"}"""
     )
@@ -75,7 +75,7 @@ class PhotoPipelineWireIntegrationTest {
     private val veniceEditEntry by lazy {
         VeniceCatalog.entry(
             JSONObject()
-                .put("id", "seedream-v5-5-edit")
+                .put("id", "seededit-v5-5-edit")
                 .put("type", "inpaint")
                 .put(
                     "model_spec",
@@ -160,7 +160,7 @@ class PhotoPipelineWireIntegrationTest {
             credentials.put(veniceProvider.id, "venice-test-key")
             dao.saveModels(
                 listOf(
-                    ModelEntity(veniceProvider.id, "seedream-v5-5-edit", "Seedream 5.5 Edit", veniceEditEntry.toString(), true),
+                    ModelEntity(veniceProvider.id, "seededit-v5-5-edit", "Seedream 5.5 Edit", veniceEditEntry.toString(), true),
                 ),
             )
             chatModel = dao.catalog(openRouterProvider.id).first { it.id == "anthropic/claude-opus-5.5" }
@@ -186,14 +186,14 @@ class PhotoPipelineWireIntegrationTest {
         briefJson = """{"photo_type":"SELFIE","location":"apartment hallway","clothing":"soft light-grey long-sleeve top and dark casual trousers","activity":"glancing back over her shoulder","posture":"turned away from the camera with her back and hips visible","composition":"slightly behind and to her left; she has turned her back and hips visible and looks back over her shoulder","face_in_frame":true,"taken_by":"SELF","person":"a young adult woman"}"""
 
         val c = Conversation.character(characters.character("lera")!!).copy(
-            chatConfig = ChatConfig(imageModel = "${veniceProvider.id}|seedream-v5-5-edit").toJson(),
+            chatConfig = ChatConfig(imageModel = "${veniceProvider.id}|seededit-v5-5-edit").toJson(),
         ).also { dao.save(it) }
 
         val msg = send(c, "Покажи себе зі спини в штанах")
         assertEquals(msg.diagnostics, "Completed", msg.status)
 
         val veniceReq = requests.last { it.first.contains("/image/multi-edit") }.second.let(::JSONObject)
-        assertEquals("seedream-v5-5-edit", veniceReq.getString("modelId"))
+        assertEquals("seededit-v5-5-edit", veniceReq.getString("modelId"))
         assertFalse("Venice Edit does not support negative_prompt", veniceReq.has("negative_prompt"))
 
         // Positive anti-plastic constraints live inside prompt itself
