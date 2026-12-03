@@ -141,12 +141,9 @@ object PhotoPromptAssembler {
                 effectiveComposition,
             )
 
-        // T2 (the user, 2026-12-03: «фото мають виглядати як живі, природні кадри … якісна камера iPhone»): a photo in the character's
-        // own everyday look opens with one caption of a real phone photo — [Shot + Subject], [Light + Context/Background],
-        // [Skin & Hair], [Camera look] — and keeps only the lines this frame needs after it. A style the user named, a CUSTOM preset
-        // or a character with natural photos off keeps the earlier labelled layout.
-        val phone = phoneLook(spec)
-        if (phone && spec.compact) {
+        // T2 (2026-12-03): Seedream reads a short caption best — the 4-slot caption and one reference line (25–40 words), nothing
+        // negative; every other generator keeps the labelled layout below.
+        if (spec.compact && phoneLook(spec)) {
             val out = buildString {
                 appendPhoneCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
                 val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
@@ -156,45 +153,6 @@ object PhotoPromptAssembler {
             }.trim()
             return GeneratorEnglish.names(out, spec.name)
         }
-        if (phone) {
-            val out = buildString {
-                appendPhoneCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene)
-                appendIdentityDetails(spec, environment, rearShot)
-                appendShotAndFramingSection(
-                    spec = spec,
-                    environment = environment,
-                    shownRawScene = shown(spec.request.scene),
-                    rawAction = rawAction,
-                    sceneShown = projectedScene,
-                    requestedDelta = projectedDelta,
-                    effectiveComposition = physicalNormalized.composition,
-                    phone = true,
-                )
-                appendCameraAndCastSection(
-                    spec = spec,
-                    environment = environment,
-                    mirror = mirror,
-                    frontCamera = frontCamera,
-                    widerSelfie = widerSelfie,
-                    activeArmPose = activeArmPose,
-                    rearShot = rearShot,
-                    intimateFrame = intimateFrame,
-                    sceneShown = projectedScene,
-                    phone = true,
-                )
-                if (!environment) {
-                    append(
-                        if (spec.cast?.runningWater == true) PhotoRealismProfile.PHONE_WATER else ""
-                    )
-                    append(PhotoRealismProfile.PHONE_ANATOMY)
-                    if (intimateFrame) append(PhotoRealismProfile.INTIMATE_ANATOMY)
-                    append('\n')
-                }
-                appendConstraintsSection(spec)
-            }.trim()
-            return GeneratorEnglish.names(out, spec.name)
-        }
-
         val out = buildString {
             appendIdentitySection(spec, environment, rearShot)
             appendShotAndFramingSection(
@@ -323,31 +281,6 @@ object PhotoPromptAssembler {
         append(".\n")
     }
 
-    /** Who she is beyond the caption: her saved appearance, the face references' part and the live expression. */
-    private fun StringBuilder.appendIdentityDetails(spec: PhotoShotSpec, environment: Boolean, rearShot: Boolean) {
-        if (environment) return
-        val faceReference = spec.referenceLabels.any { it.startsWith("IDENTITY_") } ||
-            spec.referenceLabels.any { it.startsWith("USER_REFERENCE:") && it.substringAfter(':').contains("IDENTITY") }
-        val rawAppearance = spec.cast?.appearance?.takeIf { it.isNotBlank() } ?: conciseAppearance(spec.identity, if (faceReference) 300 else 600)
-        val appearance = if (faceReference && spec.cast?.faceInFrame != false) withoutFaceReferenceTraits(rawAppearance) else rawAppearance
-        if (faceReference && spec.cast?.faceInFrame != false && !(rearShot && spec.cast?.faceInFrame == false)) {
-            // The face crop's light and tone are its own: copied, they gave a face of another tone than her neck and body.
-            append("Same person as the face references (face structure, eyes, age); her skin tone is one even tone with her neck and body in this photo's light.\n")
-        }
-        if (appearance.isNotBlank()) append("Appearance: ").append(appearance).append(".\n")
-        if (spec.cast?.faceInFrame != false) {
-            val shown = spec.expression.trim()
-            val capped = if (shown.isNotBlank()) wholePhrase(shown, SCENE_VALUE_LIMIT).trimEnd('.', ' ') else ""
-            if (capped.isNotBlank()) {
-                append("Expression: ").append(capped)
-                    .append(if (spec.expressionLocked) " (expression only; it does not change the outfit, place or light)" else "")
-                    .append(".\n")
-            } else if (faceReference) {
-                append("Expression: ").append(DEFAULT_CANDID_EXPRESSION_FALLBACK).append(".\n")
-            }
-        }
-    }
-
     private fun StringBuilder.appendIdentitySection(
         spec: PhotoShotSpec,
         environment: Boolean,
@@ -406,7 +339,6 @@ object PhotoPromptAssembler {
         sceneShown: VisualScene,
         requestedDelta: String,
         effectiveComposition: String,
-        phone: Boolean = false,
     ) {
         val briefSaysIt = (effectiveComposition.isNotBlank() && !environment) || requestedDelta.isNotBlank()
         val requestWords = spec.currentRequest.takeUnless { briefSaysIt && GeneratorEnglish.cyrillic(it) }.orEmpty()
@@ -445,8 +377,7 @@ object PhotoPromptAssembler {
             append("Horizontal composition: wide landscape frame keeping the camera close enough to her that her face and foreground pose fill the shot naturally within the wider surroundings, never a distant small figure.\n")
         }
 
-        // The phone caption already says the place, what she does, the outfit and the light.
-        val summary = if (phone) "" else visualSceneSummary(sceneShown)
+        val summary = visualSceneSummary(sceneShown)
         if (summary.isNotBlank()) {
             append(if (spec.freshScene || spec.moved) "Current scene: " else "Scene continuity: ")
                 .append(summary).append(".\n")
@@ -491,9 +422,7 @@ object PhotoPromptAssembler {
         rearShot: Boolean,
         intimateFrame: Boolean,
         sceneShown: VisualScene,
-        phone: Boolean = false,
     ) {
-        if (!phone || spec.request.capture == PhotoCapture.CHARACTER_HOLDING_PHONE || (spec.request.capture == PhotoCapture.PHOTO_OF_CHARACTER && spec.cast?.takenBy.isNullOrBlank()))
         when (spec.request.capture) {
             PhotoCapture.SELFIE -> if (mirror) {
                 append("Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.\n")
@@ -518,8 +447,6 @@ object PhotoPromptAssembler {
                 if (partialOtherLimb) {
                     append(subject).append(" is the sole subject in focus (only the partial limb where her hand rests may appear at the edge of the frame); one single continuous person for ")
                         .append(subject).append(", no second figure in the background and no detached limbs.\n")
-                } else if (phone) {
-                    append("Only ").append(subject).append(" is in the photo, one single continuous person.\n")
                 } else {
                     append("Only ").append(subject).append(" is in the photo. One single continuous person, no second figure in the background and no detached limbs.\n")
                 }
@@ -545,8 +472,7 @@ object PhotoPromptAssembler {
             spec.framing.trim().takeIf { it.isNotBlank() && !framingRepeatsCapture },
             (if (widerSelfie) WIDER_SELFIE_VIEW else SELFIE_VIEW).takeIf { frontCamera },
         ).joinToString("; ")
-        if (camera.isNotBlank() && !phone) append("Camera: ").append(camera).append(".\n")
-        else if (phone && spec.framing.isNotBlank() && !framingRepeatsCapture) append("Camera: ").append(spec.framing.trim()).append(".\n")
+        if (camera.isNotBlank()) append("Camera: ").append(camera).append(".\n")
 
         if (rearShot && !intimateFrame && sceneShown.clothing.isNotBlank() && !BodyFrame.isUnclothedClothing(sceneShown.clothing)) {
             append("Rear-view clothing orientation: show the back side of her outfit naturally as seen from behind (back straps, seams, rear pockets, back of the fabric), never front-side details on her back.\n")
