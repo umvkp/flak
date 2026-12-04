@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.3.28]
+
+### Fixed
+- Seasonal sunrise/sunset lighting guidance in `Visual.dayPartLightGuidance` with inline user time-of-day override, preservation of explicit shot continuations (`keepsTheShot`) across 3+ hour gaps (clearing stale clothing only), and time-bounded `LumaDao.turnsBetween` replacing the 200-row cap.
+- Reference role classification (`Fidelity.ReferenceModes`): tightened outfit demonstrative matching so pose/hair/room references are not misclassified as outfit-only, supported `"поза була така як..."`, and restored `ReferenceRole.FULL` for non-character chats.
+- Character runtime & UI polish: removed false-positive `agreementCue` roots and split user vs reply agreement triggers (`Runtime.extractionDue`), narrowed parenthetical stage-direction stripping and preserved code/list indentation when unchanged (`StageDirections`), parsed `"unchanged"` mood to empty string instead of `"calm"` (`StateSnapshot.parse`), and added snackbar notices in `ImagesViewModel.sendToChat` for duplicate/max draft attachments.
+
 ## [9.3.27]
 
 ### Fixed
