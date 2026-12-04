@@ -682,7 +682,7 @@ class CharacterContextProvider @Inject constructor(
                                 (e.conversationId != scope.conversation.id || request.clearedAt <= 0L || e.updated > request.clearedAt)
                         }.takeLast(2)
                         val notable = shownSnapshot.episodes.filter { e ->
-                            e.kind != "RUPTURE" && e.kind != "DESIRE_NOTE" && !e.heightened &&
+                            e.kind != "RUPTURE" && e.kind != "DESIRE_NOTE" && e.kind != "BOUNDARY" && !e.heightened &&
                                 e.conversationId == scope.conversation.id &&
                                 e.updated > 0L &&
                                 (request.clearedAt <= 0L || e.updated > request.clearedAt) &&

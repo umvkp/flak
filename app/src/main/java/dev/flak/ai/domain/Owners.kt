@@ -28,6 +28,10 @@ constructor(
     private val dao: LumaDao,
     private val characters: CharacterDao,
     private val memory: MemoryDao,
+    private val engine: dagger.Lazy<ChatEngine>,
+    private val session: Session,
+    private val prefs: Preferences,
+    private val rooms: dagger.Lazy<dev.flak.ai.domain.room.RoomEngine>,
 ) {
     // ---------- Characters ----------
 
@@ -73,7 +77,23 @@ constructor(
             copy
         }
 
+    private suspend fun stopChats(chatIds: List<String>) {
+        chatIds.forEach { cid ->
+            rooms.get().stop(cid)
+            engine.get().cancelAll(cid)
+            engine.get().cancelAndJoin(cid)
+        }
+    }
+
+    private suspend fun forgetChats(chatIds: List<String>) {
+        if (chatIds.isEmpty()) return
+        prefs.forgetConversations(chatIds)
+        if (session.current.value in chatIds) session.open(null)
+    }
+
     suspend fun deleteCharacter(id: String, deleteChats: Boolean) {
+        val chatIds = if (deleteChats) dao.ownerConversations(ConversationType.CHARACTER.name, id).map { it.id } else emptyList()
+        stopChats(chatIds)
         val paths = mutableListOf<String>()
         database.withTransaction {
             val c = characters.character(id) ?: return@withTransaction
@@ -87,6 +107,7 @@ constructor(
             dev.flak.ai.domain.character.CharacterSources.owner(id).let { dao.deleteProjectFts(it); dao.deleteProjectDocuments(it) }
             characters.delete(c) // state and references cascade
         }
+        forgetChats(chatIds)
         paths.forEach { path ->
             val file = File(path)
             dev.flak.ai.network.ImageInput.evict(file)
@@ -96,17 +117,24 @@ constructor(
     }
 
     suspend fun deleteAgent(id: String, deleteChats: Boolean) {
+        val chatIds = if (deleteChats) dao.ownerConversations(ConversationType.AGENT.name, id).map { it.id } else emptyList()
+        stopChats(chatIds)
         val paths = mutableListOf<String>()
+        val mediaDir = File(context.filesDir, "media").canonicalFile
         database.withTransaction {
             val a = dao.agent(id) ?: return@withTransaction
             if (deleteChats) dao.ownerConversations(ConversationType.AGENT.name, id).forEach { dao.deleteChat(it.id) } else dao.detachAgent(id)
             database.openHelper.readableDatabase.query("SELECT path FROM AgentReference WHERE agentId=?", arrayOf(id)).use { cursor ->
                 while (cursor.moveToNext()) cursor.getString(0)?.takeIf { it.isNotBlank() }?.let { paths += it }
             }
-            if (a.avatar.isNotBlank() && ('/' in a.avatar || '\\' in a.avatar)) paths += a.avatar
+            if (a.avatar.isNotBlank() && ('/' in a.avatar || '\\' in a.avatar)) {
+                val canonical = runCatching { File(a.avatar).canonicalFile }.getOrNull()
+                if (canonical != null && canonical.path.startsWith(mediaDir.path + File.separator)) paths += canonical.path
+            }
             memory.deleteOwner("AGENT", id)
             dao.delete(a)
         }
+        forgetChats(chatIds)
         paths.forEach { path ->
             val file = File(path)
             dev.flak.ai.network.ImageInput.evict(file)
@@ -354,7 +382,7 @@ constructor(
             .put("format", FORMAT_AGENT)
             .put("schemaVersion", SCHEMA)
             .put("name", a.name)
-            .put("avatar", a.avatar)
+            .put("avatar", a.avatar.takeUnless { '/' in it || '\\' in it }.orEmpty())
             .put("description", a.description)
             .put("instruction", a.instruction)
             .put("sections", JSONObject(a.sections.ifBlank { "{}" }))
@@ -377,7 +405,7 @@ constructor(
             Agent(
                 name = o.getString("name").ifBlank { ui(dev.flak.ai.R.string.owner_agent_default_name) },
                 instruction = o.optString("instruction"),
-                avatar = o.optString("avatar"),
+                avatar = o.optString("avatar").takeUnless { '/' in it || '\\' in it }.orEmpty(),
                 description = o.optString("description"),
                 sections = o.optJSONObject("sections")?.toString() ?: "{}",
                 model = localModel(o.optString("model")),

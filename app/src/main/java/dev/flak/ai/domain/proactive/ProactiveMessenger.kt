@@ -279,7 +279,9 @@ constructor(
             // The request took up to 90 s: if the user wrote (or a reply started) meanwhile, a «you have been
             // away» message would land in the middle of a live conversation. Deleted chats are skipped too.
             val latest = dao.recentHistory(conversation.id, 80).filter { it.role != "tool" }
-            if (dao.conversation(conversation.id) == null || conversation.id in engine.active.value ||
+            val liveConv = dao.conversation(conversation.id)
+            if (liveConv == null || liveConv.kind != ConversationType.CHARACTER || characters.character(character.id) == null ||
+                conversation.id in engine.active.value ||
                 (latest.lastOrNull { it.role == "user" }?.created ?: 0L) != pulse.lastUserAt || (latest.lastOrNull()?.created ?: 0L) != pulse.lastMessageAt) {
                 JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=chat_changed")
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHAT_CHANGED)

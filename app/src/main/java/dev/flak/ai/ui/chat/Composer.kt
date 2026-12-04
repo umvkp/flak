@@ -9,6 +9,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -166,7 +167,7 @@ fun Composer(state: ChatUiState, draft: String, draftGeneration: Int, actions: C
         Column(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
             AnimatedVisibility(state.attachments.isNotEmpty() || state.attaching, enter = fadeIn(motion.quick(140)), exit = fadeOut(motion.quick(100))) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(state.attachments, key = { it.value }, contentType = { "attachment" }) { a -> AttachmentPreview(a, { actions.onRemoveAttachment(a) }, Modifier.animateItem()) }
+                    itemsIndexed(state.attachments, key = { index, a -> "$index|${a.value}" }, contentType = { _, _ -> "attachment" }) { _, a -> AttachmentPreview(a, { actions.onRemoveAttachment(a) }, Modifier.animateItem()) }
                     if (state.attaching) item(key = "loading", contentType = "loading") {
                         Box(Modifier.size(64.dp).clip(RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.thumbnail)).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)

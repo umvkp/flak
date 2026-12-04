@@ -1701,7 +1701,8 @@ constructor(
                         )
                         val allowExplicitNegatives = dev.flak.ai.network.VeniceImages.isVenice(target.provider.baseUrl) ||
                             info.id.contains("uncensored", ignoreCase = true) ||
-                            info.id.contains("seedream-v5", ignoreCase = true)
+                            info.id.contains("seedream-v5", ignoreCase = true) ||
+                            info.id.contains("seedream-5", ignoreCase = true)
                         p.put("negative_prompt", CharacterImagePromptCompiler.defaultNegativePrompt(freckles, intimate, allowExplicitNegatives))
                     }
                 },

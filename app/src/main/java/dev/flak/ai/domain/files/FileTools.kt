@@ -45,7 +45,7 @@ object FileTools {
                 "Use it when the user asks for the conversation as a file (TXT, Markdown, JSON) — never paste the chat as text instead and never say a file was made unless this tool returned it. Formats: txt, md, json.",
             JSONObject("""{"type":"object","properties":{"format":{"type":"string","enum":["txt","md","json"]}},"required":["format"]}""")),
         ToolSpec(CREATE,
-            "Make a real file the user gets in the chat as an attachment (open, save, share). Formats: $formats. " +
+            "Make a real file the user gets in the chat as an attachment (open, save, share). Use ONLY when the user explicitly asks to create, generate, or save a file/document; NEVER call proactively or during ordinary conversation or reactions to photos. Formats: $formats. " +
                 "Documents (docx, pdf, rtf, html, md, txt): give `content` as Markdown — headings, lists, tables, **bold**, code — it is laid out in the format. " +
                 "Tables (xlsx, csv, tsv): give `sheets` = [{name, rows: [[cell, …], …]}]; a cell is a string (always text: «00123», «=x» stay text), a number, true/false, {\"date\":\"2026-10-26\"} or {\"formula\":\"SUM(B2:B4)\"} (formulas are calculated when the file is opened); or a Markdown table in `content`. " +
                 "json/xml/yaml: `content` is the file's exact text (JSON must be strict). DOC, XLS and PPTX cannot be made: offer DOCX or XLSX. " +

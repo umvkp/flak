@@ -145,7 +145,8 @@ object PhotoPromptAssembler {
         // negative; every other generator keeps the labelled layout below.
         // An edit keeps the labelled layout: its reference legend and the user's words say what changes on which image.
         val edit = spec.referenceLabels.any { it == "PREVIOUS_SHOT_TO_EDIT" } || spec.sourceGuide.isNotBlank()
-        if (spec.compact && phoneLook(spec) && !edit) {
+        val onlyIdentityRefs = spec.referenceLabels.all { it.startsWith("IDENTITY_") }
+        if (spec.compact && phoneLook(spec) && !edit && onlyIdentityRefs) {
             val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
             val bound = !environment && face >= 0 && spec.cast?.faceInFrame != false
             val out = buildString {
@@ -158,11 +159,11 @@ object PhotoPromptAssembler {
                     // Only a framing the brief or the request gave: FlaK's default «chest-up selfie» overrode a pose the brief gave (2026-12-03).
                     // A selfie seen from behind is shot on a self-timer: the brief's «front-camera selfie from behind» says it in those words.
                     val notFrontCamera = !frontCamera || rearShot || spec.cast?.takenBy == "SELF" && spec.request.capture != PhotoCapture.SELFIE
-                    physicalNormalized.composition.let { if (notFrontCamera) it.replace(Regex("(?iu)front[- ]camera\\s+selfie"), "photo on a self-timer") else it }
-                        .takeIf { it.isNotBlank() }?.let { append("Framing: ").append(cap(it, 45)).append(".\n") }
+                    val explicitFraming = physicalNormalized.composition.let { if (notFrontCamera) it.replace(Regex("(?iu)front[- ]camera\\s+selfie"), "photo on a self-timer") else it }.trim()
+                    if (explicitFraming.isNotBlank()) append("Framing: ").append(cap(explicitFraming, 45)).append(".\n")
                     projectedDelta.takeIf { it.isNotBlank() }?.let { append("Asked for: ").append(cap(it, 35)).append(".\n") }
                     // «зроби інакше» / "do it differently": the same moment, a new frame — said positively, so it is never the same shot.
-                    if (!spec.freshScene && !spec.moved && spec.shotRelation == ShotRelation.ANOTHER_FRAME)
+                    if (!spec.freshScene && !spec.moved && spec.shotRelation == ShotRelation.ANOTHER_FRAME && explicitFraming.isBlank())
                         append("A new frame of the same moment: another camera angle, a different pose and framing.\n")
                     // Its own line: recentPhotoExpressions reads it back so the next photo gets another face (PhotoExpressionTest).
                     if (spec.cast?.faceInFrame != false) cap(spec.expression, 10).takeIf { it.isNotBlank() }?.let { append("Expression: ").append(it).append(".\n") }
@@ -209,7 +210,7 @@ object PhotoPromptAssembler {
     internal fun phoneLook(spec: PhotoShotSpec): Boolean =
         spec.natural && spec.presetStyle == null && RequestedStyle.words(spec.style) == null && spec.style !in setOf("CINEMATIC", "EDITORIAL")
 
-    private val HANGING_WORD = Regex("(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|from|by)$")
+    private val HANGING_WORD = Regex("(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|from|by|is|are|was|were|coming|falling|illuminating|lighting|showing|casting|streaming|filtering|spilling|resting|leaning|sitting|standing|lying|wearing|holding|splayed)$")
     private val UNDRESSED = Regex("(?iu)^(none|nothing|bare)\\b|\\b(naked|nude|undressed|topless|no\\s+clothes|nothing\\s+on)\\b")
 
     /** [text] in at most [words] words, whole when it fits; a cut value never ends on a hanging word. */
@@ -228,32 +229,41 @@ object PhotoPromptAssembler {
      * [Light + Context/Background], [Skin & Hair], [Camera look]. What is hers and what was asked goes whole; only the background is
      * kept short. Nothing negative: the generator draws the words it reads.
      */
-    /** Seedream's first words when her face reference travels: the reference decides who she is. */
-    internal const val REFERENCE_BINDING = "Exact same person from the reference photo, preserving identical facial features, proportions, hair, and skin tone."
+    /** Seedream's first words when the face reference travels: the reference decides who they are. */
+    internal const val REFERENCE_BINDING = "The same person as in the reference photo: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
 
     /** Her skin as a phone camera sees it: live micro-detail, one tone from face to body. */
-    internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin with fine natural pores, subtle peach fuzz, soft natural sheen on cheekbones, " +
-        "crisp individual eyebrow and hair strands, uniform skin tone across face, neck, and body, sharp high-resolution photography"
+    internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin with fine natural pores, subtle peach fuzz, faint natural unevenness and small creases of real skin, " +
+        "individual eyebrow and hair strands, one natural skin tone across face, neck, and body, natural human anatomy and proportions"
 
-    /** A phone's honest light and optics: one light over her and the room, the background sharp, the frame a little imperfect. */
-    internal const val SEEDREAM_CAMERA = "ambient indoor or natural daylight seamlessly lighting face, body, and background, slightly imperfect casual framing, " +
-        "26mm smartphone wide lens, deep depth of field, clear sharp everyday background, slight iPhone JPEG grain"
+    /** A phone's honest light and optics: one light over the subject and the room, the background sharp, the frame a little imperfect. */
+    internal const val SEEDREAM_CAMERA = "only the scene's own existing light, falling on the person and the room alike, uneven, with real shadows, dim places staying dim, " +
+        "slightly imperfect casual framing, 26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, slight iPhone JPEG grain"
 
     private val HAIR_COLOUR = Regex("(?iu)\\b(?:(?:dark|light|ash|golden|honey|platinum|strawberry|dirty|deep|jet)[- ]?)?(?:blonde?|brunette|brown|black|red|auburn|ginger|chestnut|copper|grey|gray|silver|fair)(?:-haired)?\\b\\s*")
     private val WITH_TRAITS = Regex("(?iu)\\s+with\\s+.*$")
+    private val INDOOR_OR_ENCLOSED_PLACE = Regex("(?iu)\\b(room|kitchen|bedroom|bathroom|hallway|apartment|flat|house|home|car|cafe|restaurant|bar|office|gym|studio|shower|bath|tub|bed|park|street|courtyard|garden|balcony|hall|lobby|elevator|shop|store)\\b")
 
     private fun StringBuilder.appendSeedreamCaption(spec: PhotoShotSpec, environment: Boolean, mirror: Boolean, frontCamera: Boolean, rearShot: Boolean, scene: VisualScene,
         bound: Boolean = false) {
-        // «a grey fabric sofa in her living room» is a thing in a room: «on/at …», never «in a sofa».
-        val place = cap(scene.location, 8).let { when { it.isBlank() || PLACE_PREPOSITION.containsMatchIn(it) -> it; Regex("(?iu)^(a|an|the)\\s").containsMatchIn(it) -> "at $it"; else -> "in $it" } }
-        val light = cap(scene.lighting, 6)
+        // «a grey fabric sofa in her living room» is a thing in a room: «on/at …», never «in a sofa»; «a living room» is «in a living room».
+        val place = cap(scene.location, 8).let {
+            val head = it.split(Regex("(?iu),|\\s+(?:in|at|on|by|with|near)\\s+"), limit = 2).first()
+            when {
+                it.isBlank() || PLACE_PREPOSITION.containsMatchIn(it) -> it
+                INDOOR_OR_ENCLOSED_PLACE.containsMatchIn(head) -> "in $it"
+                Regex("(?iu)^(a|an|the)\\s").containsMatchIn(it) -> "at $it"
+                else -> "in $it"
+            }
+        }
+        val light = cap(scene.lighting, 12)
         val around = cap(scene.nearbyObjects, 4)
         val background = listOf(place, light, around).filter { it.isNotBlank() }.joinToString(", ")
         if (environment) {
             append("Candid iPhone photo")
             spec.request.scene.takeIf { it.isNotBlank() }?.let { append(" of ").append(cap(it, 14)) }
             if (background.isNotBlank()) append(", ").append(background)
-            append("; unedited iPhone main-camera photo, natural phone HDR.\n")
+            append("; unedited iPhone main-camera photo, the place's own light.\n")
             return
         }
         val selfTimer = !mirror && (rearShot && spec.request.capture == PhotoCapture.SELFIE ||
@@ -273,7 +283,11 @@ object PhotoPromptAssembler {
             val action = cap(scene.action, 16)
             if (action.isNotBlank()) add(action)
             cap(scene.posture, 16).takeIf { it.isNotBlank() && !action.contains(it, ignoreCase = true) }?.let { add(it) }
-            cap(scene.held, 6).removePrefix("holding ").takeIf { it.isNotBlank() && none { a -> a.contains(it, ignoreCase = true) } }?.let { add("holding $it") }
+            cap(scene.held, 6)
+                .replace(Regex("(?iu)^(?:holding|held)\\s+"), "")
+                .trim()
+                .takeIf { it.isNotBlank() && !Regex("(?iu)^(up|in|out|at|near|to|toward|towards|front|above|below|by)\\b").containsMatchIn(it) && none { a -> a.contains(it, ignoreCase = true) } }
+                ?.let { add("holding $it") }
             cap(scene.physical, 10).takeIf { it.isNotBlank() }?.let { add(it) }
             cap(scene.clothing, 30).takeIf { it.isNotBlank() }?.let { add(if (UNDRESSED.containsMatchIn(it)) it else "wearing $it") }
         }
@@ -282,13 +296,13 @@ object PhotoPromptAssembler {
         // Live check 2026-12-03: a mirror selfie with her reference came as two of her side by side; one person and her reflection.
         if (mirror) append(", phone in hand, she is alone, only her own reflection in the mirror")
         append("; ").append(background.ifBlank { "the place's own light" })
-        val hair = cap(scene.hair, 6).let { if (bound) it.replace(HAIR_COLOUR, "").replace(Regex("\\s+"), " ").trim().trimStart(',', ' ') else it }
+        val hair = cap(scene.hair, 10).let { if (bound) it.replace(HAIR_COLOUR, "").replace(Regex("\\s+"), " ").trim().trimStart(',', ' ') else it }
         append("; ").append(hair.takeIf { Regex("(?iu)\\b(hair|bun|ponytail|braid|strands|curls|clip)\\b").containsMatchIn(it) } ?: "loose flyaway hair strands")
         // The user, 2026-12-03: clean healthy skin; a character whose saved look has freckles or another tone keeps them.
         // Her tone comes from the reference (or her look); freckles only when her saved look has them.
         val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
         append(", ").append(if (freckles) SEEDREAM_SKIN.replace("freckle-free skin with fine natural pores", "skin with fine natural pores and her natural freckles") else SEEDREAM_SKIN)
-        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo, natural phone HDR")
+        append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
         append(", ").append(SEEDREAM_CAMERA).append(".\n")
     }

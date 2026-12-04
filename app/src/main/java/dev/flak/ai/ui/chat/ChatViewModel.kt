@@ -2262,6 +2262,11 @@ constructor(
             // The replaced reply's state, positions and topics go with it.
             c.characterId?.let { continuity.forgetReplies(it, replaced) }
             replaced.forEach { dao.delete(it) }
+            replaced.forEach { m ->
+                jobDao.deleteForMessage(m.id)
+                val imgs = runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                visual.forgetDeletedMessage(c.id, m.id, imgs)
+            }
         }
         val imageTurn = history.getOrNull(lastUser)?.meta?.let { runCatching { JSONObject(it).optString("mode") }.getOrNull() } == "image"
         val settings = chatSettings().let { s -> avoidHost?.let { s.copy(rawParameters = dev.flak.ai.domain.ProviderRouting.ignoring(s.rawParameters, it)) } ?: s }
@@ -2273,15 +2278,19 @@ constructor(
         if (session.current.value?.let { dao.conversation(it) }?.kind == ConversationType.ROOM) return@withLock
         val (provider, model) = textModel()
         val c = ensureConversation()
+        if (c.id in engine.active.value) return@withLock
         // The reply being continued: a stopped or broken one stays out of later requests (ContextAssembler) unless this
         // turn names it, or the model was asked to go on with a text it never saw.
         val history = dao.history(c.id)
         val sinceReset = history.indexOfLast { it.role == Message.CONTEXT_RESET }.let { if (it >= 0) history.drop(it + 1) else history }
         val unfinished = sinceReset.lastOrNull { it.role == "assistant" }
             ?.takeIf { it.status in setOf(GenerationState.Cancelled.name, GenerationState.Failed.name) && it.text.isNotBlank() }
-        dao.save(Message(conversationId = c.id, role = "user", text = str(R.string.chat_vm_continue_prompt),
-            meta = unfinished?.let { JSONObject().put(dev.flak.ai.domain.context.CONTINUES_META, it.id).toString() } ?: "{}"))
-        engine.generate(c, provider, model, chatSettings())
+        val msg = Message(conversationId = c.id, role = "user", text = str(R.string.chat_vm_continue_prompt),
+            meta = unfinished?.let { JSONObject().put(dev.flak.ai.domain.context.CONTINUES_META, it.id).toString() } ?: "{}")
+        dao.save(msg)
+        if (engine.generate(c, provider, model, chatSettings()) == null) {
+            dao.delete(msg)
+        }
     } }
 
     /** Edits a user message in place and regenerates from there. */
@@ -2301,6 +2310,7 @@ constructor(
         c.characterId?.let { id -> continuity.forgetReplies(id, removed) }
         if (idx >= 0) removed.forEach { dao.delete(it) } else dao.deleteFrom(c.id, message.created)
         removed.forEach { m ->
+            jobDao.deleteForMessage(m.id)
             visual.forgetDeletedMessage(c.id, m.id, runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
         }
         dao.save(message.copy(id = uid(), text = text, created = System.currentTimeMillis()))

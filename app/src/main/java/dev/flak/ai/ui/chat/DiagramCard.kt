@@ -55,6 +55,7 @@ internal fun parseMermaidFlowchart(raw: String): ParsedDiagram? {
         if (rawLabel != null) {
             val (title, sub) = cleanText(rawLabel)
             if (title.isNotBlank()) nodes[id] = DiagramNode(id, title, sub)
+            else nodes.getOrPut(id) { DiagramNode(id, id) }
         } else if (id !in nodes) {
             nodes[id] = DiagramNode(id, id)
         }
@@ -115,7 +116,7 @@ internal fun parseMermaidFlowchart(raw: String): ParsedDiagram? {
 
 @Composable
 internal fun MermaidDiagramCard(raw: String) {
-    val parsed = remember(raw) { parseMermaidFlowchart(raw) }
+    val parsed = remember(raw) { runCatching { parseMermaidFlowchart(raw) }.getOrNull() }
     if (parsed == null) {
         CodeBlock("mermaid", raw)
         return

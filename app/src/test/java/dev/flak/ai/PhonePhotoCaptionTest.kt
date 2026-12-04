@@ -101,7 +101,9 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("crisp individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, deep depth of field, clear sharp everyday background") && prompt.contains("seamlessly lighting face, body, and background") && prompt.contains("JPEG grain"))
+        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("JPEG grain"))
+        // A face lit evenly in a dark room and beauty sheen read as AI (backup 2026-12-04): none of it.
+        assertFalse(prompt, Regex("(?i)seamlessly lighting|sheen on cheekbones|high-resolution|phone HDR|Exact same person").containsMatchIn(prompt))
         // Any other generator keeps the labelled layout.
         assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }
@@ -110,5 +112,35 @@ class PhonePhotoCaptionTest {
         val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
         assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
         assertTrue(prompt, prompt.contains("Style: cinematic photograph"))
+    }
+
+    @Test fun seedreamPromptFixesGenderPlaceHeldAndMixedRefs() {
+        assertFalse(PhotoPromptAssembler.REFERENCE_BINDING.contains("woman", ignoreCase = true))
+        assertFalse(Regex("(?i)\\bher\\b").containsMatchIn(PhotoPromptAssembler.SEEDREAM_CAMERA))
+
+        val livingRoom = spec(
+            "SELFIE",
+            VisualScene(
+                location = "a living room",
+                clothing = "a warm sweater",
+                lighting = "daylight from a window",
+                action = "taking a selfie",
+                heldObjects = "held up in front of her",
+            ),
+            PhotoCast(others = "", takenBy = "SELF", composition = "chest-up selfie, camera at eye level", person = "a 22-year-old woman"),
+            refs = listOf("IDENTITY_PRIMARY_FACE"),
+        ).copy(freshScene = false, shotRelation = dev.flak.ai.domain.visual.ShotRelation.ANOTHER_FRAME)
+        val livingPrompt = PhotoPromptAssembler.render(livingRoom)
+        assertTrue(livingPrompt, livingPrompt.contains("in a living room"))
+        assertFalse(livingPrompt, livingPrompt.contains("at a living room"))
+        assertFalse(livingPrompt, livingPrompt.contains("holding held"))
+        assertFalse(livingPrompt, livingPrompt.contains("A new frame of the same moment: another camera angle"))
+        assertTrue(livingPrompt, livingPrompt.contains("natural human anatomy and proportions"))
+
+        // Z3-01: mixed refs (identity + scene/user) fall back to the labelled layout with References: legend.
+        val mixed = livingRoom.copy(referenceLabels = listOf("IDENTITY_PRIMARY_FACE", "PREVIOUS_SHOT_SCENE_ONLY"))
+        val mixedPrompt = PhotoPromptAssembler.render(mixed)
+        assertTrue(mixedPrompt, mixedPrompt.startsWith("Subject: Character 3"))
+        assertTrue(mixedPrompt, mixedPrompt.contains("References: 1=character identity, 2=previous scene only"))
     }
 }

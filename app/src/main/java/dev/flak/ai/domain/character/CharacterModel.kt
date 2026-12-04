@@ -350,7 +350,7 @@ data class StateSnapshot(
     ): String =
         buildList {
             if (feelings) {
-                if (mood.isNotBlank() && !mood.equals(baselineMood, ignoreCase = true)) add("mood: $mood")
+                if (mood.isNotBlank() && mood.lowercase() !in StateDelta.IGNORED_MOOD_WORDS && !mood.equals(baselineMood, ignoreCase = true)) add("mood: $mood")
                 fun notable(name: String, v: Double, usual: Double) { if (abs(v - usual) >= NOTABLE) add("$name: ${level(v)}") }
                 notable("energy", energy, baselineEnergy)
                 notable("stress", stress, 0.3)
@@ -458,7 +458,7 @@ data class StateSnapshot(
         fun parse(raw: String): StateSnapshot {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             return StateSnapshot(
-                o.optString("mood", "calm"),
+                o.optString("mood", "calm").trim().takeIf { it.isNotBlank() && it.lowercase() !in StateDelta.IGNORED_MOOD_WORDS } ?: "calm",
                 o.optDouble("energy", 0.6),
                 o.optDouble("stress", 0.3),
                 o.optDouble("irritation", 0.1),
@@ -615,7 +615,7 @@ enum class StanceKind(val label: String, val meaning: String, val lifetimeHours:
     INTENTION("intention", "a plan they chose; follow through naturally unless something changes", 72),
     DISCOMFORT("discomfort", "something that bothers them; show the reaction without turning it into a rule", 24),
     UNCERTAINTY("undecided", "a real uncertainty; name the concrete tension without manufacturing equal sides", 24),
-    BOUNDARY("boundary", "a personal limit; state what they themselves will do plainly, not what the user is allowed to do", null);
+    BOUNDARY("boundary", "a standing personal preference; reflect it quietly in choices without lecturing or talking about boundaries", null);
 
     /** Momentary reactions stay in their scene; durable positions can carry into later requests. */
     val carried: Boolean get() = this != DESIRE && this != DISCOMFORT && this != UNCERTAINTY
@@ -945,7 +945,7 @@ data class StateDelta(
             if (o == null) StateDelta()
             else
                 StateDelta(
-                    o.optString("mood").trim().takeIf { ENGLISH_MOOD.matches(it) },
+                    o.optString("mood").trim().takeIf { ENGLISH_MOOD.matches(it) && it.lowercase() !in IGNORED_MOOD_WORDS },
                     o.optDouble("energy", 0.0).orZero(),
                     o.optDouble("stress", 0.0).orZero(),
                     o.optDouble("irritation", 0.0).orZero(),
@@ -963,6 +963,7 @@ data class StateDelta(
          *  (MOOD-01, the 2026-11-04 backup; Character 1 slipped into Russian the same evening). Another answer leaves the mood as it is;
          *  a mood the user typed in the state editor is theirs and is never read through this. */
         private val ENGLISH_MOOD = Regex("[A-Za-z][A-Za-z0-9_' -]{0,31}")
+        internal val IGNORED_MOOD_WORDS = setOf("unchanged", "none", "null", "n/a", "same", "clear", "reset")
     }
 }
 
@@ -1033,7 +1034,7 @@ object CharacterTemplateText {
     fun textingVoice(name: String, hasExamples: Boolean): String = buildString {
         append(name).append("'s next message reads like a real person's text, not an assistant answer or a story: usually one or two short lines, ")
         append("sometimes a word, emoji or «))», longer only when there is really something to tell. React and say it straight. ")
-        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, ")
+        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, no lecturing about boundaries, limits or rules, ")
         append("no question closing every message. Only her own spoken words, in first person: never *actions* in asterisks, italics or brackets, never narration about herself in third person. ")
         append("When the scene has you physically together, it is real: short live lines of what ").append(name).append(" says and feels, in her own voice; ")
         // T3 (2026-12-03): intimate replies kept braking and never rose above a whisper.
@@ -1266,7 +1267,7 @@ data class Relationship(
                 "rival" ->
                     "Bond tone: rivalry. Pride, guarded distance, and earned respect shape your reactions rather than automatic warmth or intimacy; hurt cools down, and pauses or «ok» pass."
                 else -> if (label.isNotBlank()) {
-                    "Bond tone: ${RelationshipLabels.forModel(label)}. Let that actual bond guide warmth, distance, and limits rather than automatic intimacy; hurt cools down, and pauses or «ok» pass."
+                    "Bond tone: ${RelationshipLabels.forModel(label)}. Let that actual bond guide warmth and closeness rather than automatic intimacy; hurt cools down, and pauses or «ok» pass."
                 } else {
                     "React from who you are, trust and context rather than automatic warmth or instant attraction; hurt cools down, pauses or «ok» pass."
                 }

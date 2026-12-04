@@ -209,7 +209,14 @@ constructor(
             // transaction for the draft: an attachment the chat or the Library added meanwhile stays.
             val id = runCatching { creator.ensure().conversation.id }.getOrElse { notices.post(it.message.orEmpty()); return@launch }
             dao.editDraftAttachments(id) { raw ->
-                JSONArray(raw).put(JSONObject().put("name", File(image.path).name).put("value", "${image.mime}|${image.path}")).toString()
+                val arr = JSONArray(raw)
+                val value = "${image.mime}|${image.path}"
+                val alreadyPresent = (0 until arr.length()).any { i ->
+                    val item = arr.opt(i)
+                    (item as? JSONObject)?.optString("value") == value || item == value
+                }
+                if (alreadyPresent || arr.length() >= dev.flak.ai.ui.chat.ChatViewModel.MAX_IMAGES) arr.toString()
+                else arr.put(JSONObject().put("name", File(image.path).name).put("value", value)).toString()
             }
         }
 

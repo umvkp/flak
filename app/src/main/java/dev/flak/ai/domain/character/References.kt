@@ -187,9 +187,9 @@ data class IdentitySet(
             // Explicit PRIMARY always leads; otherwise prefer the highest native face resolution so a sharp
             // close portrait beats a small blurry JPEG as images[0], breaking ties by manual order.
             val tagged = photos.filter { ReferenceTag.FACE in it.tagList && hasFace(it) }
+                .let { f -> f.filterNot(generated).ifEmpty { f } }
                 .let { f -> f.filter { it.inDefaultSet }.ifEmpty { f } }
                 .sortedWith(compareBy<CharacterReference>({ if (it.role == "PRIMARY") 0 else 1 }, { -faceScore(it) }, { it.sortOrder }, { it.created }))
-                .let { f -> f.filterNot(generated).ifEmpty { f } }
             val untagged = photos.filter { r -> r.inDefaultSet && r.tagList.all { it == ReferenceTag.OTHER } }
             val faces = tagged.ifEmpty { listOfNotNull(untagged.firstOrNull { hasFace(it) }) }
             val body = photos.filter { r -> r.tagList.any { it == ReferenceTag.BODY || it == ReferenceTag.ANATOMY } && r !in faces }
