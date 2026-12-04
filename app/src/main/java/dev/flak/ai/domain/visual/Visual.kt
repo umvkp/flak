@@ -1540,7 +1540,16 @@ constructor(
         // over; the previous scene (outfit, place, activity — including whatever an earlier roleplay
         // or a refused request put there) only when the user asks to continue it.
         // route() gives every turn of the user its reading (continuesScene); the rest (her own photo) reads the words alone.
-        val continueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
+        val requestedContinueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
+        val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
+        val requestAt = user?.created ?: System.currentTimeMillis()
+        val sinceAfterLastPhoto = if (lastPhotoAt > 0L) {
+            dao.recentHistory(scope.conversation.id, 200)
+                .filter { (it.role == "user" || it.role == "assistant") && it.created > lastPhotoAt && it.created < (user?.created ?: Long.MAX_VALUE) }
+        } else emptyList()
+        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
+            OutfitContinuity.gapEnded(lastPhotoAt, sinceAfterLastPhoto.map { it.created }, requestAt)
+        val continueScene = requestedContinueScene && !timeGapEnded
         trace.sceneContinuation = continueScene
         val storedPhoto = if (continueScene && selection.explicit && selection.primary?.snapshotId?.isNotBlank() == true)
             VisualScene.from(runCatching { JSONObject(selection.primary.context) }.getOrDefault(JSONObject()))
@@ -1560,7 +1569,6 @@ constructor(
         // current one (rc.42 12:49: «у Анюхи вдома (ліжко/диван)» from 11:03 put her on the bed right after her photo on the
         // sofa; the user, 2026-10-17: «старий світ не перекриває новіше доставлене фото», IMG-39). What the user said about
         // places and whose they are stays.
-        val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
         // After a pause the scene set before it is not now either (CTX-10).
         val lastMessageAt = dao.recentHistory(scope.conversation.id, 6).filter { it.id != user?.id && (it.role == "user" || it.role == "assistant") && it.created < (user?.created ?: Long.MAX_VALUE) }
             .maxOfOrNull { it.created } ?: 0L
@@ -1572,14 +1580,6 @@ constructor(
         // undressed at 23:41, six hours of night, and «[приватна репліка вилучена]» at 06:02 put her in bed in the jacket and scarf. With the user's
         // permission (docs/PHOTO_FREEZE.md): «одяг попереднього кадру не переходить через паузу понад 3 години і коли розмова його
         // змінила». Only the clothing: identity, and the place by the scene's own rules, are unchanged.
-        val requestAt = user?.created ?: System.currentTimeMillis()
-        val sinceAfterLastPhoto = if (lastPhotoAt > 0L) {
-            dao.recentHistory(scope.conversation.id, 200)
-                .filter { (it.role == "user" || it.role == "assistant") && it.created > lastPhotoAt && it.created < (user?.created ?: Long.MAX_VALUE) }
-        } else emptyList()
-        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
-            OutfitContinuity.gapEnded(lastPhotoAt, sinceAfterLastPhoto.map { it.created }, requestAt)
-        val effectiveContinueScene = continueScene && !timeGapEnded
         val stored = when {
             timeGapEnded -> VisualScene()
             storedPhoto.clothing.isNotBlank() && lastPhotoAt > 0L ->
@@ -1617,7 +1617,7 @@ constructor(
         // The word list only decides whether a bare request buys a brief of its own. A brief made anyway reads the whole
         // exchange: «лягла на ліжко на живіт», «прозорий одяг» name no listed garment, room or light, and after her photo by
         // the window «Скидай фото» came standing by the window again (Pixel 10, 2026-10-14, Character 1, Seedream 4.5).
-        val briefAnyway = continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState
+        val briefAnyway = continueScene || timeGapEnded || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState
         val exchange = if (briefAnyway) conversation else conversation.takeUnless { TurnConstraints.aboutCharacter(Speakers.exchange(it)).isEmpty }.orEmpty()
         var source = "tool"
         var change = ""
@@ -1668,17 +1668,17 @@ constructor(
                     // «Скинь фото» takes it up and a request with its own words says what it wants.
                     val plan = toolArgs?.let(::characterPlan) ?: if (replay == null && routed.intent == ImageIntent.CHARACTER_PHOTO &&
                         (routed.takesUpOffer ?: barePhotoRequest(userText))) (mediaItem(scope, user) as? MediaItem.Offered)?.takeIf { it.held }?.scene.orEmpty() else ""
-                    val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate || plan.isNotBlank()))
+                    val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || timeGapEnded || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate || plan.isNotBlank()))
                         briefTarget?.let {
                             val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
                             val recentSnapshots = visual.snapshots(scope.conversation.id, limit = 6).filter { s -> s.created > resetAt }
                             val priorExpressions = recentPhotoExpressions(
                                 snapshots = recentSnapshots,
-                                storedEmotional = if (effectiveContinueScene) stored.emotional else "",
+                                storedEmotional = if (continueScene) stored.emotional else "",
                             )
-                            val priorShots = recentPhotoShots(recentSnapshots, limit = 4)
+                            val priorShots = recentPhotoShots(recentSnapshots.filter { s -> ImageIntent.of(s.intent).isCharacter }, limit = 4)
                             val started = System.currentTimeMillis()
-                            compileScene(character, user, stored, world, it, effectiveContinueScene, priorPhotoType, effectiveLiveQuote, exchange = exchange,
+                            compileScene(character, user, stored, world, it, continueScene, priorPhotoType, effectiveLiveQuote, exchange = exchange,
                                 characterPlan = plan, recentExpressions = priorExpressions, recentShots = priorShots).also { briefMs = System.currentTimeMillis() - started }
                         }
                         else null }
@@ -3013,6 +3013,7 @@ object PoseWords {
                 .replace(Regex("(?i)\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b"), "$1 in view")
                 .replace(Regex("(?i)\\s*\\b(presenting|on display|for him|for the viewer)\\b"), "")
             t = t.replace(Regex("(?i)\\b(undressed)([,;]?\\s+undressed)+\\b"), "$1")
+                .replace(Regex("(?i)\\s*\\band\\s*(?=$|[,;])"), "")
                 .replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")
             if (t != v) o.put(key, t)
         }
