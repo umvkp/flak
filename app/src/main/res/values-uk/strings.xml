@@ -131,4 +131,6 @@
     <string name="chat_animate_photo">Оживити</string>
     <string name="video_model_no_image_input">Модель %1$s підтримує лише text-to-video і не може зберегти зовнішність із фото. Оберіть модель image-to-video або reference-to-video.</string>
     <string name="video_source_missing">Оригінальний файл фото недоступний.</string>
+    <string name="images_draft_already_attached">Це зображення вже додано до чернетки чату</string>
+    <string name="images_draft_limit_reached">У чернетці чату вже максимум вкладень (%1$d)</string>
 </resources>

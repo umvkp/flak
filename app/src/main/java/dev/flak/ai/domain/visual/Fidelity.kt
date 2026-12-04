@@ -78,11 +78,15 @@ object ReferenceModes {
         "$F(одяг|вбрання|образ|аутфіт|outfit|clothes)\\s+(як|з|from|like)|такий\\s+(самий\\s+)?(одяг|образ)|same (outfit|clothes)|" +
             "(?<![\\p{L}])(?:вдягн\\p{L}*|одягн\\p{L}*|надінь\\p{L}*|примір\\p{L}*|наден\\p{L}*|пример\\p{L}*)\\s+(?:цю|це|оцю|оце|таку|таке|эту|это)|" +
             "(?:wear|put\\s+on|try\\s+on)\\s+(?:this|that|these)\\b|" +
-            "(?<![\\p{L}])(?:оця|отака|ця|така)\\s+(?:як\\s+на\\s+фото|маєч\\p{L}*|майк\\p{L}*|футболк\\p{L}*|сукн\\p{L}*|спідниц\\p{L}*|шорт\\p{L}*|куртк\\p{L}*|кофт\\p{L}*|блуз\\p{L}*|білизн\\p{L}*)|" +
+            "(?<![\\p{L}])(?:оця|отака|ця|така)\\s+(?:маєч\\p{L}*|майк\\p{L}*|футболк\\p{L}*|сукн\\p{L}*|спідниц\\p{L}*|шорт\\p{L}*|куртк\\p{L}*|кофт\\p{L}*|блуз\\p{L}*|білизн\\p{L}*|купальн\\p{L}*|топ\\p{L}*|ліф\\p{L}*|трус\\p{L}*|піжам\\p{L}*|халат\\p{L}*|светр\\p{L}*|худі|джинс\\p{L}*|штани|брюк\\p{L}*)|" +
+            "(?:^|[.!?]\\s+)(?:отака|оця)\\s+як\\s+на\\s+фото(?![\\p{L}])|" +
             "(?<![\\p{L}])оця(?![\\p{L}])[^\\n]{0,40}(?<![\\p{L}])цю\\s+хочу(?![\\p{L}])",
     )
     private val scene = Regex("$F(фон|місце|сцена|обстановка|інтер.?єр|background|setting|place)\\s+(як|з|from|like)|same (background|setting|place|room)")
-    private val pose = Regex("$F(поза|позу|pose)\\s+(як|з|from|like)|same pose|(повтори|повторити|залиш|збережи|та\\s+сама|ту\\s+саму|така\\s+ж|таку\\s+ж|тільки|лише|only|keep|copy|repeat)\\s+(\\p{L}+\\s+)?(поз[\\p{L}]*|pose)")
+    private val pose = Regex(
+        "$F(поз\\p{L}*|pose)\\s+(?:(?:була|буде|была|будет)\\s+)?(?:(?:о?так[ау]|такая|такую)\\s+)?(як|з|from|like)|same pose|" +
+            "(повтори|повторити|залиш|збережи|та\\s+сама|ту\\s+саму|така\\s+ж|таку\\s+ж|тільки|лише|only|keep|copy|repeat)\\s+(\\p{L}+\\s+)?(поз[\\p{L}]*|pose)",
+    )
     private val poseLikeRef = Regex(
         "$F(?<![\\p{L}])(?:зроби\\s+(?:таке\\s+ж|таку\\s+ж|отаку|отаке)|(?:покажи\\s+)?(?:таке\\s+ж\\s+(?:фото|світлин\\p{L}*|знімок)|отак[уе]?\\s*\\)?$)|same\\s+shot|like\\s+this\\s+(?:photo|picture|pose))(?![\\p{L}])",
     )
@@ -116,7 +120,7 @@ object ReferenceModes {
         if (pose.containsMatchIn(text)) picked += listOf(ReferenceRole.POSE, ReferenceRole.FRAMING)
         if (style.containsMatchIn(text)) picked += ReferenceRole.STYLE
         if (useFace.containsMatchIn(text)) picked += ReferenceRole.IDENTITY
-        if (picked.isEmpty() && poseLikeRef.containsMatchIn(text)) picked += listOf(ReferenceRole.POSE, ReferenceRole.FRAMING, ReferenceRole.OUTFIT)
+        if (picked.isEmpty() && characterHasOwnReferences && poseLikeRef.containsMatchIn(text)) picked += listOf(ReferenceRole.POSE, ReferenceRole.FRAMING, ReferenceRole.OUTFIT)
         if (picked.isEmpty()) picked += ReferenceRole.FULL
         // The character's own references anchor the face; an attached photo sets everything else.
         if (characterHasOwnReferences && !useFace.containsMatchIn(text)) picked -= ReferenceRole.IDENTITY

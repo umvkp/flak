@@ -943,7 +943,8 @@ constructor(
         // it often made the paid extraction due every turn; the regular cadence still covers it.
         val cue = Regex("(?iu)(запам.ятай|remember|мій улюблен|моя улюблен|my favou?rite|(?:я люблю|i love|i like)(?![^\\p{L}]*(?:тебе|тебя|вас|you|u|ya)(?![\\p{L}]))|мене звати|my name|я живу|i live|мій день народження|my birthday|я працюю|i work)")
         val emotionalCue = Regex("(?iu)(?<![\\p{L}])(вибач\\p{L}*|пробач\\p{L}*|прост[иь]\\p{L}*|sorry|apologiz\\p{L}*|образ\\p{L}*|обид\\p{L}*|боляче|больно|не\\s+хочу|не\\s+зараз|зупинис\\p{L}*|остановис\\p{L}*|помирим\\p{L}*|сварк\\p{L}*|ссор\\p{L}*)(?![\\p{L}])")
-        val agreementCue = Regex("(?iu)(?<![\\p{L}])(домовил\\p{L}*|домовим\\p{L}*|домовля\\p{L}*|обіця\\p{L}*|пообіця\\p{L}*|не\\s+забуд\\p{L}*|не\\s+забув\\p{L}*|наречен\\p{L}*|давай\\s+(?:завтра|ввечері|увечері|пізніше|зустрін\\p{L}*|підем\\p{L}*|зробим\\p{L}*|будем\\p{L}*)|буду\\s+чекати|договорил\\p{L}*|обеща\\p{L}*|пообеща\\p{L}*|we\\s+agreed|i\\s+promise|promise\\s+me|don'?t\\s+forget|let'?s\\s+meet)(?![\\p{L}])")
+        val userAgreementCue = Regex("(?iu)(?<![\\p{L}])(домовил\\p{L}*|домовим\\p{L}*|домовля\\p{L}*|обіця\\p{L}*|пообіця\\p{L}*|не\\s+забуд\\p{L}*|не\\s+забув\\p{L}*|давай\\s+(?:завтра|ввечері|увечері|пізніше|зустрін\\p{L}*|підем\\p{L}*|зробим\\p{L}*|будем\\p{L}*)|буду\\s+чекати|договорил\\p{L}*|обеща\\p{L}*|пообеща\\p{L}*|we\\s+agreed|i\\s+promise|promise\\s+me|don'?t\\s+forget|let'?s\\s+meet)(?![\\p{L}])")
+        val replyAgreementCue = Regex("(?iu)(?<![\\p{L}])(домовил\\p{L}*|домовим\\p{L}*|договорил\\p{L}*|давай\\s+(?:завтра|ввечері|увечері|пізніше|зустрін\\p{L}*|підем\\p{L}*|зробим\\p{L}*)|we\\s+agreed|let'?s\\s+meet)(?![\\p{L}])")
         val transitionCue = dev.flak.ai.domain.context.CharacterWorld.TRANSITION_CUE.containsMatchIn(lastUserText) ||
             dev.flak.ai.domain.context.CharacterWorld.TRANSITION_CUE.containsMatchIn(lastReplyText)
         // The reply right after a failed or refused media action is judged while it is the latest
@@ -953,7 +954,7 @@ constructor(
         // A reply that declines the user is judged while it is the latest one (DeclineCue): judged up
         // to four turns later, an unrecognised refusal was replayed as the character's line meanwhile.
         return afterMediaFailure || afterDecline || transitionCue || userTurnsSinceLast >= 4 || cue.containsMatchIn(lastUserText) ||
-            (userTurnsSinceLast >= 1 && (agreementCue.containsMatchIn(lastUserText) || agreementCue.containsMatchIn(lastReplyText))) ||
+            (userTurnsSinceLast >= 1 && (userAgreementCue.containsMatchIn(lastUserText) || replyAgreementCue.containsMatchIn(lastReplyText))) ||
             (userTurnsSinceLast >= 2 && emotionalCue.containsMatchIn(lastUserText))
     }
 

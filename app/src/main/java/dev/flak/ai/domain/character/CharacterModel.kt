@@ -457,8 +457,10 @@ data class StateSnapshot(
 
         fun parse(raw: String): StateSnapshot {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            val rawMood = if (o.has("mood")) o.optString("mood").trim() else "calm"
+            val parsedMood = rawMood.takeIf { it.isNotBlank() && it.lowercase() !in StateDelta.IGNORED_MOOD_WORDS }.orEmpty()
             return StateSnapshot(
-                o.optString("mood", "calm").trim().takeIf { it.isNotBlank() && it.lowercase() !in StateDelta.IGNORED_MOOD_WORDS } ?: "calm",
+                parsedMood,
                 o.optDouble("energy", 0.6),
                 o.optDouble("stress", 0.3),
                 o.optDouble("irritation", 0.1),

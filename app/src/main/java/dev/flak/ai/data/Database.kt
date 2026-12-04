@@ -641,6 +641,15 @@ interface LumaDao {
     )
     suspend fun recentHistory(id: String, limit: Int): List<Message>
 
+    /** User and assistant messages strictly between [afterCreated] and [beforeCreated] after the last `/clear`. */
+    @Query(
+        "SELECT * FROM Message WHERE conversationId=:id AND role IN ('user','assistant') " +
+            "AND created > :afterCreated AND created < :beforeCreated " +
+            "AND rowid > COALESCE((SELECT MAX(rowid) FROM Message WHERE conversationId=:id AND role='context_reset'), 0) " +
+            "ORDER BY created, rowid"
+    )
+    suspend fun turnsBetween(id: String, afterCreated: Long, beforeCreated: Long): List<Message>
+
     /** Latest user message after the chat's last `/clear`, unaffected by intervening tool rows. */
     @RewriteQueriesToDropUnusedColumns
     @Query(

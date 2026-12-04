@@ -131,4 +131,6 @@
     <string name="chat_animate_photo">Animate</string>
     <string name="video_model_no_image_input">%1$s is a text-to-video model and cannot keep identity from a photo. Pick an image-to-video or reference-to-video model.</string>
     <string name="video_source_missing">Original photo file is unavailable.</string>
+    <string name="images_draft_already_attached">This image is already attached to the chat draft</string>
+    <string name="images_draft_limit_reached">Chat draft already has the maximum number of attachments (%1$d)</string>
 </resources>

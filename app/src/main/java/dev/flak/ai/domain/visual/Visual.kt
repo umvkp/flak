@@ -1544,11 +1544,12 @@ constructor(
         val requestedContinueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
         val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
         val requestAt = user?.created ?: System.currentTimeMillis()
+        val keepsTheShot = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || routed.shotRelation == ShotRelation.SAME_SHOT ||
+            routed.shotRelation == ShotRelation.EDIT || MultimodalIntentRouter.continues(userText)
         val sinceAfterLastPhoto = if (lastPhotoAt > 0L) {
-            dao.recentHistory(scope.conversation.id, 200)
-                .filter { (it.role == "user" || it.role == "assistant") && it.created > lastPhotoAt && it.created < (user?.created ?: Long.MAX_VALUE) }
+            dao.turnsBetween(scope.conversation.id, lastPhotoAt, user?.created ?: Long.MAX_VALUE)
         } else emptyList()
-        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
+        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && !keepsTheShot && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
             OutfitContinuity.gapEnded(lastPhotoAt, sinceAfterLastPhoto.map { it.created }, requestAt)
         val continueScene = requestedContinueScene && !timeGapEnded
         trace.sceneContinuation = continueScene
@@ -1560,8 +1561,6 @@ constructor(
         // after Gemini Argon's review). «Фото при денному освітленні» after a full-length frame went full length again in a dark
         // storeroom (21:28 on 8.5.7): a scene that goes on is no request for the same kind of shot. Which words continue the shot
         // is MultimodalIntentRouter.continues's, its one owner.
-        val keepsTheShot = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || routed.shotRelation == ShotRelation.SAME_SHOT ||
-            routed.shotRelation == ShotRelation.EDIT || MultimodalIntentRouter.continues(userText)
         val priorPhotoType = if (continueScene && keepsTheShot) selection.primary?.context?.let { runCatching { JSONObject(it).optString("photoType") }.getOrNull() }?.takeIf { it.isNotBlank() } else null
         // Older model-authored dialogue is not a source of image-scene truth; a new photo reads only the exchange since the
         // previous photo (exchangeSinceLastPhoto), as the story the request refers to. Explicit user world facts travel
@@ -2579,17 +2578,33 @@ internal object SceneClock {
     var zone: () -> java.time.ZoneId = java.time.ZoneId::systemDefault
 }
 
-/** Explicit natural/indoor lighting cue derived from the current device clock and season so night photos never invent morning/daylight sun. */
+/** Explicit natural/indoor lighting cue derived from the current device clock and seasonal sunrise/sunset so night photos don't invent daylight. */
 internal fun dayPartLightGuidance(now: Long, zone: java.time.ZoneId): String {
     val at = java.time.Instant.ofEpochMilli(now).atZone(zone)
-    val hour = at.hour
-    val winter = at.monthValue in setOf(11, 12, 1, 2)
+    val minuteOfDay = at.hour * 60 + at.minute
+    val (sunrise, sunset) = when (at.monthValue) {
+        1 -> 465 to 990
+        2 -> 425 to 1040
+        3 -> 370 to 1090
+        4 -> 360 to 1190
+        5 -> 310 to 1240
+        6 -> 285 to 1275
+        7 -> 305 to 1260
+        8 -> 345 to 1215
+        9 -> 390 to 1155
+        10 -> 435 to 1085
+        11 -> 430 to 975
+        else -> 470 to 960
+    }
     return when {
-        hour >= 20 || hour < 6 || (winter && (hour >= 17 || hour < 7)) ->
-            " It is NIGHT / AFTER DARK right now — NEVER draw daylight, sunlight, morning sun, or bright sunlit windows; light the scene ONLY with realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or dark night streetlights outside."
-        hour in 6..8 -> " It is early morning right now — soft cool morning light or indoor lamp."
-        hour in 9..16 -> " It is daytime right now — natural daylight appropriate to the place and weather."
-        else -> " It is evening right now — low fading evening light or warm indoor lamps."
+        minuteOfDay >= sunset + 25 || minuteOfDay < sunrise - 25 ->
+            " It is dark outside right now (night / after dark) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or night streetlights outside rather than daylight, sunlight, or bright sunlit windows."
+        minuteOfDay in (sunrise - 25)..(sunrise + 90) ->
+            " It is early morning right now — soft cool morning light or indoor lamp, unless the latest message asks for another time of day."
+        minuteOfDay in (sunset - 90)..(sunset + 24) ->
+            " It is evening right now — low fading evening light or warm indoor lamps, unless the latest message asks for another time of day."
+        else ->
+            " It is daytime right now — natural daylight appropriate to the place and weather, unless the latest message asks for another time of day."
     }
 }
 

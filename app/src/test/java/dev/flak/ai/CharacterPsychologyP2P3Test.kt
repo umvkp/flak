@@ -355,6 +355,9 @@ class CharacterPsychologyP2P3Test {
         assertFalse(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Вибач мені, будь ласка"))
         assertTrue(continuity.extractionDue(userTurnsSinceLast = 2, lastUserText = "Вибач мені, будь ласка"))
         assertFalse(continuity.extractionDue(userTurnsSinceLast = 2, lastUserText = "Що на вечерю?"))
+        assertFalse(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Моя наречена приїде"))
+        assertFalse(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Ок", lastReplyText = "Обіцяю, котику, не забудь"))
+        assertTrue(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Не забудь купити каву"))
         assertTrue(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Ок", lastReplyText = "Домовились, вдягатиму частіше)"))
     }
 

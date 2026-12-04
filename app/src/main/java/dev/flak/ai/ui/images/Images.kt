@@ -208,6 +208,7 @@ constructor(
             // The shared chat creation (temporary chat, chosen settings, an owner chat being made) and one
             // transaction for the draft: an attachment the chat or the Library added meanwhile stays.
             val id = runCatching { creator.ensure().conversation.id }.getOrElse { notices.post(it.message.orEmpty()); return@launch }
+            var notice: String? = null
             dao.editDraftAttachments(id) { raw ->
                 val arr = JSONArray(raw)
                 val value = "${image.mime}|${image.path}"
@@ -215,9 +216,23 @@ constructor(
                     val item = arr.opt(i)
                     (item as? JSONObject)?.optString("value") == value || item == value
                 }
-                if (alreadyPresent || arr.length() >= dev.flak.ai.ui.chat.ChatViewModel.MAX_IMAGES) arr.toString()
-                else arr.put(JSONObject().put("name", File(image.path).name).put("value", value)).toString()
+                when {
+                    alreadyPresent -> {
+                        notice = dev.flak.ai.data.AppLanguageSettings.text(context, R.string.images_draft_already_attached)
+                        null
+                    }
+                    arr.length() >= dev.flak.ai.ui.chat.ChatViewModel.MAX_IMAGES -> {
+                        notice = dev.flak.ai.data.AppLanguageSettings.text(
+                            context,
+                            R.string.images_draft_limit_reached,
+                            dev.flak.ai.ui.chat.ChatViewModel.MAX_IMAGES,
+                        )
+                        null
+                    }
+                    else -> arr.put(JSONObject().put("name", File(image.path).name).put("value", value)).toString()
+                }
             }
+            notice?.let { notices.post(it) }
         }
 
     /** Saves a copy into Pictures/FlaK via MediaStore (no storage permission needed). */

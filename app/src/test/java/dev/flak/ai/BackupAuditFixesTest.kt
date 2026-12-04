@@ -29,6 +29,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,9 +42,11 @@ class BackupAuditFixesTest {
             assertNull("Expected null mood delta for $ignored", delta.mood)
 
             val snap = StateSnapshot.parse(JSONObject().put("mood", ignored).toString())
-            assertEquals("calm", snap.mood)
+            assertEquals("", snap.mood)
+            assertFalse(snap.describe(baselineMood = "cheerful").contains("mood:"))
             assertFalse(StateSnapshot(mood = ignored).describe().contains("mood:"))
         }
+        assertEquals("calm", StateSnapshot.parse("{}").mood)
         assertEquals("playful", StateDelta.parse(JSONObject().put("mood", "playful")).mood)
         assertTrue(StateSnapshot(mood = "playful").describe().contains("mood: playful"))
     }
@@ -160,16 +163,26 @@ class BackupAuditFixesTest {
         assertTrue(shots[1].contains("framing: full-length candid shot"))
     }
 
-    @Test fun dayPartLightGuidanceEnforcesNightInDecemberEveningAndDayAtNoon() {
+    @Test fun dayPartLightGuidanceFollowsSeasonAndAllowsExplicitTimeOverride() {
         val zone = ZoneId.of("Europe/Kyiv")
-        val nightMs = ZonedDateTime.of(2026, 12, 4, 20, 45, 0, 0, zone).toInstant().toEpochMilli()
-        val nightGuide = dayPartLightGuidance(nightMs, zone)
-        assertTrue(nightGuide, nightGuide.contains("NIGHT / AFTER DARK") && nightGuide.contains("NEVER draw daylight, sunlight"))
+        val decNightMs = ZonedDateTime.of(2026, 12, 4, 20, 45, 0, 0, zone).toInstant().toEpochMilli()
+        val decNightGuide = dayPartLightGuidance(decNightMs, zone)
+        assertTrue(decNightGuide, decNightGuide.contains("night / after dark") && decNightGuide.contains("unless"))
+        assertFalse(decNightGuide, decNightGuide.contains("NEVER"))
 
-        val dayMs = ZonedDateTime.of(2026, 12, 4, 13, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val dayGuide = dayPartLightGuidance(dayMs, zone)
-        assertTrue(dayGuide, dayGuide.contains("daytime"))
-        assertFalse(dayGuide, dayGuide.contains("NIGHT"))
+        val decAfternoonDarkMs = ZonedDateTime.of(2026, 12, 4, 16, 30, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(dayPartLightGuidance(decAfternoonDarkMs, zone).contains("night / after dark"))
+
+        val decNoonMs = ZonedDateTime.of(2026, 12, 4, 13, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(dayPartLightGuidance(decNoonMs, zone).contains("daytime"))
+
+        val juneEveningMs = ZonedDateTime.of(2026, 6, 15, 20, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val juneEveningGuide = dayPartLightGuidance(juneEveningMs, zone)
+        assertTrue(juneEveningGuide, juneEveningGuide.contains("evening"))
+        assertFalse(juneEveningGuide, juneEveningGuide.contains("night / after dark"))
+
+        val juneLateAfternoonMs = ZonedDateTime.of(2026, 6, 15, 18, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(dayPartLightGuidance(juneLateAfternoonMs, zone).contains("daytime"))
     }
 
     @Test fun referenceModesIsolateTryOnOutfitAndPoseFromStudioOrDaylight() {
@@ -177,10 +190,21 @@ class BackupAuditFixesTest {
         assertEquals(listOf(ReferenceRole.OUTFIT), ReferenceModes.of("Оця дашуль. Я цю хочу", characterHasOwnReferences = true))
         assertEquals(listOf(ReferenceRole.OUTFIT), ReferenceModes.of("Отака як на фото тільки рожева в тебе", characterHasOwnReferences = true))
 
-        val poseCopy = ReferenceModes.of("Зайчик зроби таке ж фото", characterHasOwnReferences = true)
-        assertTrue(poseCopy.containsAll(listOf(ReferenceRole.POSE, ReferenceRole.FRAMING, ReferenceRole.OUTFIT)))
-        assertFalse(ReferenceRole.LIGHTING in poseCopy)
-        assertFalse(ReferenceRole.SCENE in poseCopy)
+        assertEquals(
+            listOf(ReferenceRole.POSE, ReferenceRole.FRAMING),
+            ReferenceModes.of("хочу щоб поза була така як на фото", characterHasOwnReferences = true),
+        )
+        val hairstyleRoles = ReferenceModes.of("зачіска така як на фото", characterHasOwnReferences = true)
+        assertNotEquals(listOf(ReferenceRole.OUTFIT), hairstyleRoles)
+        assertTrue(ReferenceRole.POSE in hairstyleRoles && ReferenceRole.SCENE in hairstyleRoles)
+
+        val charPoseCopy = ReferenceModes.of("Зайчик зроби таке ж фото", characterHasOwnReferences = true)
+        assertTrue(charPoseCopy.containsAll(listOf(ReferenceRole.POSE, ReferenceRole.FRAMING, ReferenceRole.OUTFIT)))
+        assertFalse(ReferenceRole.LIGHTING in charPoseCopy)
+        assertFalse(ReferenceRole.SCENE in charPoseCopy)
+
+        val genericFull = ReferenceModes.of("Зроби таке ж фото", characterHasOwnReferences = false)
+        assertEquals(ReferenceRole.FULL, genericFull)
     }
 
     @Test fun seedreamCaptionIncludesTimeAndCleansNoise() {

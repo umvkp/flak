@@ -15,5 +15,11 @@ class StageDirectionsTest {
         assertEquals("Ти ж знаєш, що я не хочу\nТільки не заставляй", StageDirections.strip("(видихаючи, ще тремтячи) Ти ж знаєш, що я не хочу\n(обережно облизуючи) Тільки не заставляй"))
         assertEquals("Ти моя радість", StageDirections.strip("(притискаюсь до тебе) Ти моя радість"))
         assertEquals("(якщо чесно) мені подобається", StageDirections.strip("(якщо чесно) мені подобається"))
+        assertEquals("(Чесно кажучи, я сумувала) але все ок", StageDirections.strip("(Чесно кажучи, я сумувала) але все ок"))
+        assertEquals("(Nothing new) ok", StageDirections.strip("(Nothing new) ok"))
+        assertEquals("(huge day) wow", StageDirections.strip("(huge day) wow"))
+        assertEquals("okay", StageDirections.strip("(sighing softly) okay"))
+        val codeWithParens = "fun foo(x: Int) {\n    bar(x)\n}"
+        assertEquals(codeWithParens, StageDirections.strip(codeWithParens))
     }
 }
