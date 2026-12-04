@@ -1528,8 +1528,8 @@ class MediaRecoveryTest {
             assertFalse("requested anatomy must not be forbidden", body.contains("never describe the face or body"))
             assertFalse("no forced sexualised register", body.contains("plain explicit words and never softened"))
             assertTrue("the scene is still photographic", body.contains("photographic scene"))
-            assertTrue("worded as a photographer describes a shot", body.contains("concrete visual words describing the pose, framing, light, camera angle and visible anatomy"))
-            assertTrue("the register changes, never what is shown", body.contains("never euphemize, cover it, crop it out, or swap"))
+            assertTrue("worded as a photographer describes a shot", body.contains("the way a photographer describes a candid shot"))
+            assertTrue("the register changes, never what is shown", body.contains("never cover it, crop it out, or swap"))
             assertTrue("a part named is the part changed", body.contains("change only that and keep the rest she wears"))
             assertTrue("the composition names the shot size, the camera's distance and height", body.contains("the shot size and camera viewpoint the latest message asks for") && body.contains("its distance") && body.contains("its height"))
             assertTrue("the light the place really has (IMG-81)", body.contains("the light the place really has at that time, its source, direction and quality") && body.contains("never light set up for her"))
@@ -1544,7 +1544,7 @@ class MediaRecoveryTest {
             assertTrue("the camera taking the photo is never a held object", body.contains("the phone or camera taking this photo is never one of them"))
             // rc.28 (the user: «Бриф rc.15 + точність»): the whole-figure default is gone.
             // The user, 2026-10-16: «повертай у бриф правило rc.17–rc.22 … і не роздягати, коли я не прошу».
-            assertTrue("undress as what the camera sees, not a state or a display", body.contains("describe undress, naked skin and exposed anatomy directly as the camera sees them") && body.contains("write clothing unambiguously as undressed"))
+            assertTrue("undress as what the camera sees, not a state or a display", body.contains("describe undress as what the camera sees in that moment, never as a raw state or a display") && body.contains("write clothing unambiguously as undressed"))
             assertTrue("a place alone never undresses her", body.contains("a place alone (the shower, the bath, the bed) never undresses her"))
             assertFalse("no whole-figure default", body.contains("the whole figure or three-quarters"))
         }

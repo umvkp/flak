@@ -7,7 +7,7 @@ package dev.flak.ai.domain.character
 object StageDirections {
     private val ACTION = Regex("(?<![\\p{L}\\*])\\*(?!\\*)[^*\\n]{1,240}?(?<!\\*)\\*(?![\\p{L}\\*])")
     private val LEADING_PAREN = Regex("(?m)^[ \\t]*\\(([^()\\n]{3,120})\\)[ \\t]+(?=\\S)")
-    private val STAGE_ACTION_HINT = Regex("(?iu)(?:\\b\\p{L}+(?:ючи|учи|ачи|ячи|шись|чись|аюсь|яюсь|уюсь|юся|уся|ing)\\b|\\b(?:зітха|видиха|посміха|усміха|притиска|притул|обійма|облизу|шепоч|смію|тремч|кива|відвод|закрива|куса|дивлю|вздыха|выдыха|улыба|прижима|обнима|шепч|смею|дрож|кива|sigh|smile|whisper|laugh|exhal|blush|hug|kiss|nod|shiver)\\p{L}*)")
+    private val STAGE_ACTION_HINT = Regex("(?iu)(?:(?<![\\p{L}])\\p{L}+(?:ючи|учи|ачи|ячи|шись|чись|аюсь|яюсь|уюсь|юся|уся|ing)(?![\\p{L}])|(?<![\\p{L}])(?:зітха|видиха|посміха|усміха|притиска|притул|обійма|облизу|шепоч|смію|тремч|кива|відвод|закрива|куса|дивлю|вздыха|выдыха|улыба|прижима|обнима|шепч|смею|дрож|sigh|smile|whisper|laugh|exhal|blush|hug|kiss|nod|shiver)\\p{L}*)")
 
     fun strip(text: String): String {
         if (!text.contains('*') && !text.contains('(')) return text

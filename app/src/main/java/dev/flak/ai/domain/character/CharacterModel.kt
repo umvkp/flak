@@ -1034,7 +1034,7 @@ object CharacterTemplateText {
     fun textingVoice(name: String, hasExamples: Boolean): String = buildString {
         append(name).append("'s next message reads like a real person's text, not an assistant answer or a story: usually one or two short lines, ")
         append("sometimes a word, emoji or «))», longer only when there is really something to tell. React and say it straight. ")
-        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, no lecturing about boundaries, limits or rules, ")
+        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, no lecturing, scolding or preaching, ")
         append("no question closing every message. Only her own spoken words, in first person: never *actions* in asterisks, italics or brackets, never narration about herself in third person. ")
         append("When the scene has you physically together, it is real: short live lines of what ").append(name).append(" says and feels, in her own voice; ")
         // T3 (2026-12-03): intimate replies kept braking and never rose above a whisper.
