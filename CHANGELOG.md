@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.3.27]
+
+### Fixed
+- Time-of-day lighting alignment in character photos: added explicit `dayPartLightGuidance` in `Visual.compileScene`, forwarded `scene.time` in Seedream compact captions (`PhotoPromptAssembler`), and prevented attached try-on outfit (`"Вдягни цю"`, `"Оця ... цю хочу"`, `"Отака як на фото"`) and pose-copy references from inheriting white studio backgrounds, daytime/morning lighting, or `[evening, night]` avoid tokens into evening/night photos.
+- Selfie physical framing & anatomy: bounded front-camera selfies to realistic arm's-length framing (shoulders/chest down to at most stomach/waist, routing full-body/reclining/rear asks to `MIRROR`/`FULL_BODY`/`PORTRAIT`), restored observational photographer wording and `PoseWords.inCameraWords` (avoiding shower trigger refusals), added full-body/3-4/unposed-tousled variety and `recentPhotoShots`, enforced two-arm placement, and reset downstream `continueScene` flags on 3+ hour gaps (`OutfitContinuity.gapEnded`).
+- Memory & character chat: shortened `ContinuityEngine.extractionDue` lag on promises/agreements (`agreementCue` at 1 turn) and strengthened `open_loops` agreement/plan capture; removed intrusive "boundary" framing and `"unchanged"` mood noise while preserving model-independence contracts; gated proactive `create_file`.
+- Stability & Seedream 5 Pro / 5.5 improvements: added `ParamSpec.Toggle` `seed` support on repeated shots, `seedream-5` explicit negative support on generic and character paths, fixed `Owners.deleteCharacter`/`deleteAgent` race/path traversal (`Z2-01`), `ChatViewModel` retry/continue cleanup, `ProactiveMessenger` detached chat guard, Mermaid empty-node crash (`Z6-01`), Composer duplicate attachment crash (`Z6-02`), `IdentitySet` ref priority (`Z3-03`), and Unicode stage-direction stripping (`Z3-06`).
+
 ## [9.3.26]
 
 ### Fixed
