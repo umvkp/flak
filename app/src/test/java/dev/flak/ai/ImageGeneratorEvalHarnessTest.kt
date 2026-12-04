@@ -17,7 +17,8 @@ class ImageGeneratorEvalHarnessTest {
     @Test
     fun allGeneratorsAndScenesProduceDistinctPromptsWithShorterPhoneNatural() {
         val gens = ImageGeneratorEvalPrompts.defaultGenerators()
-        assertEquals(5, gens.size)
+        assertEquals(4, gens.size)
+        assertTrue(gens.none { it.id == "qwen/qwen-image-3-pro" })
         assertEquals(3, ImageGeneratorEvalPrompts.SCENES.size)
         assertTrue(gens.any { it.id == "bytedance-seed/seedream-5-5" })
 
