@@ -769,8 +769,9 @@ class MediaRecoveryTest {
         // IMG-67: one brief — its display words are said in the camera's words in its own answer, never by asking it again.
         assertEquals("one brief", 1, briefs.size)
         val prompt = imageBodies().last().getString("prompt")
-        // 9.3.16 removes hidden display-word & close-up crop rewriting so requested scene wording reaches the provider directly.
-        assertTrue("the same photo: $prompt", prompt.contains("her bare bottom exposed"))
+        // Restored observational photographer wording: raw state/display words («nothing on», «exposed», «for him») rewrite into camera words.
+        assertTrue("the same photo: $prompt", prompt.contains("undressed, her bare bottom visible"))
+        assertFalse("display triggers rewritten: $prompt", prompt.contains("exposed") || prompt.contains("for him"))
 
         briefAnswer = """{"photo_type":"PORTRAIT","location":"bathroom","composition":"shot from in front and slightly above at a three-quarter angle, close enough to frame her from the mid-back down to the hips","clothing":"undressed in the bath","face_in_frame":true,"others_in_frame":"","taken_by":"USER"}"""
         val before = bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") }
@@ -1839,4 +1840,5 @@ class MediaRecoveryTest {
 // 9.3.22 (IMG-172, 2026-12-01, user «дозволяю змінювати заморожені файли» after Pixel 10 backup & 1.jpg/2.jpg audit): natural age-matched living skin and candid natural-focus camera style without forced pores/vellus/oversharpening, strip eyes/skin and facial features alongside hair/face when a face reference is in frame, and prioritize explicit adult profile age (`80db3c76...` -> `9208f71d...`).
 // 9.3.23 (IMG-173, 2026-12-02, user «дозволяю змінювати всі файли» after 9.3.22 backup & cross-generator audit): raw 28mm ambient-light candid realism without beauty-filter gloss, real fine pores + ambient nose/cheek sheen + subtle under-eye creases, early Expression slot with anti-clone fallback, face-ref legend decoupling expression/gaze/tilt/pose, 0.70 face_strength lock, and clean FLUX negation stripping (`9208f71d...` -> `74234a77...`).
 // 9.3.24 (IMG-174, 2026-12-02, user «так давай роби але врахуй щоб міміка була не однаковою» / «персонажу більше 18 років»): cross-scene recentPhotoExpressions memory (up to 3 distinct prior expressions across new scenes, cleared on /clear), positive non-smile candid fallback eliminating negation blindness, eye-level adult camera framing, and grounded-hand guidance (`74234a77...` -> `7cf6fc93...`).
-private const val FROZEN_PHOTO_FINGERPRINT = "7cf6fc93e7386216099f506f28bc7af1ea5d673b0f35c78ef582c26bad563ddb"
+// 9.3.27 (2026-12-04, user «Це необхідно зробити» + «жива людина не може постійно бути на дивані і в одному одязі»): restored observational photographer Language/Undress wording and PoseWords.inCameraWords rewrite (avoiding shower trigger refusals), relaxed tight chest-up default to full-body/3-4/candid framing variety, added unposed/tousled everyday realism, grounded two-arm placement, and time-gap stale-scene reset (`7cf6fc93...` -> `25e08e7d...`).
+private const val FROZEN_PHOTO_FINGERPRINT = "25e08e7d24178fa6e79e30205cee9b7a5654a10b7861c426eab71ce16a1e3629"
