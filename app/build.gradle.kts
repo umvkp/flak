@@ -190,7 +190,7 @@ dependencies {
     testImplementation("androidx.work:work-testing:2.10.5")
     testImplementation(platform("androidx.compose:compose-bom:2026.06.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.75.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.79.0")
     testImplementation("com.google.dagger:hilt-android-testing:2.57.2")
     kspTest("com.google.dagger:hilt-android-compiler:2.57.2")
     testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
