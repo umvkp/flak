@@ -257,8 +257,12 @@ object PhotoPromptAssembler {
             }
         }
         val light = cap(scene.lighting, 12)
-        val around = cap(scene.nearbyObjects, 4)
-        val background = listOf(place, light, around).filter { it.isNotBlank() }.joinToString(", ")
+        val time = cap(scene.time, 4).takeIf {
+            it.isNotBlank() && !it.equals("not applicable", ignoreCase = true) &&
+                !it.equals("none", ignoreCase = true) && !light.contains(it, ignoreCase = true)
+        }.orEmpty()
+        val around = cap(scene.nearbyObjects, 4).takeUnless { it.equals("none", ignoreCase = true) }.orEmpty()
+        val background = listOf(place, time, light, around).filter { it.isNotBlank() }.joinToString(", ")
         if (environment) {
             append("Candid iPhone photo")
             spec.request.scene.takeIf { it.isNotBlank() }?.let { append(" of ").append(cap(it, 14)) }
@@ -282,13 +286,24 @@ object PhotoPromptAssembler {
             if (rearShot && spec.cast?.faceInFrame == false) add("seen from behind")
             val action = cap(scene.action, 16)
             if (action.isNotBlank()) add(action)
-            cap(scene.posture, 16).takeIf { it.isNotBlank() && !action.contains(it, ignoreCase = true) }?.let { add(it) }
+            cap(scene.posture, 16)
+                .replace(Regex("(?iu)\\s+(?:with|holding)\\s+none\\b.*$"), "")
+                .trim()
+                .takeIf { it.isNotBlank() && !action.contains(it, ignoreCase = true) }
+                ?.let { add(it) }
             cap(scene.held, 6)
                 .replace(Regex("(?iu)^(?:holding|held)\\s+"), "")
                 .trim()
-                .takeIf { it.isNotBlank() && !Regex("(?iu)^(up|in|out|at|near|to|toward|towards|front|above|below|by)\\b").containsMatchIn(it) && none { a -> a.contains(it, ignoreCase = true) } }
+                .takeIf {
+                    it.isNotBlank() &&
+                        !Regex("(?iu)^(none|nothing|n/a|not applicable|empty)$").containsMatchIn(it) &&
+                        !Regex("(?iu)^(up|in|out|at|near|to|toward|towards|front|above|below|by)\\b").containsMatchIn(it) &&
+                        none { a -> a.contains(it, ignoreCase = true) }
+                }
                 ?.let { add("holding $it") }
-            cap(scene.physical, 10).takeIf { it.isNotBlank() }?.let { add(it) }
+            cap(scene.physical, 10)
+                .takeIf { it.isNotBlank() && !Regex("(?iu)\\b(skin\\s+texture|skin\\s+tone|visible\\s+pores|freckle)").containsMatchIn(it) }
+                ?.let { add(it) }
             cap(scene.clothing, 30).takeIf { it.isNotBlank() }?.let { add(if (UNDRESSED.containsMatchIn(it)) it else "wearing $it") }
         }
         append(shot).append(" of ").append(spec.name.trim().ifBlank { "the character" })
@@ -307,7 +322,7 @@ object PhotoPromptAssembler {
         append(", ").append(SEEDREAM_CAMERA).append(".\n")
     }
 
-    private val PLACE_PREPOSITION = Regex("(?iu)^(in|at|on|by|inside|outside|near|under|behind|beside|in front of)\\b")
+    private val PLACE_PREPOSITION = Regex("(?iu)^(in|at|on|by|inside|outside|indoors|outdoors|against|over|through|near|under|behind|beside|in front of)\\b")
 
     private fun StringBuilder.appendIdentitySection(
         spec: PhotoShotSpec,
@@ -549,7 +564,7 @@ object PhotoPromptAssembler {
     }
 
     private val WIDER_OR_LOWER_FRAMING = Regex(
-        "(?iu)\\b(waist[- ]up|(?:three[- ]quarter|3/4)\\s+(?:shot|view|length|body|figure|framing)|full[- ]?(?:body|length)|hips|buttocks|bottom|thighs|knees|legs|feet|from\\s+behind|mirror\\s+selfie)\\b"
+        "(?iu)\\b(stomach[- ]up|belly[- ]up|midriff|waist[- ]up|(?:three[- ]quarter|3/4)\\s+(?:shot|view|length|body|figure|framing)|full[- ]?(?:body|length)|hips|buttocks|bottom|thighs|knees|legs|feet|from\\s+behind|mirror\\s+selfie)\\b"
     )
     private val TIGHT_UPPER_FRAMING = Regex(
         "(?iu)\\b(chest[- ]up|shoulders[- ]up|head\\s+and\\s+shoulders|face\\s+and\\s+shoulders|close[- ]up\\s+(?:selfie|portrait))\\b"

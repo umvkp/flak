@@ -350,10 +350,12 @@ class CharacterPsychologyP2P3Test {
         assertFalse(GoalEvaluator.grounded("yes", listOf("yes, sure")))
         assertTrue(GoalEvaluator.grounded("працюю інженером у Львові", lines))
 
-        // ContinuityEngine.extractionDue cuts lag from 4 to 2 user turns on emotional rupture/repair cues.
+        // ContinuityEngine.extractionDue cuts lag from 4 to 2 user turns on emotional rupture/repair cues,
+        // and to 1 user turn when an explicit agreement or promise appears.
         assertFalse(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Вибач мені, будь ласка"))
         assertTrue(continuity.extractionDue(userTurnsSinceLast = 2, lastUserText = "Вибач мені, будь ласка"))
         assertFalse(continuity.extractionDue(userTurnsSinceLast = 2, lastUserText = "Що на вечерю?"))
+        assertTrue(continuity.extractionDue(userTurnsSinceLast = 1, lastUserText = "Ок", lastReplyText = "Домовились, вдягатиму частіше)"))
     }
 
     @Test fun proactiveAttachmentScalingLocalPreGateAndClearResetWorkAsDesigned() = runBlocking {

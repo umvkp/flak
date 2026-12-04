@@ -866,7 +866,7 @@ object CharacterImagePromptCompiler {
         // Reuse it only when the user actually asks for the same shot.
         if (repeatShot) when (val seed = info.param("seed")) {
             is ParamSpec.Range -> o.put("seed", (Math.floorMod(characterId.hashCode().toLong(), (seed.max - seed.min + 1).toLong().coerceAtLeast(1)) + seed.min.toLong()))
-            is ParamSpec.Free -> o.put("seed", Math.floorMod(characterId.hashCode().toLong(), 2_147_483_647L))
+            is ParamSpec.Toggle, is ParamSpec.Free -> o.put("seed", Math.floorMod(characterId.hashCode().toLong(), 2_147_483_647L))
             else -> Unit
         }
         return o

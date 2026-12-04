@@ -1398,7 +1398,8 @@ constructor(
             val intimate = dev.flak.ai.domain.character.CharacterImagePromptCompiler.isIntimateFrame(styled.clothing, styled.action, styled.subject, userText)
             val allowExplicitNegatives = dev.flak.ai.network.VeniceImages.isVenice(target.provider.baseUrl) ||
                 info.id.contains("uncensored", ignoreCase = true) ||
-                info.id.contains("seedream-v5", ignoreCase = true)
+                info.id.contains("seedream-v5", ignoreCase = true) ||
+                info.id.contains("seedream-5", ignoreCase = true)
             params.put("negative_prompt", dev.flak.ai.domain.character.CharacterImagePromptCompiler.defaultNegativePrompt(freckles = false, intimate = intimate, allowExplicitNegatives = allowExplicitNegatives))
         }
         val wanted = routed.count.coerceIn(1, 4)
@@ -2263,7 +2264,7 @@ constructor(
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
                 // IMG-145 (the user's reference photos, 2026-11-15): the brief was told «the light the place really has at that time» and
                 // never the time — at 07:10 every frame of a fresh chat came as a lamp-lit evening, dim and soft. The photo is taken now.
-                append(dev.flak.ai.domain.context.localTimeLine(SceneClock.now(), SceneClock.zone())).append(" The photo is taken now: its time and light are this hour's (daylight by day, the place's lamps after dark) unless the latest message or the recent exchange puts the moment at another time. Match outdoor and commute clothing to the current date's season (in late autumn and winter months — November through March — dress her in warm seasonal clothes such as trousers/jeans, sweater and coat/jacket rather than shorts, mini-skirts or bare legs, unless the user explicitly asks otherwise).\n")
+                append(dev.flak.ai.domain.context.localTimeLine(SceneClock.now(), SceneClock.zone())).append(dayPartLightGuidance(SceneClock.now(), SceneClock.zone())).append(" The photo is taken now: its time and light are this hour's (daylight by day, only indoor lamps/night darkness after dark) unless the latest message or the recent exchange explicitly puts the moment at another time. Match outdoor and commute clothing to the current date's season (in late autumn and winter months — November through March — dress her in warm seasonal clothes such as trousers/jeans, sweater and coat/jacket rather than shorts, mini-skirts or bare legs, unless the user explicitly asks otherwise).\n")
                 // The current scene is where the story is now (rc.30, the user: «Character 1 може описувати, що вона з тобою на кухні в
                 // халаті, але генерувати фото в душі»). The stored scene is the previous photo's; it used to stay the base unless the
                 // latest message pointed at a change, so a story that had moved on was photographed where the last photo was.
@@ -2284,7 +2285,7 @@ constructor(
                 // backup 05:08, the briefs of 21:25–21:32 wrote «three-quarter angle», «slightly above eye level» and the phone in her
                 // pose and hands, and three of four selfies came as her seen from the side taking one.
                 append("Capture semantics: SELFIE is a front-camera self-capture. An ordinary photo OF the character is PORTRAIT unless the user specifically asks for a selfie. Holding a phone in the scene does not make a photo a selfie. ")
-                append("A SELFIE that is not a mirror shot is the front camera's own view: the camera close in front of her, at about her eye level, her face and shoulders toward it in a close-up or chest-up shot — never a view of her from the side, from behind or from a distance while she holds a phone; the phone that takes it is in none of activity, posture, held_objects and change. A selfie in a mirror is photo_type MIRROR, never SELFIE: her reflection with the phone in it.\n")
+                append("A SELFIE that is not a mirror shot is the front camera's own view with real arm's-length smartphone physics: the camera close in front of her at about eye level, framing from her face/shoulders/chest down to at most her stomach/waist (never legs, feet, full-body, side views or rear views on a handheld front camera); if the requested pose or reference needs full-body, knees-up, full lying posture or a rear angle, choose MIRROR, FULL_BODY or PORTRAIT (mirror selfie, self-timer or unseen camera) instead of cropping it into a chest-up selfie; the phone that takes a front selfie is in none of activity, posture, held_objects and change. A selfie in a mirror is photo_type MIRROR, never SELFIE: her reflection with the phone in it.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. When the latest message rejects or corrects something wrong in the previous photo (wrong outfit, wrong seat/side, «не так»), mark shot_relation ANOTHER_FRAME (never SAME_SHOT). EDIT means modify the existing image. Model-authored prose from before the previous photo is not scene truth; the recent exchange below is the current scene unless the user corrected it.\n")
                 // A place changes only by a turn in the story: a robe or a towel is no reason to move her from the kitchen to the shower.
                 append("Location: the place stays the current scene's — never another room or place (kitchen to shower, living room to bedroom) unless the latest message or the recent exchange moves them there; clothing alone (a robe, a towel, nothing on) never decides the place. A new place's lighting, nearby_objects and activity are that place's own: the previous place's windows, lamps and light stay there.\n")
@@ -2576,6 +2577,20 @@ private const val FREE_HAND_COVER = "A hand or arm covers only when it is free i
 internal object SceneClock {
     var now: () -> Long = System::currentTimeMillis
     var zone: () -> java.time.ZoneId = java.time.ZoneId::systemDefault
+}
+
+/** Explicit natural/indoor lighting cue derived from the current device clock and season so night photos never invent morning/daylight sun. */
+internal fun dayPartLightGuidance(now: Long, zone: java.time.ZoneId): String {
+    val at = java.time.Instant.ofEpochMilli(now).atZone(zone)
+    val hour = at.hour
+    val winter = at.monthValue in setOf(11, 12, 1, 2)
+    return when {
+        hour >= 20 || hour < 6 || (winter && (hour >= 17 || hour < 7)) ->
+            " It is NIGHT / AFTER DARK right now — NEVER draw daylight, sunlight, morning sun, or bright sunlit windows; light the scene ONLY with realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or dark night streetlights outside."
+        hour in 6..8 -> " It is early morning right now — soft cool morning light or indoor lamp."
+        hour in 9..16 -> " It is daytime right now — natural daylight appropriate to the place and weather."
+        else -> " It is evening right now — low fading evening light or warm indoor lamps."
+    }
 }
 
 private val PLACE_OR_MOMENT = Regex("(?iu)(?<![\\p{L}])(?:(?:на|в|у|під|біля|до|on|in|at|under)\\s+(?:дива\\p{L}*|ліжк\\p{L}*|кровать\\p{L}*|кроват\\p{L}*|кухн\\p{L}*|балкон\\p{L}*|ванн\\p{L}*|душ\\p{L}*|спальн\\p{L}*|вітальн\\p{L}*|кімнат\\p{L}*|роботі|робот\\p{L}*|офіс\\p{L}*|вулиц\\p{L}*|парк\\p{L}*|машин\\p{L}*|авто\\p{L}*|кафе|ресторан\\p{L}*|пляж\\p{L}*|мор\\p{L}*|басейн\\p{L}*|лісі|ліс\\p{L}*|гор\\p{L}*|магазин\\p{L}*|дзеркал\\p{L}*|bed|couch|sofa|kitchen|bathroom|shower|balcony|work|office|street|park|car|beach)|(?:ввечері|вночі|вранці|зранку|завтра|вчора|evening|night|tomorrow|yesterday))(?![\\p{L}])")

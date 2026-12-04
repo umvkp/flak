@@ -74,9 +74,18 @@ object ReferenceModes {
     private const val F = "(?iu)"
     private val faceOnly = Regex("$F(лише|тільки|тiльки|only)\\s+(обличчя|лице|face)|face only")
     private val useFace = Regex("$F(обличчя|лице|face)\\s+(як|з|from|like)|це\\s+(я|ти|вона|він|її обличчя)|same face|this is (me|you|her|him)")
-    private val outfit = Regex("$F(одяг|вбрання|образ|аутфіт|outfit|clothes)\\s+(як|з|from|like)|такий\\s+(самий\\s+)?(одяг|образ)|same (outfit|clothes)")
+    private val outfit = Regex(
+        "$F(одяг|вбрання|образ|аутфіт|outfit|clothes)\\s+(як|з|from|like)|такий\\s+(самий\\s+)?(одяг|образ)|same (outfit|clothes)|" +
+            "(?<![\\p{L}])(?:вдягн\\p{L}*|одягн\\p{L}*|надінь\\p{L}*|примір\\p{L}*|наден\\p{L}*|пример\\p{L}*)\\s+(?:цю|це|оцю|оце|таку|таке|эту|это)|" +
+            "(?:wear|put\\s+on|try\\s+on)\\s+(?:this|that|these)\\b|" +
+            "(?<![\\p{L}])(?:оця|отака|ця|така)\\s+(?:як\\s+на\\s+фото|маєч\\p{L}*|майк\\p{L}*|футболк\\p{L}*|сукн\\p{L}*|спідниц\\p{L}*|шорт\\p{L}*|куртк\\p{L}*|кофт\\p{L}*|блуз\\p{L}*|білизн\\p{L}*)|" +
+            "(?<![\\p{L}])оця\\b[^.!?\\n]{0,30}\\bцю\\s+хочу(?![\\p{L}])",
+    )
     private val scene = Regex("$F(фон|місце|сцена|обстановка|інтер.?єр|background|setting|place)\\s+(як|з|from|like)|same (background|setting|place|room)")
     private val pose = Regex("$F(поза|позу|pose)\\s+(як|з|from|like)|same pose|(повтори|повторити|залиш|збережи|та\\s+сама|ту\\s+саму|така\\s+ж|таку\\s+ж|тільки|лише|only|keep|copy|repeat)\\s+(\\p{L}+\\s+)?(поз[\\p{L}]*|pose)")
+    private val poseLikeRef = Regex(
+        "$F(?<![\\p{L}])(?:зроби\\s+(?:таке\\s+ж|таку\\s+ж|отаку|отаке)|(?:покажи\\s+)?(?:таке\\s+ж\\s+(?:фото|світлин\\p{L}*|знімок)|отак[уе]?\\s*\\)?$)|same\\s+shot|like\\s+this\\s+(?:photo|picture|pose))(?![\\p{L}])",
+    )
     private val style = Regex("$F(стиль|style)\\s+(як|з|from|like)|в такому стилі|in this style|same style")
     private val notFace = Regex("$F(не|без)\\s+(це|її|його|цього)?\\s*(обличчя|лице)|not (her|his|this) face|ignore the face")
 
@@ -107,6 +116,7 @@ object ReferenceModes {
         if (pose.containsMatchIn(text)) picked += listOf(ReferenceRole.POSE, ReferenceRole.FRAMING)
         if (style.containsMatchIn(text)) picked += ReferenceRole.STYLE
         if (useFace.containsMatchIn(text)) picked += ReferenceRole.IDENTITY
+        if (picked.isEmpty() && poseLikeRef.containsMatchIn(text)) picked += listOf(ReferenceRole.POSE, ReferenceRole.FRAMING, ReferenceRole.OUTFIT)
         if (picked.isEmpty()) picked += ReferenceRole.FULL
         // The character's own references anchor the face; an attached photo sets everything else.
         if (characterHasOwnReferences && !useFace.containsMatchIn(text)) picked -= ReferenceRole.IDENTITY
@@ -453,6 +463,9 @@ data class AttributeLock(
                 }
             val r = reference
             fun has(role: ReferenceRole) = r != null && role in roles
+            fun cleanRefField(s: String?): String? = s?.trim()?.takeUnless {
+                it.isBlank() || it.equals("none", true) || it.equals("n/a", true) || it.equals("not applicable", true) || it.equals("no props", true)
+            }
             // IMG-96 (09.11 17:13–17:23, 8.4.5; restored by IMG-117): the user's «в цьому платті» locked «dress», and the bare word
             // replaced the brief's dress in this photo and every later one («outfit: dress»): the generator drew a grey, pink, navy, cream
             // and lilac dress in turn. The garment the user names, said by this photo's scene with its look, is that garment with its look.
@@ -470,10 +483,10 @@ data class AttributeLock(
             // kitchen in the morning».
             val place = if (explicit.scene.isNotBlank() && SameThing.covers(explicit.scene, stored.location)) stored.location else explicit.scene
             val scene = pick("scene", place, r?.scene?.takeIf { has(ReferenceRole.SCENE) }, stored.location)
-            val lighting = pick("lighting", explicit.lighting, listOf(r?.lighting, r?.time).filterNot { it.isNullOrBlank() }.joinToString(", ").takeIf { has(ReferenceRole.LIGHTING) }, listOf(stored.lighting, stored.time).filter { it.isNotBlank() }.joinToString(", "))
-            val framing = pick("framing", explicit.framing, r?.framing?.takeIf { has(ReferenceRole.FRAMING) }, "")
-            val pose = pick("pose", "", r?.pose?.takeIf { has(ReferenceRole.POSE) }, stored.posture)
-            val props = pick("props", explicit.props.joinToString(", "), r?.props?.takeIf { has(ReferenceRole.PROPS) }, stored.heldObjects)
+            val lighting = pick("lighting", explicit.lighting, listOf(cleanRefField(r?.lighting), cleanRefField(r?.time)).filterNotNull().joinToString(", ").takeIf { has(ReferenceRole.LIGHTING) }, listOf(stored.lighting, stored.time).filter { it.isNotBlank() }.joinToString(", "))
+            val framing = pick("framing", explicit.framing, cleanRefField(r?.framing)?.takeIf { has(ReferenceRole.FRAMING) }, "")
+            val pose = pick("pose", "", cleanRefField(r?.pose)?.takeIf { has(ReferenceRole.POSE) }, stored.posture)
+            val props = pick("props", explicit.props.joinToString(", "), cleanRefField(r?.props)?.takeIf { has(ReferenceRole.PROPS) }, stored.heldObjects)
             val avoid = linkedSetOf<String>()
             avoid += explicit.avoid
             // Old scene details replaced by the request or the reference are named as "not this".
