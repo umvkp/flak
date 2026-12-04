@@ -156,6 +156,11 @@ constructor(
         viewModelScope.launch { appInfo.markSeen() }
     }
 
+    /** Closes "Що нового" for this launch without marking it seen, so it appears again next time. */
+    fun deferWhatsNew() {
+        whatsNew.value = null
+    }
+
     fun respond(id: Int, allowed: Boolean) = gate.respond(id, allowed)
 
     fun shown(id: Int) = gate.shown(id)
@@ -613,6 +618,7 @@ private fun Shell(shell: ShellViewModel) {
                 shell.dismissWhatsNew()
                 go("settings/about")
             },
+            onBack = shell::deferWhatsNew,
         )
     }
     val drawerBody: @Composable () -> Unit = {

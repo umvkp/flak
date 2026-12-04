@@ -2682,6 +2682,62 @@ class AppUiTest {
     }
 
     @Test
+    fun whatsNewIgnoresOutsideTapAndBackShowsItAgainOnNextLaunch() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            prefs.set("whatsNewSeen", "0.9.0-dev.1")
+        }
+        launch()
+        seen("Що нового у ${BuildConfig.VERSION_NAME}")
+        waitFor { org.robolectric.shadows.ShadowDialog.getLatestDialog() != null }
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!
+
+        // Tapping outside the dialog does not dismiss it or mark the version as seen.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            for (action in listOf(
+                android.view.MotionEvent.ACTION_OUTSIDE,
+                android.view.MotionEvent.ACTION_DOWN,
+                android.view.MotionEvent.ACTION_UP,
+            )) {
+                val ev = android.view.MotionEvent.obtain(0L, 0L, action, -20f, -20f, 0)
+                try {
+                    dialog.onTouchEvent(ev)
+                } finally {
+                    ev.recycle()
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("whats-new").assertIsDisplayed()
+        assertEquals("0.9.0-dev.1", runBlocking { prefs.values.first()["whatsNewSeen"] })
+
+        // System Back closes the dialog for this launch without marking it seen.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            when (dialog) {
+                is androidx.activity.ComponentDialog -> dialog.onBackPressedDispatcher.onBackPressed()
+                else -> @Suppress("DEPRECATION") dialog.onBackPressed()
+            }
+        }
+        waitFor { compose.onAllNodesWithTag("whats-new").fetchSemanticsNodes().isEmpty() }
+        assertEquals("0.9.0-dev.1", runBlocking { prefs.values.first()["whatsNewSeen"] })
+
+        // On the next launch, "Що нового" opens again until explicitly acknowledged by button.
+        scenario?.close()
+        scenario = null
+        launch()
+        seen("Що нового у ${BuildConfig.VERSION_NAME}")
+        compose.onNodeWithText("Зрозуміло").performClick()
+        waitFor { runBlocking { prefs.values.first()["whatsNewSeen"] == BuildConfig.VERSION_NAME } }
+        waitFor { compose.onAllNodesWithTag("whats-new").fetchSemanticsNodes().isEmpty() }
+
+        // After explicit acknowledgement, launching again does not show it.
+        scenario?.close()
+        scenario = null
+        launch()
+        assertTrue(compose.onAllNodesWithTag("whats-new").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun referenceManagerEditsTagsOrderAndEnabled() {
         runBlocking {
             Fixtures.seedProvider(dao, prefs)
