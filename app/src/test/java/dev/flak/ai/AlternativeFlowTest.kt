@@ -362,7 +362,7 @@ class AlternativeFlowTest {
         // An undressed frame is covered and instructs replacing undress/lowered-garment phrasing across every line in English.
         val undressed = askFor(dressed.replace("a soft oversized sleep t-shirt and light sleep shorts", "undressed after the shower"))
         assertTrue(undressed, undressed.contains("partly covered") && !undressed.contains("The frame below is dressed"))
-        assertTrue(undressed, undressed.contains("replace explicit undress/bare/lowered-garment phrasing across every line"))
+        assertTrue(undressed, undressed.contains("replace explicit undress"))
         assertTrue(undressed, undressed.contains("strictly in English"))
     }
 

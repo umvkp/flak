@@ -1629,7 +1629,11 @@ fun historyTimeNote(prevAt: Long, nextAt: Long, zone: java.time.ZoneId = java.ti
     if (elapsed < HISTORY_TIME_MARKER_MS && !(elapsed >= 10 * 60_000L && partOrDayChanged)) return null
     val gap = describeElapsed(elapsed) ?: return null
     val at = nextZoned.format(java.time.format.DateTimeFormatter.ofPattern("EEEE 'at' HH:mm", java.util.Locale.ENGLISH))
-    return "[" + gap.replaceFirstChar { it.uppercase() } + " passed; the next message was written on " + at + " (" + dayPartNext + ").]"
+    return if (elapsed >= HISTORY_GAP_MS) {
+        "[" + gap.replaceFirstChar { it.uppercase() } + " passed; the next message was written on " + at + " (" + dayPartNext + ").]"
+    } else {
+        "[Elapsed: " + gap.replaceFirstChar { it.uppercase() } + " later — " + at + " (" + dayPartNext + ").]"
+    }
 }
 
 fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state ?: "{}")
