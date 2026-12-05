@@ -134,7 +134,10 @@ data class CharacterWorld(
         if (CONDITIONAL_TRANSITION_RX.containsMatchIn(text)) return this
         val allowSpeaker = speaker == "CHARACTER" || (speaker == "USER" && SECOND_PERSON_TRANSITION_RX.containsMatchIn(text))
         if (!allowSpeaker) return this
-        val target = extractTransitionLocation(text) ?: return this
+        val target = when {
+            speaker == "USER" -> extractTransitionLocation(text) ?: extractUserLocationCorrection(text)
+            else -> extractTransitionLocation(text)
+        } ?: return this
         if (target.equals(characterLocation, ignoreCase = true)) return this
         return applyScene(JSONObject().put("location", target), messageId, speaker, at)
     }
@@ -260,12 +263,50 @@ data class CharacterWorld(
             "(?iu)(?<![\\p{L}])(якщо|если|хочу|планую|планирую|мабуть|наверное|збираюся|собираюсь|потім\\s+п[іо]|пізніше|не\\s+(?:піш|прийш|вийш|приїх)|завтра|if\\b|want\\s+to|going\\s+to)(?![\\p{L}])",
         )
         private val SECOND_PERSON_TRANSITION_RX = Regex("(?iu)(?<![\\p{L}])(ти|ты|тебе|тебя|you)(?![\\p{L}])")
+        private val USER_LOCATION_QUESTION_RX = Regex(
+            "(?iu)(?:^|\\n|[,!.]\\s*)(?:чи|а\\s+чи|хіба|невже|разве|неужели|де|где|коли|когда|чому|почему|як|как|are\\s+you|were\\s+you|where|why|how)(?![\\p{L}])"
+        )
+        private val USER_LOCATION_TENSE_OR_HEDGE_RX = Regex(
+            "(?iu)(?<![\\p{L}])(може|можливо|может|напевно|вчора|вчера|завтра|була|был|была|будеш|будешь|maybe|perhaps|probably|was|were|will\\s+be|yesterday|tomorrow)(?![\\p{L}])"
+        )
+        private val USER_HOME_CORRECTION_RX = Regex(
+            "(?iu)(?<![\\p{L}])(?:(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще)){0,3}\\s+(?:вдома|дома)|" +
+                "you\\s*(?:are|'re)\\s+(?:currently\\s+|still\\s+|right\\s+now\\s+)?(?:at\\s+)?home)(?![\\p{L}])"
+        )
+        private val USER_PLACE_CORRECTION_RX = Regex(
+            "(?iu)(?<![\\p{L}])(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще)){0,3}\\s+" +
+                "((?:в|у|на)\\s+[\\p{L}'’ʼ-]+(?:\\s+[\\p{L}'’ʼ-]+)?)" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)\\b)"
+        )
+        private val USER_PLACE_CORRECTION_EN_RX = Regex(
+            "(?iu)(?<![\\p{L}])you\\s*(?:are|'re)\\s+(?:currently\\s+|still\\s+)?" +
+                "((?:in|at|on)\\s+(?:the\\s+|your\\s+|my\\s+|her\\s+)?[a-z][a-z'’-]{2,}(?:\\s+[a-z'’-]{2,})?)" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:and|but|so|because|right\\s+now|when|taking|making)\\b)"
+        )
+        private val NON_PLACE_CORRECTION_WORDS = setOf(
+            "порядку", "нормі", "норме", "шоці", "шоке", "темі", "теме", "розумі", "уме",
+            "собі", "себе", "тренді", "тренде", "курсі", "курсе", "зв'язку", "связи",
+            "справі", "деле", "ролі", "роли", "настрої", "настроении", "образі", "образе",
+            "right", "luck", "trouble", "mind", "time", "point",
+        )
 
         private fun extractTransitionLocation(text: String): String? {
             if (HOME_ARRIVAL_RX.containsMatchIn(text)) return "вдома"
             val match = MOVE_TO_RX.find(text) ?: return null
             val raw = match.groupValues[1].trim().replace(Regex("\\s+"), " ")
             return raw.takeIf { it.length >= 3 }
+        }
+
+        private fun extractUserLocationCorrection(text: String): String? {
+            if (text.contains('?') || USER_LOCATION_QUESTION_RX.containsMatchIn(text) || USER_LOCATION_TENSE_OR_HEDGE_RX.containsMatchIn(text)) {
+                return null
+            }
+            if (USER_HOME_CORRECTION_RX.containsMatchIn(text)) return "вдома"
+            val match = USER_PLACE_CORRECTION_RX.find(text) ?: USER_PLACE_CORRECTION_EN_RX.find(text) ?: return null
+            val raw = match.groupValues[1].trim().replace(Regex("\\s+"), " ")
+            val tokens = raw.lowercase().split(' ')
+            if (raw.length < 4 || tokens.any { it in NON_PLACE_CORRECTION_WORDS }) return null
+            return raw
         }
 
         private val USER_PRESENT_RX = Regex("(?iu)(?<![\\p{L}])(the\\s+user|user|користувач\\p{L}*|пользователь\\p{L}*|together|разом|вместе|both|обоє|обидва|поруч|поряд|рядом)(?![\\p{L}])")

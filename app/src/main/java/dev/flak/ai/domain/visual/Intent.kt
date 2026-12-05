@@ -541,6 +541,37 @@ object MultimodalIntentRouter {
     /** Words that make a sentence ask for something (uk/ru/en), besides an imperative verb. */
     /** A photo already taken, asked about: the verb in the past («фоткав», «сфотографувала», «знімав») or «хто/хтось … фот». */
     private val aboutTakenPhoto = Regex("(?iu)(?<![\\p{L}])(?:с?фотк(?:ав|ала|али|ало)|с?фотографув(?:ав|ала|али|ало)|зніма(?:в|ла|ли)|зня(?:в|ла|ли)|фотографировал\\p{L}*|снимал\\p{L}*)(?![\\p{L}])|(?<![\\p{L}])(?:хто|хтось|кто|who)(?![\\p{L}])[^.!?]*фот")
+    private val pastPhotoVerb = Regex(
+        "$F${B}(?:роби(?:ла|в|ли|ло)|зроби(?:ла|в|ли|ло)|скида(?:ла|в|ли|ло)|скину(?:ла|в|ли|ло)|" +
+            "надсила(?:ла|в|ли|ло)|надісла(?:ла|в|ли|ло)|присыла(?:ла|л|ли|ло)|присла(?:ла|л|ли|ло)|" +
+            "дела(?:ла|л|ли|ло)|сдела(?:ла|л|ли|ло)|" +
+            "с?фотка(?:ла|в|ли|ло)(?:с[яь])?|с?фотографува(?:ла|в|ли|ло)(?:с[яь])?|зніма(?:ла|в|ли|ло)(?:с[яь])?|зня(?:ла|в|ли|ло)(?:с[яь])?|" +
+            "фотографировал\\p{L}*|снимал\\p{L}*|took|taken|sent|made|snapped|shot)${B}"
+    )
+    private val clauseNegationRx = Regex(
+        "$F${B}(?:не|ні|нет|ніколи|никогда|немає|never|not|didn'?t|did\\s+not|haven'?t|have\\s+not)${B}"
+    )
+
+    /**
+     * True when the turn remarks on, asks about, or reminds the character of a photo already taken in the past
+     * («ти ж вдома он фото робила», «Тебе хтось фоткав») without requesting a new photo or complaining of a missing one.
+     */
+    fun refersToAlreadyTakenPhoto(text: String): Boolean {
+        val t = text.trim()
+        if (t.isBlank()) return false
+        if (create.containsMatchIn(t) || drawVerb.containsMatchIn(t) || edit.containsMatchIn(t) ||
+            redoCommand.containsMatchIn(t) || strongContinuation.containsMatchIn(t) ||
+            (discretion.containsMatchIn(t) && visualNoun.containsMatchIn(t)) ||
+            requestMarker.containsMatchIn(t)
+        ) return false
+        if (aboutTakenPhoto.containsMatchIn(t)) return true
+        if (!characterPhotoNoun.containsMatchIn(t)) return false
+        return pastPhotoVerb.findAll(t).any { m ->
+            val clauseStart = t.lastIndexOfAny(charArrayOf('.', '!', '?', ',', ';', '\n'), startIndex = m.range.first).let { if (it < 0) 0 else it + 1 }
+            val beforeVerb = t.substring(clauseStart, m.range.first)
+            !clauseNegationRx.containsMatchIn(beforeVerb)
+        }
+    }
 
     private val requestMarker = Regex("(?iu)(?<![\\p{L}])(хочу|хочеш|хотів би|хотіла б|хотілося б|можна|можеш|можете|зможеш|давай|будь ласка|прошу|хочется|можно|можешь|пожалуйста|please|i want|i'd like|can you|could you|would you|let me see)(?![\\p{L}])")
 
@@ -657,6 +688,10 @@ object MultimodalIntentRouter {
             // show is the decision's (`depicts` USER → words, CHARACTER → her photo), never the words'.
             if (photographsUser.containsMatchIn(t) && !selfObject.containsMatchIn(t))
                 return r(ImageIntent.GENERATE_IMAGE, 0.6, "a picture of the user; the decision reads who it would show")
+            // A reminder or question about a photo already taken («ти ж вдома он фото робила», «Тебе хтось фоткав»)
+            // stays conversational text even when a pending photo slot is active.
+            if (refersToAlreadyTakenPhoto(t))
+                return r(ImageIntent.TEXT_RESPONSE, 0.9, "a question about a photo already taken")
             // A short location/outfit correction after a *recorded* undelivered photo action is
             // still an image action. The pending operation comes from persisted route metadata;
             // the current turn contributes typed attributes rather than a phrase-specific retry.

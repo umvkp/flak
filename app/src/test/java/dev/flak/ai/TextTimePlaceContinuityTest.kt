@@ -211,4 +211,53 @@ class TextTimePlaceContinuityTest {
         val world = CharacterWorld.parse(visual.state(chat.id)?.world)
         assertEquals("вдома", world.characterLocation)
     }
+
+    @Test
+    fun newerDeliveredPhotoLocationOverridesStalePrePhotoWorldGuidance() = runBlocking {
+        val m1 = Message(conversationId = chat.id, role = "user", text = "Що робиш?", status = "Completed", created = now - 80_000L).also { dao.save(it) }
+        val a1 = Message(conversationId = chat.id, role = "assistant", text = "Ось я", status = "Completed", created = now - 25_000L).also { dao.save(it) }
+        val staleWorld = CharacterWorld(
+            characterLocation = "на сходах",
+            sourceMessageId = m1.id,
+            updated = now - 60_000L,
+            characterLocationAt = now - 60_000L,
+        )
+        val photoScene = dev.flak.ai.domain.character.VisualScene(location = "on the bed", clothing = "oversized t-shirt", updated = now - 20_000L)
+        val snapshot = VisualSnapshot(
+            conversationId = chat.id,
+            messageId = a1.id,
+            requestMessageId = m1.id,
+            intent = "CHARACTER_PHOTO",
+            characterId = character.id,
+            context = photoScene.toJson().toString(),
+            created = now - 20_000L,
+        ).also { visual.save(it) }
+        visual.save(
+            VisualState(
+                conversationId = chat.id,
+                characterId = character.id,
+                world = staleWorld.toJson().toString(),
+                scene = photoScene.toJson().toString(),
+                activeSnapshotId = snapshot.id,
+                updated = now - 20_000L,
+            )
+        )
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Де ти спиш?", status = "Completed", created = now - 5_000L))
+
+        val assembled = assembler.assemble(chat.id, ContextAssembler.Options(model = "test", now = now))
+        assertTrue("Expected delivered photo location in SHARED_WORLD: ${assembled.system}", assembled.system.contains("on the bed"))
+        assertFalse("Stale 'do not infer' rule must not block newer delivered photo location", assembled.system.contains("Do not infer physical facts from photo metadata."))
+    }
+
+    @Test
+    fun characterContextIncludesRealDayPartOnLocalTimeLine() = runBlocking {
+        val zone = java.time.ZoneId.systemDefault()
+        val lunchNow = java.time.ZonedDateTime.of(2026, 12, 5, 13, 15, 0, 0, zone).toInstant().toEpochMilli()
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Привіт", status = "Completed", created = lunchNow - 5_000L))
+
+        val assembled = assembler.assemble(chat.id, ContextAssembler.Options(model = "test", now = lunchNow))
+        val timeLine = assembled.system.lines().firstOrNull { it.contains("Local time:") }.orEmpty()
+        assertTrue("Expected midday / lunchtime cue on Local time line: $timeLine", timeLine.contains("midday / lunchtime"))
+        assertTrue("Expected greeting/day-night guidance on Local time line: $timeLine", timeLine.contains("match greetings and day/night cues"))
+    }
 }

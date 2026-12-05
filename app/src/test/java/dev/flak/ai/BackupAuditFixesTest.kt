@@ -2,6 +2,7 @@ package dev.flak.ai
 
 import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ReferenceTag
+import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.VisualSnapshot
 import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.domain.character.CharacterImagePromptCompiler
@@ -15,13 +16,19 @@ import dev.flak.ai.domain.character.StateDelta
 import dev.flak.ai.domain.character.StateSnapshot
 import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.context.CharacterWorld
+import dev.flak.ai.domain.context.dayPartForChat
+import dev.flak.ai.domain.context.localTimeLine
 import dev.flak.ai.domain.files.FileTools
 import dev.flak.ai.domain.photo.PhotoPromptAssembler
 import dev.flak.ai.domain.photo.PhotoShotSpec
+import dev.flak.ai.domain.visual.ImageIntent
+import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.domain.visual.OutfitContinuity
 import dev.flak.ai.domain.visual.PoseWords
 import dev.flak.ai.domain.visual.ReferenceModes
 import dev.flak.ai.domain.visual.ReferenceRole
+import dev.flak.ai.domain.visual.RouterContext
 import dev.flak.ai.domain.visual.dayPartLightGuidance
 import dev.flak.ai.domain.visual.recentPhotoShots
 import dev.flak.ai.ui.chat.parseMermaidFlowchart
@@ -264,5 +271,57 @@ class BackupAuditFixesTest {
             neutralVoice,
             Regex("(?i)(love|romant|tender|moral|ethic|dignit|boundar|consent)").containsMatchIn(neutralVoice),
         )
+    }
+
+    @Test fun userLocationCorrectionUpdatesCharacterWorldAndIgnoresQuestions() {
+        val base = CharacterWorld(characterLocation = "на сходах", updated = 1_000L, characterLocationAt = 1_000L)
+
+        val homeCorrected = base.applyTransitionFromText("ти ж вдома он фото робила", "m1", "USER", 2_000L)
+        assertEquals("вдома", homeCorrected.characterLocation)
+
+        val bedCorrected = base.applyTransitionFromText("ти на ліжку фото робила", "m2", "USER", 3_000L)
+        assertEquals("на ліжку", bedCorrected.characterLocation)
+
+        assertEquals("на сходах", base.applyTransitionFromText("Ти вдома?", "m3", "USER", 4_000L).characterLocation)
+        assertEquals("на сходах", base.applyTransitionFromText("Може ти вдома", "m4", "USER", 5_000L).characterLocation)
+        assertEquals("на сходах", base.applyTransitionFromText("Ти в нормі", "m5", "USER", 6_000L).characterLocation)
+    }
+
+    @Test fun pastTensePhotoMentionRoutesToTextEvenWithPendingPhoto() {
+        val pendingCtx = RouterContext(
+            type = ConversationType.CHARACTER,
+            hasActiveImage = true,
+            activeImageIsCharacter = true,
+            pendingCharacterPhoto = true,
+        )
+        val reminder = MultimodalIntentRouter.route("ти ж вдома он фото робила", pendingCtx)
+        assertEquals(ImageIntent.TEXT_RESPONSE, reminder.intent)
+
+        assertTrue(MultimodalIntentRouter.refersToAlreadyTakenPhoto("ти ж вдома он фото робила"))
+        assertTrue(MultimodalIntentRouter.refersToAlreadyTakenPhoto("ти вже скидала фото"))
+        assertTrue(MultimodalIntentRouter.refersToAlreadyTakenPhoto("ти фоткалась вдома"))
+        assertTrue(MultimodalIntentRouter.refersToAlreadyTakenPhoto("you took a photo earlier"))
+
+        assertFalse(MultimodalIntentRouter.refersToAlreadyTakenPhoto("ти не скидала фото"))
+        assertFalse(MultimodalIntentRouter.refersToAlreadyTakenPhoto("ти фото не робила"))
+        assertFalse(MultimodalIntentRouter.refersToAlreadyTakenPhoto("you haven't sent a photo"))
+        assertFalse(MultimodalIntentRouter.refersToAlreadyTakenPhoto("скинь фото як ти вдома"))
+
+        val realRequest = MultimodalIntentRouter.route("скинь фото", pendingCtx)
+        assertEquals(ImageIntent.CHARACTER_PHOTO, realRequest.intent)
+    }
+
+    @Test fun dayPartForChatTracksClockAndLeavesLocalTimeLineInvariant() {
+        val kyiv = ZoneId.of("Europe/Kyiv")
+        fun at(hour: Int) = ZonedDateTime.of(2026, 12, 5, hour, 30, 0, 0, kyiv).toInstant().toEpochMilli()
+
+        assertEquals("morning", dayPartForChat(at(9), kyiv))
+        assertEquals("midday / lunchtime", dayPartForChat(at(13), kyiv))
+        assertEquals("afternoon", dayPartForChat(at(16), kyiv))
+        assertEquals("evening", dayPartForChat(at(20), kyiv))
+        assertEquals("night", dayPartForChat(at(1), kyiv))
+
+        val line = localTimeLine(at(13), kyiv)
+        assertFalse("localTimeLine must stay invariant for visual fingerprints: $line", line.contains("midday / lunchtime"))
     }
 }

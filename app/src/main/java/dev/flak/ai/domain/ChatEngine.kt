@@ -2930,6 +2930,8 @@ constructor(
                     "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
                 else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
                     "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
+                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.refersToAlreadyTakenPhoto(lastUserText))
+                    "Tool failed: the user is referring to a photo already taken in the past, not asking for a new image. No image was generated. Do not call an image tool again in this turn; reply in words instead."
                 // The same hard gate again at the execution boundary, for every media call.
                 else if (scopeNow is ConversationScope.CharacterChat && !dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, call.name, route.routed?.intent?.isImage == true))
                     "Tool failed: this character sends media only when the user asks. Nothing was generated. Do not call a media tool again in this turn."

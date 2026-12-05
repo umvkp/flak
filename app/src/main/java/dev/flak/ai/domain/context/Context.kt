@@ -106,6 +106,16 @@ fun localTimeLine(now: Long = System.currentTimeMillis(), zone: java.time.ZoneId
     return "Local time: " + at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)) + " (" + zone.id + ")."
 }
 
+/** Coarse local time-of-day label for chat context (kept out of [localTimeLine] so visual fingerprints stay invariant). */
+internal fun dayPartForChat(now: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+    when (java.time.Instant.ofEpochMilli(now).atZone(zone).hour) {
+        in 5..11 -> "morning"
+        in 12..14 -> "midday / lunchtime"
+        in 15..17 -> "afternoon"
+        in 18..22 -> "evening"
+        else -> "night"
+    }
+
 /** Explicit provenance metadata carried until the final prompt boundary. */
 enum class ContextSubject(val label: String) {
     USER("the user"), OWNER("the current character or owner"), SHARED("the user and owner together"),
@@ -710,6 +720,8 @@ class CharacterContextProvider @Inject constructor(
                     // "now" (morning, evening, late night, weekday/weekend) without having to
                     // guess. Purely local — no network call.
                     append("\n").append(localTimeLine(request.now))
+                        .append(" Right now it is ").append(dayPartForChat(request.now))
+                        .append(" — match greetings and day/night cues to this real time.")
                     if (elapsedSincePrev != null) {
                         append(" Time since the previous message in this chat: ").append(elapsedSincePrev).append(".")
                     }
@@ -820,18 +832,43 @@ class CharacterContextProvider @Inject constructor(
             // below every newer turn.
             val visualState = visual.state(scope.conversation.id)
             val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
+            val activeSnapshot = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
+            val recentPhotoLocation = activeSnapshot
+                ?.takeIf {
+                    it.created >= request.clearedAt &&
+                        it.created > maxOf(world.updated, world.characterLocationAt) &&
+                        (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
+                }
+                ?.let { VisualScene.parse(it.context).location.ifBlank { VisualScene.parse(visualState.scene).location } }
+                ?.takeIf { it.isNotBlank() }
+                .orEmpty()
             val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
                 (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
             val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
                 world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
-            if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) add(ContextPart(
-                PartKind.SHARED_WORLD,
-                "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
-                    "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. Do not infer physical facts from photo metadata.",
-                1, required = true, title = "Current scene",
-                origin = ContextOrigin.USER_CANON,
-                subjectName = "the user, character, and shared scene as labeled in the fields",
-            ))
+            if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) {
+                val photoCue = if (recentPhotoLocation.isNotBlank()) {
+                    "A newer delivered photo shows ${scope.character.name} at: $recentPhotoLocation — stay consistent with this photo location unless a newer turn explicitly moves her elsewhere."
+                } else {
+                    "Do not infer physical facts from photo metadata."
+                }
+                add(ContextPart(
+                    PartKind.SHARED_WORLD,
+                    "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
+                        "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. $photoCue",
+                    1, required = true, title = "Current scene",
+                    origin = ContextOrigin.USER_CANON,
+                    subjectName = "the user, character, and shared scene as labeled in the fields",
+                ))
+            } else if (!echoedFromCurrent && recentPhotoLocation.isNotBlank()) {
+                add(ContextPart(
+                    PartKind.SHARED_WORLD,
+                    "A recently delivered photo shows ${scope.character.name} at: $recentPhotoLocation. Stay consistent with this current location unless a newer turn explicitly moves her elsewhere.",
+                    1, required = true, title = "Current scene",
+                    origin = ContextOrigin.USER_CANON,
+                    subjectName = "the user, character, and shared scene as labeled in the fields",
+                ))
+            }
             // Open loops are model-inferred reminders, not user instructions. Injecting every
             // unresolved loop into every unrelated turn made a closed topic look like a current
             // system-level agenda (for example a previous call during a later film request).

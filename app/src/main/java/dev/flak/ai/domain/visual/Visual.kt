@@ -862,7 +862,7 @@ constructor(
             // ROUTE-20 (Pixel 10, 8.1.12, 2026-10-27, Character 1): «Фото класне киць )» praised the photo she had just sent; «Нехай бачить
             // вона доросла вже» answered her line about her sister coming home, in a scene where the two were together. Both became
             // photos. What a turn means is read from the conversation (the user: «зроби щоб було зрозуміло по контексту»).
-            append("Read what the latest turn does in this conversation, not which words it contains. A remark about a photo already delivered — praise («Красиве фото», «Гарне фото»), a question or a feeling about it — asks for no new photo and is TEXT_RESPONSE. " +
+            append("Read what the latest turn does in this conversation, not which words it contains. A remark or reminder about a photo already delivered or taken earlier — praise («Красиве фото», «Гарне фото»), a past-tense reminder correcting where/what she did («ти ж вдома он фото робила», «ти вже скидала фото»), a question or a feeling about it — asks for no new photo and is TEXT_RESPONSE (use world_update for any place/state correction). " +
                 "A request to reshoot/reframe so what was cut off is visible («Перезніми, щоб було видно повністю», wider framing) is GENERATE_NEW keeping the scene concept while widening the framing (scene_continuation true, shot_relation ANOTHER_FRAME). " +
                 "For an ambiguous complaint like bare «обрізано» or «cropped», check the previous request and framing context first: if the prior photo failed to show what was asked or was cropped, treat it as a retake of that frame; if it is genuinely ambiguous without prior context, return CLARIFY or TEXT_RESPONSE rather than blindly generating. " +
                 "Seeing inside the story is no picture: someone in the scene who sees or may see her, or the user seeing her where the story has them together, is an action in the scene (TEXT_RESPONSE, depicts NONE). " +
@@ -932,6 +932,7 @@ constructor(
         val action = requested.let { a ->
             when {
                 !grounded -> "TEXT_RESPONSE"
+                !force && base.intent == ImageIntent.TEXT_RESPONSE && base.reason == "a question about a photo already taken" && a in MEDIA_ACTIONS -> "TEXT_RESPONSE"
                 a in setOf("GENERATE_NEW", "EDIT_EXISTING") && depicts in setOf("USER", "NONE") -> "TEXT_RESPONSE"
                 a in setOf("GENERATE_GENERIC", "EDIT_GENERIC") && depicts == "NONE" -> "TEXT_RESPONSE"
                 // A turn that does not ask for an image in its own words («Зроби», «Ти маєш доступ до камери») gets one
