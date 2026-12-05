@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.3.29]
+
+### Fixed
+- Forced `VisualEngine.suggestAlternative` in-place refusal rewrites to stay strictly in English so retry prompts are never translated into Ukrainian or Russian before being sent to image providers.
+- Added active partner care in deeds to `Relationship.roleGuidance` for couples, and added compact grammatical gender (`female`/`male`) and speaker-tracking (`you vs user`) grounding to `CharacterTemplateText.textingVoice` while keeping prefix cache share above `CostBenchmarkTest` thresholds.
+
 ## [9.3.28]
 
 ### Fixed
