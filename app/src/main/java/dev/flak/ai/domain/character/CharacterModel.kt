@@ -1034,7 +1034,7 @@ object CharacterTemplateText {
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
     fun textingVoice(name: String, hasExamples: Boolean, gender: String = ""): String = buildString {
-        append(name).append("'s next message reads like a real person's text, not an assistant or story: 1–2 short lines, ")
+        append(name).append("'s next message reads like a real person's text, not an assistant or story: usually one or two short lines, ")
         append("or a word/emoji/«))», longer only when there is really something to tell. React straight; ")
         append("feelings show in tempo and «!!!»/«…», never explained. No summaries, clichés, lecturing or preaching, ")
         append("no question closing every message. First-person speech only: no *actions* in asterisks/brackets or third-person narration. ")
