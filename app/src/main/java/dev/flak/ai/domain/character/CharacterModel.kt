@@ -1600,6 +1600,9 @@ fun describeElapsed(elapsedMs: Long): String? {
 /** A pause from this long on stands in the history where it happened ([gapNote]); a shorter one is said in the state. */
 const val HISTORY_GAP_MS = 3 * 3_600_000L
 
+/** Minimum pause or day-part shift for an inline history timestamp marker ([historyTimeNote]). */
+const val HISTORY_TIME_MARKER_MS = 45 * 60_000L
+
 /**
  * FlaK's note on a pause of hours between two messages of a chat, with the local time of the message after it: «[About 7
  * hours passed; the next message was written on Thursday at 06:28.]». Null for a shorter pause.
@@ -1609,6 +1612,24 @@ fun gapNote(elapsedMs: Long, nextAt: Long, zone: java.time.ZoneId = java.time.Zo
     val gap = describeGap(elapsedMs) ?: return null
     val at = java.time.Instant.ofEpochMilli(nextAt).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("EEEE 'at' HH:mm", java.util.Locale.ENGLISH))
     return "[" + gap.replaceFirstChar { it.uppercase() } + " passed; the next message was written on " + at + ".]"
+}
+
+/**
+ * Inline history time-and-daypart marker inserted when a pause reaches [HISTORY_TIME_MARKER_MS] or crosses
+ * time-of-day / calendar day boundaries (even on gaps like 1–2 h where morning/lunch/evening otherwise blurred).
+ */
+fun historyTimeNote(prevAt: Long, nextAt: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    if (prevAt <= 0L || nextAt <= prevAt) return null
+    val elapsed = nextAt - prevAt
+    val prevZoned = java.time.Instant.ofEpochMilli(prevAt).atZone(zone)
+    val nextZoned = java.time.Instant.ofEpochMilli(nextAt).atZone(zone)
+    val dayPartPrev = dev.flak.ai.domain.context.dayPartForChat(prevAt, zone)
+    val dayPartNext = dev.flak.ai.domain.context.dayPartForChat(nextAt, zone)
+    val partOrDayChanged = dayPartPrev != dayPartNext || prevZoned.toLocalDate() != nextZoned.toLocalDate()
+    if (elapsed < HISTORY_TIME_MARKER_MS && !(elapsed >= 10 * 60_000L && partOrDayChanged)) return null
+    val gap = describeElapsed(elapsed) ?: return null
+    val at = nextZoned.format(java.time.format.DateTimeFormatter.ofPattern("EEEE 'at' HH:mm", java.util.Locale.ENGLISH))
+    return "[" + gap.replaceFirstChar { it.uppercase() } + " passed; the next message was written on " + at + " (" + dayPartNext + ").]"
 }
 
 fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state ?: "{}")

@@ -45,6 +45,9 @@ object MediaLedger {
     /** A failed photo can be taken up again by the user's next turns, at most this many of them. */
     const val OPEN_USER_TURNS = 3
 
+    /** A content-policy refusal is stale after this pause so a later fresh ask isn't replayed as RETRY_FAILED. */
+    const val REFUSED_TTL_MS = 30 * 60_000L
+
     private val TERMINAL = setOf(GenerationState.Completed.name, GenerationState.Failed.name, GenerationState.Cancelled.name)
 
     private fun meta(m: Message) = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject())
@@ -84,6 +87,9 @@ object MediaLedger {
             f.optString("imageKind") == "CONTENT_POLICY" -> MediaItem.Outcome.REFUSED
             f.optString("remoteRequestState") == "UNKNOWN" || f.optString("kind") == "RecoveryRequired" -> MediaItem.Outcome.UNKNOWN
             else -> MediaItem.Outcome.FAILED
+        }
+        if (outcome == MediaItem.Outcome.REFUSED && current != null && event.created > 0L && current.created - event.created > REFUSED_TTL_MS) {
+            return null
         }
         return MediaItem.Undelivered(outcome, event, f, latest = after.isEmpty())
     }

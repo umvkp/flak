@@ -1,6 +1,7 @@
 package dev.flak.ai
 
 import dev.flak.ai.data.CharacterReference
+import dev.flak.ai.data.Message
 import dev.flak.ai.data.ReferenceTag
 import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.VisualSnapshot
@@ -16,6 +17,7 @@ import dev.flak.ai.domain.character.StateDelta
 import dev.flak.ai.domain.character.StateSnapshot
 import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.character.historyTimeNote
 import dev.flak.ai.domain.context.CharacterWorld
 import dev.flak.ai.domain.context.dayPartForChat
 import dev.flak.ai.domain.context.localTimeLine
@@ -23,6 +25,8 @@ import dev.flak.ai.domain.files.FileTools
 import dev.flak.ai.domain.photo.PhotoPromptAssembler
 import dev.flak.ai.domain.photo.PhotoShotSpec
 import dev.flak.ai.domain.visual.ImageIntent
+import dev.flak.ai.domain.visual.MediaItem
+import dev.flak.ai.domain.visual.MediaLedger
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
 import dev.flak.ai.domain.visual.OutfitContinuity
 import dev.flak.ai.domain.visual.PoseWords
@@ -323,5 +327,62 @@ class BackupAuditFixesTest {
 
         val line = localTimeLine(at(13), kyiv)
         assertFalse("localTimeLine must stay invariant for visual fingerprints: $line", line.contains("midday / lunchtime"))
+    }
+
+    @Test fun staleContentPolicyRefusalExpiresInMediaLedgerAfterTtl() {
+        val t0 = 1_796_454_150_000L
+        val req = Message(conversationId = "c", role = "user", text = "Покажи попу", created = t0)
+        val refused = Message(
+            conversationId = "c",
+            role = "assistant",
+            status = "Failed",
+            created = t0,
+            meta = JSONObject().put(
+                "imageFailure",
+                JSONObject()
+                    .put("kind", "InvalidRequest")
+                    .put("imageKind", "CONTENT_POLICY")
+                    .put("remoteRequestState", "PROVIDER_RESPONSE")
+                    .put("intent", ImageIntent.CHARACTER_PHOTO.name)
+                    .put("request", JSONObject()),
+            ).toString(),
+        )
+        val freshCurrent = Message(conversationId = "c", role = "user", text = "Повтори", created = t0 + 5 * 60_000L)
+        assertEquals(
+            MediaItem.Outcome.REFUSED,
+            (MediaLedger.read(listOf(req, refused, freshCurrent), freshCurrent, characterChat = true) as MediaItem.Undelivered).outcome,
+        )
+        val staleCurrent = Message(conversationId = "c", role = "user", text = "Попу покажи", created = t0 + MediaLedger.REFUSED_TTL_MS + 60_000L)
+        assertNull(MediaLedger.read(listOf(req, refused, staleCurrent), staleCurrent, characterChat = true))
+    }
+
+    @Test fun historyTimeNoteMarksLongerPausesAndDayPartTransitionsWithoutChangingGapMs() {
+        assertEquals(3 * 3_600_000L, HISTORY_GAP_MS)
+        val kyiv = ZoneId.of("Europe/Kyiv")
+        val morning = ZonedDateTime.of(2026, 12, 5, 9, 0, 0, 0, kyiv).toInstant().toEpochMilli()
+        assertNull(historyTimeNote(morning, morning + 5 * 60_000L, kyiv))
+
+        val samePartLater = historyTimeNote(morning, morning + 50 * 60_000L, kyiv)
+        assertNotNull(samePartLater)
+        assertTrue(samePartLater!!, samePartLater.contains("50 minutes") && samePartLater.contains("morning"))
+
+        val beforeNoon = ZonedDateTime.of(2026, 12, 5, 11, 50, 0, 0, kyiv).toInstant().toEpochMilli()
+        val afterNoon = ZonedDateTime.of(2026, 12, 5, 12, 5, 0, 0, kyiv).toInstant().toEpochMilli()
+        val dayPartShift = historyTimeNote(beforeNoon, afterNoon, kyiv)
+        assertNotNull(dayPartShift)
+        assertTrue(dayPartShift!!, dayPartShift.contains("midday / lunchtime"))
+    }
+
+    @Test fun userLocationCorrectionWithPastVerbWorksWhenAnchoredToPhotoReminderOnly() {
+        val base = CharacterWorld(characterLocation = "на сходах", updated = 1_000L, characterLocationAt = 1_000L)
+
+        val homeReminder = base.applyTransitionFromText("Ти ж вдома була, фото он скидала", "m1", "USER", 2_000L)
+        assertEquals("вдома", homeReminder.characterLocation)
+
+        val bedReminder = base.applyTransitionFromText("Ти вже на ліжку була, он фото робила", "m2", "USER", 3_000L)
+        assertEquals("на ліжку", bedReminder.characterLocation)
+
+        assertEquals("на сходах", base.applyTransitionFromText("Ти вчора була на роботі", "m3", "USER", 4_000L).characterLocation)
+        assertEquals("на сходах", base.applyTransitionFromText("Ти була на роботі", "m4", "USER", 5_000L).characterLocation)
     }
 }

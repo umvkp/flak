@@ -833,10 +833,11 @@ class CharacterContextProvider @Inject constructor(
             val visualState = visual.state(scope.conversation.id)
             val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
             val activeSnapshot = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
+            val locationAt = world.characterLocationAt.takeIf { ts -> ts > 0L } ?: world.updated
             val recentPhotoLocation = activeSnapshot
                 ?.takeIf {
                     it.created >= request.clearedAt &&
-                        it.created > maxOf(world.updated, world.characterLocationAt) &&
+                        it.created > locationAt &&
                         (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
                 }
                 ?.let { VisualScene.parse(it.context).location.ifBlank { VisualScene.parse(visualState.scene).location } }
@@ -847,6 +848,15 @@ class CharacterContextProvider @Inject constructor(
             val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
                 world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
             if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) {
+                val effectiveWorld = if (recentPhotoLocation.isNotBlank()) {
+                    world.copy(
+                        characterLocation = recentPhotoLocation,
+                        characterPlaceOwner = "",
+                        sharedLocation = if (world.sharedLocation.equals(world.characterLocation, ignoreCase = true)) "" else world.sharedLocation,
+                    )
+                } else {
+                    world
+                }
                 val photoCue = if (recentPhotoLocation.isNotBlank()) {
                     "A newer delivered photo shows ${scope.character.name} at: $recentPhotoLocation — stay consistent with this photo location unless a newer turn explicitly moves her elsewhere."
                 } else {
@@ -855,7 +865,7 @@ class CharacterContextProvider @Inject constructor(
                 add(ContextPart(
                     PartKind.SHARED_WORLD,
                     "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
-                        "whose place it is only as the user said): ${world.describe(scope.character.name)}. Newer turns of the conversation come first. $photoCue",
+                        "whose place it is only as the user said): ${effectiveWorld.describe(scope.character.name)}. Newer turns of the conversation come first. $photoCue",
                     1, required = true, title = "Current scene",
                     origin = ContextOrigin.USER_CANON,
                     subjectName = "the user, character, and shared scene as labeled in the fields",
@@ -2559,7 +2569,7 @@ constructor(
         // the morning (the user, 2026-10-14). Fixed text at a fixed place, so the cached prefix stays the same.
         val sentMessages = history.take(currentIndex).takeLast(older.size).takeLast(fitted.history.size) + history[currentIndex]
         fun pause(i: Int): Turn? = sentMessages.getOrNull(i - 1)?.let { prev ->
-            dev.flak.ai.domain.character.gapNote(sentMessages[i].created - prev.created, sentMessages[i].created)?.let { Turn("system", it, note = true) }
+            dev.flak.ai.domain.character.historyTimeNote(prev.created, sentMessages[i].created)?.let { Turn("system", it, note = true) }
         }
         fun ownPhotos(i: Int, turn: Turn): Turn? = turn.images.takeIf { it.isNotEmpty() }?.let { ownPhotos[sentMessages[i].id] }?.let { Turn("system", it, note = true) }
         fun noPhotoAfter(i: Int): Turn? = sentMessages.getOrNull(i)?.id?.let(noPhotoAfterTurns::get)?.let { Turn("system", it, note = true) }
@@ -2571,9 +2581,17 @@ constructor(
             ownPhotos(sentMessages.lastIndex, current)?.let(::add)
             add(current)
             if (tail.isNotEmpty()) {
+                var prevTailAt = sentMessages.lastOrNull()?.created ?: 0L
                 tail.dropLast(1).forEachIndexed { offset, turn ->
+                    tailMessages.getOrNull(offset)?.let { m ->
+                        dev.flak.ai.domain.character.historyTimeNote(prevTailAt, m.created)?.let { add(Turn("system", it, note = true)) }
+                        prevTailAt = m.created
+                    }
                     add(turn)
                     tailMessages.getOrNull(offset)?.id?.let(noPhotoAfterTurns::get)?.let { add(Turn("system", it, note = true)) }
+                }
+                tailMessages.lastOrNull()?.let { m ->
+                    dev.flak.ai.domain.character.historyTimeNote(prevTailAt, m.created)?.let { add(Turn("system", it, note = true)) }
                 }
                 if (perTurn.isNotBlank()) add(Turn("system", perTurn, perTurn = true))
                 add(tail.last())

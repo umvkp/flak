@@ -266,17 +266,23 @@ data class CharacterWorld(
         private val USER_LOCATION_QUESTION_RX = Regex(
             "(?iu)(?:^|\\n|[,!.]\\s*)(?:чи|а\\s+чи|хіба|невже|разве|неужели|де|где|коли|когда|чому|почему|як|как|are\\s+you|were\\s+you|where|why|how)(?![\\p{L}])"
         )
-        private val USER_LOCATION_TENSE_OR_HEDGE_RX = Regex(
-            "(?iu)(?<![\\p{L}])(може|можливо|может|напевно|вчора|вчера|завтра|була|был|была|будеш|будешь|maybe|perhaps|probably|was|were|will\\s+be|yesterday|tomorrow)(?![\\p{L}])"
+        private val USER_LOCATION_HEDGE_OR_OTHER_DAY_RX = Regex(
+            "(?iu)(?<![\\p{L}])(може|можливо|может|напевно|вчора|вчера|завтра|будеш|будешь|maybe|perhaps|probably|will\\s+be|yesterday|tomorrow)(?![\\p{L}])"
+        )
+        private val USER_LOCATION_PAST_VERB_RX = Regex(
+            "(?iu)(?<![\\p{L}])(була|был|была|was|were)(?![\\p{L}])"
+        )
+        private val USER_LOCATION_REMINDER_ANCHOR_RX = Regex(
+            "(?iu)(?<![\\p{L}])(вже|уже|ж|же|он|вон|щойно|только\\s+что|фото\\p{L}*|фотк\\p{L}*)(?![\\p{L}])"
         )
         private val USER_HOME_CORRECTION_RX = Regex(
-            "(?iu)(?<![\\p{L}])(?:(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще)){0,3}\\s+(?:вдома|дома)|" +
+            "(?iu)(?<![\\p{L}])(?:(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще|була|была)){0,4}\\s+(?:вдома|дома)(?:\\s+(?:була|была))?|" +
                 "you\\s*(?:are|'re)\\s+(?:currently\\s+|still\\s+|right\\s+now\\s+)?(?:at\\s+)?home)(?![\\p{L}])"
         )
         private val USER_PLACE_CORRECTION_RX = Regex(
-            "(?iu)(?<![\\p{L}])(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще)){0,3}\\s+" +
-                "((?:в|у|на)\\s+[\\p{L}'’ʼ-]+(?:\\s+(?!(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))[\\p{L}'’ʼ-]+)?)" +
-                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))"
+            "(?iu)(?<![\\p{L}])(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще|була|была)){0,4}\\s+" +
+                "((?:в|у|на)\\s+[\\p{L}'’ʼ-]+(?:\\s+(?!(?:і|й|та|а|але|бо|он|вон|тому|де|коли|була|была|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))[\\p{L}'’ʼ-]+)?)" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|он|вон|тому|де|коли|була|была|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))"
         )
         private val USER_PLACE_CORRECTION_EN_RX = Regex(
             "(?iu)(?<![\\p{L}])you\\s*(?:are|'re)\\s+(?:currently\\s+|still\\s+)?" +
@@ -298,7 +304,10 @@ data class CharacterWorld(
         }
 
         private fun extractUserLocationCorrection(text: String): String? {
-            if (text.contains('?') || USER_LOCATION_QUESTION_RX.containsMatchIn(text) || USER_LOCATION_TENSE_OR_HEDGE_RX.containsMatchIn(text)) {
+            if (text.contains('?') || USER_LOCATION_QUESTION_RX.containsMatchIn(text) || USER_LOCATION_HEDGE_OR_OTHER_DAY_RX.containsMatchIn(text)) {
+                return null
+            }
+            if (USER_LOCATION_PAST_VERB_RX.containsMatchIn(text) && !USER_LOCATION_REMINDER_ANCHOR_RX.containsMatchIn(text)) {
                 return null
             }
             if (USER_HOME_CORRECTION_RX.containsMatchIn(text)) return "вдома"

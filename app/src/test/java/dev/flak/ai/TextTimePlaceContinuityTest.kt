@@ -260,4 +260,43 @@ class TextTimePlaceContinuityTest {
         assertTrue("Expected midday / lunchtime cue on Local time line: $timeLine", timeLine.contains("midday / lunchtime"))
         assertTrue("Expected greeting/day-night guidance on Local time line: $timeLine", timeLine.contains("match greetings and day/night cues"))
     }
+
+    @Test
+    fun newerDeliveredPhotoLocationOverridesStaleWorldEvenAfterUserLocationUpdate() = runBlocking {
+        val m1 = Message(conversationId = chat.id, role = "user", text = "Ти на сходах", status = "Completed", created = now - 90_000L).also { dao.save(it) }
+        val a1 = Message(conversationId = chat.id, role = "assistant", text = "Ось фото", status = "Completed", created = now - 30_000L).also { dao.save(it) }
+        val photoScene = dev.flak.ai.domain.character.VisualScene(location = "On the bed in a bedroom", clothing = "grey knit sweater", updated = now - 30_000L)
+        val snapshot = VisualSnapshot(
+            conversationId = chat.id,
+            messageId = a1.id,
+            requestMessageId = m1.id,
+            intent = "CHARACTER_PHOTO",
+            characterId = character.id,
+            context = photoScene.toJson().toString(),
+            created = now - 30_000L,
+        ).also { visual.save(it) }
+        // User later says "Я вдома" — updates userLocation & world.updated without refreshing stale characterLocationAt.
+        val worldAfterUserMove = CharacterWorld(
+            userLocation = "home",
+            characterLocation = "на сходах",
+            sourceMessageId = m1.id,
+            updated = now - 10_000L,
+            characterLocationAt = now - 60_000L,
+        )
+        visual.save(
+            VisualState(
+                conversationId = chat.id,
+                characterId = character.id,
+                world = worldAfterUserMove.toJson(),
+                scene = photoScene.toJson().toString(),
+                activeSnapshotId = snapshot.id,
+                updated = now - 10_000L,
+            )
+        )
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Я вдома", status = "Completed", created = now - 5_000L))
+
+        val assembled = assembler.assemble(chat.id, ContextAssembler.Options(model = "test", now = now))
+        assertTrue("Expected delivered photo location in SHARED_WORLD: ${assembled.system}", assembled.system.contains("On the bed in a bedroom"))
+        assertFalse("Stale characterLocation must not contradict newer delivered photo: ${assembled.system}", assembled.system.contains("на сходах"))
+    }
 }

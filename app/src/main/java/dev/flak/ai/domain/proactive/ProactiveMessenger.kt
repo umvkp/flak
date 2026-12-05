@@ -235,9 +235,10 @@ constructor(
         val awayMinutes = ((now - pulse.lastUserAt) / 60_000L).coerceAtLeast(1)
         val away = if (awayMinutes < 90) "about $awayMinutes min" else "about ${(awayMinutes + 30) / 60} h"
         val time = java.text.SimpleDateFormat("EEEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(now))
+        val dayPart = dev.flak.ai.domain.context.dayPartForChat(now)
         // Facts and the reply protocol only; who the character is and what it would say come from its own context.
         val note = HiddenBlocks.runtime(
-            "The user has not opened this messenger chat right now (their phone is idle, which is ONLY about messaging — if your scene already has you together in the same place, keep that physical reality and do NOT ask them to come over or act as if they left). Their last message was $away ago; local time is $time. " +
+            "The user has not opened this messenger chat right now (their phone is idle, which is ONLY about messaging — if your scene already has you together in the same place, keep that physical reality and do NOT ask them to come over or act as if they left). Their last message was $away ago; local time is $time ($dayPart) — match greetings, sleep/wake cues, and pacing to this real time and how long ago the last message was. " +
                 (if (pulse.unanswered > 0) "Your last message to them is still unanswered. " else "") +
                 (if (voiced) "This message reaches them as text. " else "") +
                 "If you, as yourself, would write to them first now — out of a real thought, mood, detail of the day, an open topic between you, or genuine ordinary warmth if that truly fits who you are and the bond between you — write that natural message without reproaching or guilt-tripping them for the pause (unless there is a real unresolved conflict). If you would not (or feel tired, guarded or distant right now), reply with exactly [SKIP]. Do not mention this note."
