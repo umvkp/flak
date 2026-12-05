@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.3.30]
+
+### Fixed
+- Prevented character scene briefs (`Visual.compileScene`) from inventing unrequested undress or lowered clothing on rear-view / body asks (`"покажи попу"`, `"ззаду"`) when no undress was requested; updated `VisualEngine.suggestAlternative` in-place undress rewrites to replace explicit undress/lowered-garment phrasing across every prompt line in English; added a 30-minute TTL (`MediaLedger.REFUSED_TTL_MS`) on `CONTENT_POLICY` refusals so later fresh requests do not replay stale blocked prompts as `RETRY_FAILED`.
+- Fixed character location and past-photo continuity across chat turns (`CharacterWorld.extractUserLocationCorrection` with Cyrillic boundaries and anchored `"була"`/`"была"` reminders, `ContextAssembler` overriding stale `characterLocation` cleanly with `recentPhotoLocation` even after user-location updates, and `Intent`/`Visual`/`ChatEngine` guards keeping past-tense photo reminders in text mode), and strengthened post-reconciliation `REPAIR` / `stress` / `irritation` / `resolved_loops` handling in `ContinuityEngine`.
+- Added real time-of-day cues (`dayPartForChat`) to character chat context and `ProactiveMessenger`, and added inline history timestamp/day-part markers (`historyTimeNote`) for 45+ minute pauses and day-part transitions in both main history and `tail` while keeping `HISTORY_GAP_MS` contracts intact.
+
 ## [9.3.29]
 
 ### Fixed
