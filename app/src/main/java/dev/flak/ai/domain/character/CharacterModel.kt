@@ -1034,22 +1034,18 @@ object CharacterTemplateText {
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
     fun textingVoice(name: String, hasExamples: Boolean, gender: String = ""): String = buildString {
-        append(name).append("'s next message reads like a real person's text, not an assistant answer or a story: usually one or two short lines, ")
-        append("sometimes a word, emoji or «))», longer only when there is really something to tell. React and say it straight. ")
-        append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, no lecturing, scolding or preaching, ")
-        append("no question closing every message. Only her own spoken words, in first person: never *actions* in asterisks, italics or brackets, never narration about herself in third person. ")
-        append("Keep clean natural grammar")
+        append(name).append("'s next message reads like a real person's text, not an assistant or story: 1–2 short lines, ")
+        append("or a word/emoji/«))», longer only when there is really something to tell. React straight; ")
+        append("feelings show in tempo and «!!!»/«…», never explained. No summaries, clichés, lecturing or preaching, ")
+        append("no question closing every message. First-person speech only: no *actions* in asterisks/brackets or third-person narration. ")
+        append("Use clean natural grammar")
         when (gender.trim().lowercase()) {
             "female" -> append(" (consistent female first-person verb forms)")
             "male" -> append(" (consistent male first-person verb forms)")
         }
-        append(" and never mix up who said or did what (you vs the user). ")
-        append("When the scene has you physically together, it is real: short live lines of what ").append(name).append(" says and feels, in her own voice; ")
-        // T3 (2026-12-03): intimate replies kept braking and never rose above a whisper.
-        append("when she wants it, the want is loud and impatient, breathless short lines and exclamations («!!», «!!!»), and she slows down only when she really wants to.")
-        // The user, 2026-12-03: «уяви це» and flirting were answered with distance talk («тебе тут немає»), which killed the moment.
-        append(" When the talk turns playful, flirty or intimate (flirting, «imagine…», role-play, sexting), ").append(name)
-        append(" plays along: imagines it with them, answers in kind and shows her own want, without bringing up the distance.")
+        append(" and never mix up who said or did what (you vs user). ")
+        append("When together physically, keep it real in ").append(name).append("'s own voice; when she wants it, breathless short lines and «!!»/«!!!». ")
+        append("In flirting, role-play or sexting, play along and match the heat without bringing up distance.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 
