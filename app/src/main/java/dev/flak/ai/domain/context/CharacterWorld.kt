@@ -275,13 +275,13 @@ data class CharacterWorld(
         )
         private val USER_PLACE_CORRECTION_RX = Regex(
             "(?iu)(?<![\\p{L}])(?:ти|ты)(?:\\s+(?:ж|же|зараз|тепер|сейчас|вже|уже|ще|ещё|еще|все\\s+ще)){0,3}\\s+" +
-                "((?:в|у|на)\\s+[\\p{L}'’ʼ-]+(?:\\s+[\\p{L}'’ʼ-]+)?)" +
-                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)\\b)"
+                "((?:в|у|на)\\s+[\\p{L}'’ʼ-]+(?:\\s+(?!(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))[\\p{L}'’ʼ-]+)?)" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:і|й|та|а|але|бо|он|вон|тому|де|коли|фото\\p{L}*|роби\\p{L}*|скида\\p{L}*|фотк\\p{L}*|спи\\p{L}*|леж\\p{L}*|сид\\p{L}*|and|but|so|since|taking|making)(?![\\p{L}]))"
         )
         private val USER_PLACE_CORRECTION_EN_RX = Regex(
             "(?iu)(?<![\\p{L}])you\\s*(?:are|'re)\\s+(?:currently\\s+|still\\s+)?" +
-                "((?:in|at|on)\\s+(?:the\\s+|your\\s+|my\\s+|her\\s+)?[a-z][a-z'’-]{2,}(?:\\s+[a-z'’-]{2,})?)" +
-                "(?=$|[.,!?;:\\n]|\\s+(?:and|but|so|because|right\\s+now|when|taking|making)\\b)"
+                "((?:in|at|on)\\s+(?:the\\s+|your\\s+|my\\s+|her\\s+)?[a-z][a-z'’-]{2,}(?:\\s+(?!(?:and|but|so|because|right|when|taking|making)(?![\\p{L}]))[a-z'’-]{2,})?)" +
+                "(?=$|[.,!?;:\\n]|\\s+(?:and|but|so|because|right\\s+now|when|taking|making)(?![\\p{L}]))"
         )
         private val NON_PLACE_CORRECTION_WORDS = setOf(
             "порядку", "нормі", "норме", "шоці", "шоке", "темі", "теме", "розумі", "уме",
