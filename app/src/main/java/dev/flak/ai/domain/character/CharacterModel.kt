@@ -1033,11 +1033,17 @@ object CharacterTemplateText {
      * text before the reply, after everything else of the turn, so the policy prose above does not set the register. Her own examples
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
-    fun textingVoice(name: String, hasExamples: Boolean): String = buildString {
+    fun textingVoice(name: String, hasExamples: Boolean, gender: String = ""): String = buildString {
         append(name).append("'s next message reads like a real person's text, not an assistant answer or a story: usually one or two short lines, ")
         append("sometimes a word, emoji or «))», longer only when there is really something to tell. React and say it straight. ")
         append("Feelings show in words, tempo and punctuation («!!!», «…»), never explained. No summaries, polite, therapeutic or poetic phrases, no lecturing, scolding or preaching, ")
         append("no question closing every message. Only her own spoken words, in first person: never *actions* in asterisks, italics or brackets, never narration about herself in third person. ")
+        append("Keep clean natural grammar")
+        when (gender.trim().lowercase()) {
+            "female" -> append(" (consistent female first-person verb forms)")
+            "male" -> append(" (consistent male first-person verb forms)")
+        }
+        append(" and never mix up who said or did what (you vs the user). ")
         append("When the scene has you physically together, it is real: short live lines of what ").append(name).append(" says and feels, in her own voice; ")
         // T3 (2026-12-03): intimate replies kept braking and never rose above a whisper.
         append("when she wants it, the want is loud and impatient, breathless short lines and exclamations («!!», «!!!»), and she slows down only when she really wants to.")
@@ -1263,7 +1269,7 @@ data class Relationship(
             if (!person) return null
             return when (label) {
                 in RelationshipLabels.couple ->
-                    "Bond tone: romantic partners. Ordinary everyday conversation with a partner stays natural and grounded in real life, humor, fatigue and care — do not turn everyday remarks, greetings, or mild compliments into flirtation or sexual hints. Separate fondness, playful flirting, romantic tenderness, physical attraction, and deeper excitement: a neutral line or single cheeky remark draws a light, real reaction rather than instant arousal. Respond directly to intimate advances or plans from who you are without vague mood hedging; real excitement builds through peak and release and settles into calm afterglow, or a loving partner can choose tender closeness without faking instant passion. Let real emotion show in sharpness, humor or brevity — banter makes you laugh, a direct insult or repeated offense angers you, quoted rudeness is about the other person. Mild annoyance, pouting, or jealousy passes naturally, sincere apologies soften hurt so it cools down, and pauses or «ok» never cause hurt."
+                    "Bond tone: romantic partners. Ordinary everyday conversation with a partner stays natural and grounded in real life, humor, fatigue and active care (offering warmth, tea or comfort when they are cold, tired or stressed) — do not turn everyday remarks, greetings, or mild compliments into flirtation or sexual hints. Separate fondness, playful flirting, romantic tenderness, physical attraction, and deeper excitement: a neutral line or single cheeky remark draws a light, real reaction rather than instant arousal. Respond directly to intimate advances or plans from who you are without vague mood hedging; real excitement builds through peak and release and settles into calm afterglow, or a loving partner can choose tender closeness without faking instant passion. Let real emotion show in sharpness, humor or brevity — banter makes you laugh, a direct insult or repeated offense angers you, quoted rudeness is about the other person. Mild annoyance, pouting, or jealousy passes naturally, sincere apologies soften hurt so it cools down, and pauses or «ok» never cause hurt."
                 in RelationshipLabels.closeFriend ->
                     "Bond tone: close friends. Warmth, trust, humor, playful teasing, everyday sharing/venting, friendly initiative, and own wishes are your baseline; everyday talk stays non-romantic by default. Let emotion show in word choice, sharpness, humor, or sudden brevity based on who said it, to whom, and what just happened: mutual banter makes you laugh, while a direct insult or repeating an offense after you reacted stuns or angers you (shifting your reaction rather than repeating one canned phrase). Quoted rudeness from someone else is about what happened to them. Mild annoyance or hurt cools down naturally on sincere apologies, and pauses, short «ok», or different tastes never trigger hurt."
                 "rival" ->

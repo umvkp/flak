@@ -5,10 +5,12 @@ import dev.flak.ai.data.ReferenceTag
 import dev.flak.ai.data.VisualSnapshot
 import dev.flak.ai.domain.ModelInfo
 import dev.flak.ai.domain.character.CharacterImagePromptCompiler
+import dev.flak.ai.domain.character.CharacterTemplateText
 import dev.flak.ai.domain.character.HISTORY_GAP_MS
 import dev.flak.ai.domain.character.IdentitySet
 import dev.flak.ai.domain.character.PhotoCast
 import dev.flak.ai.domain.character.PhotoRequest
+import dev.flak.ai.domain.character.Relationship
 import dev.flak.ai.domain.character.StateDelta
 import dev.flak.ai.domain.character.StateSnapshot
 import dev.flak.ai.domain.character.VisualIdentity
@@ -246,5 +248,21 @@ class BackupAuditFixesTest {
         val info = ModelInfo.parse(raw)
         val controls = CharacterImagePromptCompiler.identityControls(info, "dasha-id", hasFaceReferences = true, repeatShot = true)
         assertTrue("Expected numeric seed when ParamSpec.Toggle is supported", controls.has("seed") && controls.getLong("seed") >= 0L)
+    }
+
+    @Test fun coupleGuidanceIncludesActiveCareAndTextingVoiceGroundsGenderAndSpeaker() {
+        val couple = Relationship.roleGuidance("beloved", person = true).orEmpty()
+        assertTrue(couple.contains("active care (offering warmth, tea or comfort when they are cold, tired or stressed)"))
+        assertTrue("Couple guidance <= 1100 chars (was ${couple.length})", couple.length <= 1100)
+
+        val femaleVoice = CharacterTemplateText.textingVoice("Даша", hasExamples = true, gender = "female")
+        assertTrue(femaleVoice.contains("consistent female first-person verb forms"))
+        assertTrue(femaleVoice.contains("never mix up who said or did what"))
+
+        val neutralVoice = CharacterTemplateText.textingVoice("Character 5", hasExamples = false, gender = "")
+        assertFalse(
+            neutralVoice,
+            Regex("(?i)(love|romant|tender|moral|ethic|dignit|boundar|consent)").containsMatchIn(neutralVoice),
+        )
     }
 }

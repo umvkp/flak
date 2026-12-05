@@ -2102,7 +2102,7 @@ constructor(
                 append("Rewrite the generator prompt below in plain, everyday words so it can be made: the same person, place, clothing, pose, framing, mood and style, ")
                 append("and every line about the reference images, identity and camera as it is; say whatever could be read as sexual — the Appearance line's words about her body included — in neutral words or leave it out; ")
                 append("add no covering, hand, arm, towel or shadow, and no note, heading or explanation about the refusal. ")
-                append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
+                append("Never involve minors. Reply with the whole rewritten prompt only, strictly in English (never translate the generator prompt into Ukrainian or Russian).")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
                 append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
@@ -2126,7 +2126,7 @@ constructor(
                 // the phone in one hand and her elbows propping her up came as a third hand; 15.10 16:33 «partly covered by her hand»
                 // put the hand over her face; rc.29 20:40 one arm across her back and the towel in the same hand.
                 append(if (phoneInHand) PHONE_HAND_COVER else FREE_HAND_COVER)
-                append("Never involve minors. Reply with the whole rewritten prompt only, in the language of the prompt.")
+                append("Never involve minors. Reply with the whole rewritten prompt only, strictly in English (never translate the generator prompt into Ukrainian or Russian).")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
                 append("\n\nRequest: ").append(basis.request.take(1000))
                 append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
