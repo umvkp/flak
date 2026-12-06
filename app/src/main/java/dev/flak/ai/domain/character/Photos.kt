@@ -138,6 +138,8 @@ data class VisualScene(
             lighting = lighting.takeUnless { it.equals(previous.lighting, ignoreCase = true) || restatesLight(it, previous) }.orEmpty(),
             action = action.takeUnless { it.equals(previous.action, ignoreCase = true) }.orEmpty(),
             nearbyObjects = nearbyObjects.takeUnless { it.equals(previous.nearbyObjects, ignoreCase = true) }.orEmpty(),
+            clothing = if (isPublicPlace(location) && isPrivateIntimateClothing(clothing) &&
+                (clothing.equals(previous.clothing, ignoreCase = true) || isPrivateIntimateClothing(previous.clothing))) "" else clothing,
         )
 
     /** [light] is [previous]'s light with a time after it, as `AttributeLock` says a stored light. */
@@ -1395,6 +1397,7 @@ constructor(
         // IMG-117: at another place the previous one's light, action and things around her stay behind; the photo is a new scene there.
         val moved = !context.freshScene && scene.movedFrom(carried)
         if (moved) scene = scene.leftBehind(carried)
+        scene = reconcilePrivateClothingAndPublicPlace(scene, latestUserText)
         // No undefined field ever reaches the generator: it becomes the conversation's own action,
         // or an everyday one that fits the place; a private place nobody talked about is dropped.
         val dialogue = dao.recentHistory(scope.conversation.id, 8).filter { it.role == "user" || it.role == "assistant" }
@@ -1961,13 +1964,52 @@ private val NOT_WHICH_PLACE = setOf("room", "area", "place", "space", "spot", "c
     "building", "floor", "wall", "window", "door", "mirror", "bench", "inside", "outside", "indoor", "outdoor",
     "near", "next", "front", "behind", "with", "after", "before", "from", "into", "onto", "their", "under", "over", "above", "below",
     "beside", "between", "across", "along", "around", "through", "toward", "against", "within", "small", "large", "little", "cozy",
-    "cosy", "bright", "dark", "dimly", "warm", "morning", "evening", "night", "daytime", "late", "early", "plain", "everyday")
+    "cosy", "bright", "dark", "dimly", "warm", "morning", "evening", "night", "daytime", "late", "early", "plain", "everyday",
+    "visible", "background", "table", "chair", "desk", "wooden", "light", "lighting", "lamp", "ceiling", "soft", "natural",
+    "scene", "setting", "modern", "clean", "simple", "typical", "ordinary", "casual", "quiet", "empty", "white", "grey", "gray",
+    "black", "beige", "brown", "blue", "green", "red", "pink", "tile", "tiled", "glass", "metal", "concrete", "brick", "shelf",
+    "shelves", "curtain", "blanket", "pillow", "cushion", "sheet", "sheets", "clothing", "clothes", "person", "woman", "girl",
+    "people", "nearby", "there", "here", "some", "few", "many", "several", "other", "another", "showing", "seen", "looking",
+    "standing", "sitting", "lying", "path", "side", "edge", "part", "view", "shot", "frame", "photo", "daylight", "shadow",
+    "shadows", "glow", "streetlight", "streetlights", "dim", "sunlight", "afternoon", "air", "steam", "steamy")
 private val SHORT_PLACES = setOf("bed", "car", "bar", "gym", "pub", "spa", "sea", "bus", "van", "cab", "tub", "den", "inn", "zoo", "lab")
 private val HOME_WORDS = setOf("home", "house", "apartment", "flat")
 
 private fun placeWords(location: String): Set<String> =
-    Regex("\\p{L}+").findAll(location.lowercase()).map { singular(it.value) }
-        .filter { (it.length >= 4 || it in SHORT_PLACES) && it !in NOT_WHICH_PLACE }.toSet()
+    Regex("\\p{L}+").findAll(location.lowercase()).map { word ->
+        when (val s = singular(word.value)) {
+            "couch" -> "sofa"
+            "café" -> "cafe"
+            else -> s
+        }
+    }.filter { (it.length >= 4 || it in SHORT_PLACES) && it !in NOT_WHICH_PLACE }.toSet()
+
+private val PRIVATE_INTIMATE_CLOTHING_RX = Regex(
+    "(?iu)(?<![\\p{L}])(?:lingerie|panties|thong|briefs|bra|bralette|negligee|nightgown|babydoll|underwear|undressed|naked|nude|nothing\\s+on|no\\s+clothing|трусик\\p{L}*|стрінг\\p{L}*|білизн\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|без\\s+одяг\\p{L}*|гол[ао](?![\\p{L}]))(?![\\p{L}])"
+)
+private val SWIMWEAR_RX = Regex("(?iu)(?<![\\p{L}])(?:bikini|swimsuit|swimwear|купальник\\p{L}*)(?![\\p{L}])")
+private val PUBLIC_PLACE_RX = Regex(
+    "(?iu)(?<![\\p{L}])(?:street|park|cafe|café|coffee\\s*shop|restaurant|mall|store|shop|supermarket|cashier|checkout|office|workplace|bus|minibus|train|metro|subway|station|airport|city|alley|sidewalk|square|walkway|outdoors|outside|вулиц\\p{L}*|парк\\p{L}*|кав.?ярн\\p{L}*|кафе|ресторан\\p{L}*|магазин\\p{L}*|касі|офіс\\p{L}*|робот\\p{L}*|автобус\\p{L}*|метро|вокзал\\p{L}*)(?![\\p{L}])"
+)
+private val FITTING_OR_PRIVATE_PLACE_RX = Regex("(?iu)\\b(?:changing|fitting|locker|restroom|bathroom)\\b|роздягальн\\p{L}*|примірочн\\p{L}*")
+
+internal fun isPrivateIntimateClothing(clothing: String): Boolean =
+    clothing.isNotBlank() && !SWIMWEAR_RX.containsMatchIn(clothing) && PRIVATE_INTIMATE_CLOTHING_RX.containsMatchIn(clothing)
+
+internal fun isPublicPlace(location: String): Boolean =
+    location.isNotBlank() && !FITTING_OR_PRIVATE_PLACE_RX.containsMatchIn(location) && PUBLIC_PLACE_RX.containsMatchIn(location)
+
+internal fun reconcilePrivateClothingAndPublicPlace(scene: VisualScene, userText: String): VisualScene {
+    if (!isPrivateIntimateClothing(scene.clothing) || !isPublicPlace(scene.location)) return scene
+    val userAskedPrivate = PRIVATE_INTIMATE_CLOTHING_RX.containsMatchIn(userText)
+    val userAskedPublic = isPublicPlace(userText)
+    if (userAskedPrivate && userAskedPublic) return scene
+    return if (userAskedPrivate) {
+        scene.copy(location = "her bedroom at home", nearbyObjects = "", lighting = "")
+    } else {
+        scene.copy(clothing = "casual everyday outerwear suitable for the place")
+    }
+}
 
 private fun atHome(location: String): Boolean = Regex("\\p{L}+").findAll(location.lowercase()).any { singular(it.value) in HOME_WORDS }
 
@@ -2042,7 +2084,8 @@ private val REAR_VIEW = Regex(
     "(?iu)\\b(?:from (?:the side and )?|(?:from\\s+)?slightly\\s+)behind\\b(?!\\s+(?:the|a|an|his|its|their)\\b)(?!\\s+her\\s+(?:ear|hair|hand|fingers|glasses|curtain|door|book|phone|cup|mug)\\b)|" +
         "\\bfrom the back\\b(?!\\s+(?:seat|row|of|door|room|yard|garden|window|porch|table|corner)\\b)|" +
         "\\bcamera\\s+(?:is\\s+)?(?:slightly\\s+)?behind\\s+her\\b|\\bturned\\s+her\\s+back\\b|" +
-        "\\b(?:her|with the) back (?:turned )?to(?:ward)? (?:the camera|the lens|the phone)\\b|\\bturned away from the (?:camera|lens)\\b|\\brear view\\b")
+        "\\b(?:her|with the) back (?:(?:fully )?turned )?to(?:ward)? (?:the camera|the lens|the phone|the viewer)\\b|\\bturned away from the (?:camera|lens)\\b|" +
+        "\\brear view\\b|\\bthree[- ]?quarters?\\s+rear\\b|\\b3/4\\s+rear\\b")
 /** «her back to it» is a view only when «it» is the camera: the clause names it before («facing the phone on the shelf, her back to it»
  *  is no such clause; «the camera on a tripod, her back to it» is). A headboard, a door or a mirror her back is to is no view of her. */
 private val BACK_TO_IT = Regex("(?iu)\\b(?:camera|lens|phone)\\b[^,;.]{0,60}?,?\\s*(?:her|with the) back (?:turned )?to(?:ward)? it\\b")

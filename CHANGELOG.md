@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.5.0]
+
+### Fixed & Changed
+- Fixed media routing, world sync, and transition tracking: bare `«ще»` / `«а ще)»` after a delivered photo and `«ок»` after first-person photo promises route to image generation (`Visual.kt`, `CharacterIntentDecisionPolicy.kt`); evasive deferral excuses (`CharacterWorld.isEvasivePhotoExcuse`) no longer mutate `CharacterWorld` in `Runtime.recordTurnTransitions`; reverse home arrivals (`«додому повернулась»`) are recognized; `VisualScene.movedFrom` filters generic scene adjectives/furniture and normalizes `couch`↔`sofa` / `café`↔`cafe`; added deterministic `reconcilePrivateClothingAndPublicPlace` guard preventing inherited underwear/lingerie in public places (`Photos.kt`); and skipped `reconcileCorrection` on image turns before delivery (`ChatEngine.kt`).
+- Hardened «Альтернатива» and generator-switch continuity: `INTIMATE_TRIGGER`/`LINGERIE_OR_INTIMATE_GARMENT` now cover `lingerie`/`briefs`/`bralette`/`bra`/`underwear` across every prompt line, removed conflicting «never tamer» phrasing while preserving `AlternativeFlowTest` contracts, treated body/angle asks after refusal (`«попу покажи»`) as new frames rather than `bareRepeatAttempt`, and preserved `AFTER_REFUSAL` softened scenes when switching generators (`Visual.kt`, `ChatEngine.kt`).
+- Added relational warmth & «перчинка», rear-view fitted styling, 30-minute wardrobe window, and quality-preserving `PhotoPromptAssembler` tuning: preserved all `PhonePhotoCaptionTest` skin/lighting/lens realism anchors while trimming filler in `SEEDREAM_SKIN`/`SEEDREAM_CAMERA`, widened caps (`place` 14, `around` 10, `posture` 24, `expression` 20) and `HANGING_WORD` phrase-boundary cuts, passed positive relational/mood intent into `compileScene` without leaking conflict states (`MediaRecoveryTest`), selected fitted everyday clothing for rear-view asks without undress/lingerie words, exempted `emotional` from `"for him"` stripping, and narrowed automatic `FLEXIBLE -> KEEP` wardrobe lock to a 30-minute continuous moment (`OutfitContinuity.MOMENT_WINDOW_MS`).
+- Refactored character context & grounding (`Context.kt`, `CharacterModel.kt`, `RepeatedWords.kt`): extracted `resolveRecentPhotoScene`, `buildCharacterWorldPart`, and `resolveDeliveredOutfit` (eliminating false `outfit: none / undressed` on clothed photos and duplicate outfit nagging in `SHARED_WORLD`), added a non-stalling escape clause to `CharacterTemplateText.CONTINUITY`, and added stalling wardrobe-change motif detection in `RepeatedWords`.
+
 ## [9.4.0]
 
 ### Fixed

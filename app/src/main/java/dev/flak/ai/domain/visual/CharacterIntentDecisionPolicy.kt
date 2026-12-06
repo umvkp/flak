@@ -77,11 +77,21 @@ object CharacterIntentDecisionPolicy {
 
     private val offerCue = Regex("(?iu)(?<![\\p{L}])(хочеш|хочете|скину|скинути|покажу|показати|надішлю|надіслати|пришлю|сфоткаюсь|сфоткаю|зніму|можу|хочешь|скину|покажу|пришлю|want|shall i|should i|can send|could send)(?![\\p{L}])")
 
+    private val photoPromiseCue = Regex(
+        "(?iu)(?<![\\p{L}])(?:" +
+            "(?:зараз|сейчас|хвилинк\\p{L}*|секунд\\p{L}*|момент)(?:\\s+(?:тобі|тебе|вам|для\\s+тебе))?\\s+(?:зроблю|сделаю)(?=\\s*(?:$|[^\\p{L}\\p{N}\\s])|\\s+(?:тобі|для\\s+тебе|щось\\s+(?:гарн|гаряч|особлив|пікант|цікав|класн|свіж|нов)|кое-что|что-то\\s+(?:красив|горяч|интересн)|фото|фотк|селфі|кадр|знім|відео))|" +
+            "(?:зроблю|сделаю)(?:\\s+(?:тобі|тебе|вам|для\\s+тебе))?\\s+(?:щось\\s+(?:гарн|гаряч|особлив|пікант|цікав|класн|свіж)|кое-что\\s+(?:красив|горяч)|кадр\\p{L}*|знім\\p{L}*)|" +
+            "(?:зробити|робити|сделать)\\s+(?:тобі\\s+|для\\s+тебе\\s+)?фото" +
+            ")(?![\\p{L}])"
+    )
+
     /**
      * The character's line offers a photo or a video («Хочеш, скину фото в цій сукні?»), not merely names one («Фото щойно
      * надсилала — давай трохи згодом?)»): only then a bare consent may be the user's request for it (ROUTE-01).
      */
-    fun offersMedia(text: String): Boolean = (namesMedia(text) || takesAPhoto.containsMatchIn(text)) && (offerCue.containsMatchIn(text) || asksAboutMediaNow(text))
+    fun offersMedia(text: String): Boolean =
+        ((namesMedia(text) || takesAPhoto.containsMatchIn(text)) && (offerCue.containsMatchIn(text) || asksAboutMediaNow(text))) ||
+            (photoPromiseCue.containsMatchIn(text) && !laterOrInPerson.containsMatchIn(text))
 
     /**
      * Her line speaks of a photo or a video (ROUTE-25): a photo word, taking a photo, how to frame one, or a send of hers that names
@@ -90,7 +100,7 @@ object CharacterIntentDecisionPolicy {
      * рецепт», «Тримай кулачки», «Держи в курсе») is no photo and asks nothing.
      */
     fun speaksOfMedia(text: String): Boolean = namesMedia(text) || takesAPhoto.containsMatchIn(text) || framing.containsMatchIn(text) ||
-        sendsNothingNamed.containsMatchIn(text)
+        sendsNothingNamed.containsMatchIn(text) || photoPromiseCue.containsMatchIn(text)
 
     /**
      * Her reply around her own photo call FlaK held tells the user of it (ROUTE-25) in the same words as any other line: «Лови, яка я

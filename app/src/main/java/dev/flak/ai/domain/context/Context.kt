@@ -833,70 +833,7 @@ class CharacterContextProvider @Inject constructor(
             val visualState = visual.state(scope.conversation.id)
             val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
             val activeSnapshot = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
-            val locationAt = if (world.characterLocation.isBlank() && world.sharedLocation.isBlank()) 0L
-                else world.characterLocationAt.takeIf { ts -> ts > 0L } ?: world.updated
-            val recentPhotoScene = activeSnapshot
-                ?.takeIf {
-                    it.created >= request.clearedAt &&
-                        it.created > locationAt &&
-                        (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
-                }
-                ?.let { snap ->
-                    val snapScene = VisualScene.parse(snap.context)
-                    val stateScene = VisualScene.parse(visualState.scene)
-                    val sceneOverridden = stateScene.updated > snap.created && !stateScene.isEmpty
-                    snapScene.copy(
-                        location = if (sceneOverridden) stateScene.location.ifBlank { snapScene.location } else snapScene.location.ifBlank { stateScene.location },
-                        clothing = if (sceneOverridden) stateScene.clothing else snapScene.clothing.ifBlank { stateScene.clothing },
-                    )
-                }
-            val recentPhotoLocation = recentPhotoScene?.location?.takeIf { it.isNotBlank() }.orEmpty()
-            val recentPhotoClothing = recentPhotoScene?.clothing?.takeIf { it.isNotBlank() }.orEmpty()
-            val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
-                recentPhotoLocation.isBlank() &&
-                (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
-            val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
-                world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
-            if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) {
-                val movedPlace = recentPhotoLocation.isNotBlank() && !recentPhotoLocation.equals(world.characterLocation, ignoreCase = true)
-                val effectiveWorld = if (recentPhotoLocation.isNotBlank()) {
-                    world.copy(
-                        characterLocation = recentPhotoLocation,
-                        characterPlaceOwner = if (movedPlace) "" else world.characterPlaceOwner,
-                        characterActivity = if (movedPlace) "" else world.characterActivity,
-                        characterClothing = recentPhotoClothing.ifBlank { if (movedPlace) "" else world.characterClothing },
-                        sharedLocation = if (world.sharedLocation.equals(world.characterLocation, ignoreCase = true)) "" else world.sharedLocation,
-                    )
-                } else {
-                    world
-                }
-                val photoCue = if (recentPhotoLocation.isNotBlank()) {
-                    buildString {
-                        append("A photo you just sent shows ").append(scope.character.name).append(" at: ").append(recentPhotoLocation)
-                        if (recentPhotoClothing.isNotBlank()) append(" wearing ").append(recentPhotoClothing)
-                        append(" — you are really there right now; do not claim to be somewhere else, deny sending it, or claim it was from another day unless a newer turn moves you.")
-                    }
-                } else {
-                    "Do not infer physical facts from photo metadata."
-                }
-                add(ContextPart(
-                    PartKind.SHARED_WORLD,
-                    "The scene as the conversation last set it (where each of you is, what ${scope.character.name} wears and does, who is there; " +
-                        "whose place it is only as the user said): ${effectiveWorld.describe(scope.character.name)}. Newer turns of the conversation come first. $photoCue",
-                    1, required = true, title = "Current scene",
-                    origin = ContextOrigin.USER_CANON,
-                    subjectName = "the user, character, and shared scene as labeled in the fields",
-                ))
-            } else if (!echoedFromCurrent && recentPhotoLocation.isNotBlank()) {
-                val outfitSuffix = if (recentPhotoClothing.isNotBlank()) " wearing $recentPhotoClothing" else ""
-                add(ContextPart(
-                    PartKind.SHARED_WORLD,
-                    "A photo you just sent shows ${scope.character.name} at: $recentPhotoLocation$outfitSuffix — you are really there right now; stay consistent with it and never deny sending it unless a newer turn explicitly moves her elsewhere.",
-                    1, required = true, title = "Current scene",
-                    origin = ContextOrigin.USER_CANON,
-                    subjectName = "the user, character, and shared scene as labeled in the fields",
-                ))
-            }
+            buildCharacterWorldPart(scope.character.name, visualState, activeSnapshot, world, request)?.let(::add)
             // Open loops are model-inferred reminders, not user instructions. Injecting every
             // unresolved loop into every unrelated turn made a closed topic look like a current
             // system-level agenda (for example a previous call during a later film request).
@@ -1294,6 +1231,107 @@ fun ftsTerms(text: String): String = Regex("[\\p{L}\\p{N}]{3,}").findAll(text).t
  * negative evidence, so a later reply is grounded in the real outcome instead of repeating or
  * silently reinforcing a claim the model made before the app knew whether it had succeeded.
  */
+internal fun resolveDeliveredOutfit(visual: JSONObject): String {
+    val rawOutfit = visual.optString("outfit").ifBlank { visual.optString("clothing") }.trim().take(160)
+    val explicit = rawOutfit.takeIf { it.isNotBlank() && !dev.flak.ai.domain.character.ScenePlaceholders.isUndefined(it) }
+    if (explicit != null) return "outfit: $explicit"
+    val prompt = visual.optString("prompt").trim()
+    if (prompt.isNotBlank()) {
+        val parsed = dev.flak.ai.domain.visual.SceneShown.of(prompt, VisualScene()).clothing.trim().take(160)
+        if (parsed.isNotBlank()) return "outfit: $parsed"
+        if (!dev.flak.ai.domain.character.BodyFrame.undressed(prompt)) return "outfit: everyday clothes (not specified)"
+    }
+    return "outfit: none / undressed"
+}
+
+private val CLOTHING_CONTEXT_ASK_RX = Regex(
+    "(?iu)(?<![\\p{L}])(одяг\\p{L}*|одягн\\p{L}*|вдягн\\p{L}*|переодяг\\p{L}*|роздяг\\p{L}*|сукн\\p{L}*|платт\\p{L}*|футболк\\p{L}*|майк\\p{L}*|светр\\p{L}*|худі|куртк\\p{L}*|джинс\\p{L}*|шорт\\p{L}*|спідниц\\p{L}*|білизн\\p{L}*|трусик\\p{L}*|ліфчик\\p{L}*|у\\s+чому|в\\s+чому|outfit|cloth\\p{L}*|wear\\p{L}*|dress\\p{L}*)(?![\\p{L}])"
+)
+
+private const val PHOTO_OUTFIT_WORLD_WINDOW_MS = 15 * 60_000L
+
+private fun resolveRecentPhotoScene(
+    visualState: VisualState?,
+    activeSnapshot: VisualSnapshot?,
+    world: CharacterWorld,
+    request: ContextRequest,
+): VisualScene? {
+    val locationAt = if (world.characterLocation.isBlank() && world.sharedLocation.isBlank()) 0L
+        else world.characterLocationAt.takeIf { ts -> ts > 0L } ?: world.updated
+    val snap = activeSnapshot?.takeIf {
+        it.created >= request.clearedAt &&
+            it.created > locationAt &&
+            (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
+    } ?: return null
+    val snapScene = VisualScene.parse(snap.context)
+    val stateScene = VisualScene.parse(visualState?.scene ?: "{}")
+    val sceneOverridden = stateScene.updated > snap.created && !stateScene.isEmpty
+    val location = if (sceneOverridden) stateScene.location.ifBlank { snapScene.location } else snapScene.location.ifBlank { stateScene.location }
+    val rawClothing = if (sceneOverridden) stateScene.clothing else snapScene.clothing.ifBlank { stateScene.clothing }
+    val freshPhoto = snap.created <= 0L || request.now <= 0L || (request.now - snap.created) <= PHOTO_OUTFIT_WORLD_WINDOW_MS
+    val clothingRelevant = freshPhoto || sceneOverridden || CLOTHING_CONTEXT_ASK_RX.containsMatchIn(request.query)
+    return snapScene.copy(
+        location = location,
+        clothing = if (clothingRelevant) rawClothing else "",
+    )
+}
+
+private fun buildCharacterWorldPart(
+    characterName: String,
+    visualState: VisualState?,
+    activeSnapshot: VisualSnapshot?,
+    world: CharacterWorld,
+    request: ContextRequest,
+): ContextPart? {
+    val recentPhotoScene = resolveRecentPhotoScene(visualState, activeSnapshot, world, request)
+    val recentPhotoLocation = recentPhotoScene?.location?.takeIf { it.isNotBlank() }.orEmpty()
+    val recentPhotoClothing = recentPhotoScene?.clothing?.takeIf { it.isNotBlank() }.orEmpty()
+    val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
+        recentPhotoLocation.isBlank() &&
+        (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
+    if (echoedFromCurrent) return null
+    val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
+        world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
+    if (!world.isEmpty && (hasCharacterScene || olderThanHistory(world.updated, request))) {
+        val movedPlace = recentPhotoLocation.isNotBlank() && !recentPhotoLocation.equals(world.characterLocation, ignoreCase = true)
+        val effectiveWorld = if (recentPhotoLocation.isNotBlank()) {
+            world.copy(
+                characterLocation = recentPhotoLocation,
+                characterPlaceOwner = if (movedPlace) "" else world.characterPlaceOwner,
+                characterActivity = if (movedPlace) "" else world.characterActivity,
+                characterClothing = recentPhotoClothing.ifBlank { if (movedPlace) "" else world.characterClothing },
+                sharedLocation = if (world.sharedLocation.equals(world.characterLocation, ignoreCase = true)) "" else world.sharedLocation,
+            )
+        } else {
+            world
+        }
+        val photoCue = if (recentPhotoLocation.isNotBlank()) {
+            "A photo you just sent shows $characterName at: $recentPhotoLocation — stay consistent with it and do not deny sending it unless a newer turn moves you."
+        } else {
+            "Do not infer physical facts from photo metadata."
+        }
+        return ContextPart(
+            PartKind.SHARED_WORLD,
+            "The scene as the conversation last set it (where each of you is, what $characterName wears and does, who is there; " +
+                "whose place it is only as the user said): ${effectiveWorld.describe(characterName)}. Newer turns of the conversation come first. $photoCue",
+            1, required = true, title = "Current scene",
+            origin = ContextOrigin.USER_CANON,
+            subjectName = "the user, character, and shared scene as labeled in the fields",
+        )
+    }
+    if (recentPhotoLocation.isNotBlank()) {
+        val outfitSuffix = if (recentPhotoClothing.isNotBlank()) " wearing $recentPhotoClothing" else ""
+        return ContextPart(
+            PartKind.SHARED_WORLD,
+            "A photo you just sent shows $characterName at: $recentPhotoLocation$outfitSuffix — stay consistent with it and never deny sending it unless a newer turn moves her elsewhere.",
+            1, required = true, title = "Current scene",
+            origin = ContextOrigin.USER_CANON,
+            subjectName = "the user, character, and shared scene as labeled in the fields",
+        )
+    }
+    return null
+}
+
 /** The delivered photo's scene in a few words (type, place, posture, clothing, action), or null when none was recorded. */
 internal fun photoShows(visual: JSONObject?): String? {
     if (visual == null) return null
@@ -1308,11 +1346,11 @@ internal fun photoShows(visual: JSONObject?): String? {
         else -> null
     }
     val composition = visual.optString("composition").trim().take(200).takeIf { it.isNotBlank() }?.let { "shot: $it" }
-    val rawOutfit = visual.optString("outfit").trim().take(160)
-    val explicitOutfit = rawOutfit.takeIf { it.isNotBlank() && !dev.flak.ai.domain.character.ScenePlaceholders.isUndefined(it) }
-    val outfitLabel = explicitOutfit?.let { "outfit: $it" } ?: "outfit: none / undressed"
+    val explicitOutfit = visual.optString("outfit").ifBlank { visual.optString("clothing") }.trim()
+        .takeIf { it.isNotBlank() && !dev.flak.ai.domain.character.ScenePlaceholders.isUndefined(it) }
+    val outfitLabel = resolveDeliveredOutfit(visual)
     val sceneDetails = listOf("location", "posture", "activity").map { visual.optString(it).trim().take(160) }.filter { it.isNotBlank() }
-    val hasDetails = composition != null || sceneDetails.isNotEmpty() || people != null || eyes != null || explicitOutfit != null
+    val hasDetails = composition != null || sceneDetails.isNotEmpty() || people != null || eyes != null || explicitOutfit != null || visual.optString("prompt").isNotBlank()
     if (!hasDetails) return null
     val parts = listOfNotNull(type, composition) + sceneDetails + listOfNotNull(people, eyes) + listOf(outfitLabel)
     return parts.joinToString("; ")
@@ -1358,9 +1396,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
             if (shown != null) {
                 append(" What it shows (what the user sees): ").append(shown).append('.')
             } else if (visual != null) {
-                val rawOutfit = visual.optString("outfit").trim().take(160)
-                val outfitLabel = if (rawOutfit.isNotBlank() && !dev.flak.ai.domain.character.ScenePlaceholders.isUndefined(rawOutfit)) "outfit: $rawOutfit" else "outfit: none / undressed"
-                append(" What it shows (what the user sees): ").append(outfitLabel).append('.')
+                append(" What it shows (what the user sees): ").append(resolveDeliveredOutfit(visual)).append('.')
             }
             if (cropped) {
                 val croppedItems = if (outOfFrame.isNotEmpty()) outOfFrame.joinToString(", ") else "lower/edge details"

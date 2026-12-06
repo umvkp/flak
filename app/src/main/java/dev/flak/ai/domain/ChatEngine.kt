@@ -1724,9 +1724,21 @@ constructor(
                 // the new provider adapts the same scene, prompt and references to its own API cleanly.
                 when {
                     editedPrompt != null -> dev.flak.ai.domain.visual.ReplaySnapshot.edited(it, editedPrompt)
-                    generator != null -> dev.flak.ai.domain.visual.ReplaySnapshot.withoutPayload(it).apply {
-                        remove(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE)
-                        remove(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY)
+                    generator != null -> {
+                        val basePrompt = it.optJSONObject("providerPayload")?.optString("prompt").orEmpty()
+                        val switched = dev.flak.ai.domain.visual.ReplaySnapshot.withoutPayload(it).apply {
+                            remove(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE)
+                            remove(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY)
+                        }
+                        if (switched.optBoolean(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL) && basePrompt.isNotBlank()) {
+                            val existingScene = dev.flak.ai.domain.character.VisualScene.from(switched.optJSONObject("scene") ?: JSONObject())
+                            val softenedScene = dev.flak.ai.domain.visual.SceneShown.of(basePrompt, existingScene)
+                            if (!softenedScene.isEmpty) {
+                                switched.put("scene", softenedScene.toJson())
+                                switched.put("wardrobeRelation", dev.flak.ai.domain.visual.WardrobeRelation.CHANGE.name)
+                            }
+                        }
+                        switched
                     }
                     else -> it
                 }
@@ -2350,7 +2362,7 @@ constructor(
             lastUser.text, routeAndContext?.second?.let { it.pendingCharacterPhoto || it.pendingImageCorrection } == true
         )
         if (cancelsImage) visual.dismissPendingImage(conversationId)
-        visual.reconcileCorrection(scopeNow, lastUser)
+        if (!directImageAction && routed?.intent?.isImage != true) visual.reconcileCorrection(scopeNow, lastUser)
         val imageRequested = routed != null && (routed.direct || settings.forceImage && routed.intent.isImage)
         earlyMediaAnswer(scopeNow, lastUser, routed, answer, meta)?.let {
             answer = it

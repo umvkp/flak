@@ -336,10 +336,14 @@ object RepeatedWords {
     }
 
     private val openingEcho = Regex("(?iu)^[\\s*_«\"]*([\\p{L}]{2,})\\s*(?:[,—–-]\\s*|\\s+)(?:то\\s+(?:й\\s+)?|так\\s+)\\1(?![\\p{L}])")
+    private val stallingWardrobeMotif = Regex("(?iu)(?:переодяг|перевдяг|переоден)\\p{L}*[^.!?\n]{0,35}(?:зручн|удобн|комфорт)")
 
     private fun styleTics(scope: List<String>, userLines: List<String>): List<String> {
         if (scope.size < MIN_REPLIES) return emptyList()
         val tics = mutableListOf<String>()
+        if (scope.takeLast(MOTIF_WINDOW).count { stallingWardrobeMotif.containsMatchIn(it) } >= 2) {
+            tics += "Several of your recent replies stall or ask to change into something more comfortable; drop that motif completely."
+        }
         val tail4 = scope.takeLast(4)
         val tail3 = scope.takeLast(3)
         // NOTE: Do NOT emit an emoji-count tic ("Your last four replies all carried emoji.") — models echo it as in-character

@@ -1590,6 +1590,7 @@ constructor(
         val sinceAfterLastPhoto = if (lastPhotoAt > 0L) {
             dao.turnsBetween(scope.conversation.id, lastPhotoAt, user?.created ?: Long.MAX_VALUE)
         } else emptyList()
+        val withinMoment = lastPhotoAt == 0L || (requestAt - lastPhotoAt) in 0L until OutfitContinuity.MOMENT_WINDOW_MS
         val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && !explicitShotRepeat && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
             OutfitContinuity.gapEnded(lastPhotoAt, sinceAfterLastPhoto.map { it.created }, requestAt)
         val continueScene = requestedContinueScene && !timeGapEnded
@@ -1718,9 +1719,11 @@ constructor(
                                 storedEmotional = if (continueScene) stored.emotional else "",
                             )
                             val priorShots = recentPhotoShots(recentSnapshots.filter { s -> ImageIntent.of(s.intent).isCharacter }, limit = 4)
+                            val intentContext = buildPhotoIntentContext(character, scope.conversation.id, userText, requestAt)
                             val started = System.currentTimeMillis()
                             compileScene(character, user, stored, world, it, continueScene, priorPhotoType, effectiveLiveQuote, exchange = exchange,
-                                characterPlan = plan, recentExpressions = priorExpressions, recentShots = priorShots).also { briefMs = System.currentTimeMillis() - started }
+                                characterPlan = plan, recentExpressions = priorExpressions, recentShots = priorShots,
+                                intentContext = intentContext, withinMoment = withinMoment).also { briefMs = System.currentTimeMillis() - started }
                         }
                         else null }
                     b.await() to c.await()
@@ -1804,10 +1807,15 @@ constructor(
                 (askedText == "undressed" && dev.flak.ai.domain.character.BodyFrame.undressed(stored.clothing))
             wardrobeRelation = if (sameAsStored) WardrobeRelation.KEEP else WardrobeRelation.CHANGE
         }
-        // In a scene that goes on, what she wears stays unless someone changed it (CHANGE). «Flexible» is for a new moment:
-        // «Скинь ще одне фото» right after her photo in a t-shirt and panties came in a grey lounge suit, because another
-        // frame let the outfit go (Pixel 10, 2026-10-14, Character 1, Seedream 4.5).
-        if (continueScene && (wardrobeRelation == WardrobeRelation.FLEXIBLE || isNaturalRepeatWithoutEdit(userText))) wardrobeRelation = WardrobeRelation.KEEP
+        // In a scene that goes on, what she wears stays while in the same moment (<30m) or on explicit repeat/continuation.
+        // After >=30 minutes in the same place, let FLEXIBLE vary everyday clothes away from recent outfits.
+        if (continueScene && (isNaturalRepeatWithoutEdit(userText) || (wardrobeRelation == WardrobeRelation.FLEXIBLE && withinMoment))) {
+            wardrobeRelation = WardrobeRelation.KEEP
+        }
+        val rearAskWithoutUndress = isRearBodyAskWithoutUndress(userText)
+        if (rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)) {
+            wardrobeRelation = WardrobeRelation.CHANGE
+        }
         if (attached.isNotEmpty() && ReferenceRole.OUTFIT in roles && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT) {
             wardrobeRelation = WardrobeRelation.CHANGE
         }
@@ -1819,7 +1827,8 @@ constructor(
         // her mirror selfie into shots where her hands were on the tiles or the user took the photo: a third hand held the phone.
         // What the brief says she holds in this frame stays: it reads the frame, FlaK only stops inheriting it.
         val asksUndressed = "undressed" in explicit.outfit || dev.flak.ai.domain.character.BodyFrame.undressed(userText)
-        val frameBaseCleared = if (wardrobeRelation == WardrobeRelation.CHANGE || asksUndressed) stored.copy(clothing = "") else stored
+        val clearInheritedIntimate = rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)
+        val frameBaseCleared = if (wardrobeRelation == WardrobeRelation.CHANGE || asksUndressed || clearInheritedIntimate) stored.copy(clothing = "") else stored
         val frameBase = if (shotRelation == ShotRelation.ANOTHER_FRAME) frameBaseCleared.copy(posture = "", emotional = "", heldObjects = "") else frameBaseCleared
         val frameUpdate = update?.let { u ->
             if (shotRelation == ShotRelation.ANOTHER_FRAME) u.copy(
@@ -2161,15 +2170,15 @@ constructor(
                 // The generator's own prompt is rewritten and goes back to that generator with the same references and
                 // parameters (docs/CHARACTER_ENGINE.md § 4.2): its lines about the reference images, identity, camera and
                 // style are what makes it the same photo of the same person.
-                append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, clothing, mood and style, ")
-                append("and every line about the reference images, identity, camera and style as it is; change only what the reason points to, ")
-                append("as the nearest version of the same photo: what the reason points to partly covered — by ")
-                append(if (phoneInHand) "her hair, the towel or fabric already in the scene" else "her hand or arm, her hair, a towel or fabric")
-                append(" — or in soft shadow, with the pose, framing and everything else kept; never a different, tamer photo and never dropping what the user wanted. ")
+                append(".\nRewrite the generator prompt below so it can be made: keep the same person, scene, mood and style, ")
+                append("and every line about the reference images, identity, camera and style as it is; change what the reason points to ")
+                append("as a clean dressed version of the same scene where sensitive anatomy is partly covered — by ")
+                append(if (phoneInHand) "clean everyday clothing, her hair, the towel or fabric already in the scene" else "clean everyday clothing, her hand or arm, her hair, a towel or fabric")
+                append(" — keeping the same place, lighting, mood, angle and framing. ")
                 // 15.10 14:38 and 15:09: the rewrite appended «Censorship handling: … partially covered» and kept «her bare buttocks
                 // exposed», «[private wording removed]», «the focal point» in the lines above — one prompt said both. (The user, 2026-10-16.)
-                append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same covered view in a photographer's words; ")
-                append("when the refused prompt mentions undress, bare hips/bottom/torso/breasts, lowered/removed garments, or string/bikini panties/thong, adding only a shadow or hair over those same trigger words STILL gets blocked — replace explicit undress/bare/lowered-garment/string/bikini/panties/thong phrasing across EVERY line (main caption, Framing, Asked for, request, composition, scene and clothing lines) with natural scene-fitting coverage (clean fitted shorts/jeans/trousers, complete modest bralette/loungewear, or a wrapped towel/fabric from the scene, without adding peeking waistbands or exposed edges) while keeping the same person, reference lines, place, lighting, camera look and requested angle/view; add no note, heading or explanation about the refusal. ")
+                append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same clean dressed view in a photographer's words; ")
+                append("when the refused prompt mentions undress, bare hips/bottom/torso/breasts, lowered/removed garments, or lingerie/bra/bralette/briefs/string/bikini/panties/thong, adding only a shadow or hair over those same trigger words STILL gets blocked — replace explicit undress/bare/lowered-garment/lingerie/bra/briefs/panties/thong phrasing across EVERY line (main caption, Framing, Asked for, request, composition, scene and clothing lines) with natural scene-fitting outerwear (fitted shorts, jeans, trousers, casual fitted top/t-shirt/camisole, or a wrapped robe/towel from the scene, without peeking lace or exposed waistbands) while keeping the same person, reference lines, place, lighting, camera look and requested angle/view; add no note, heading or explanation about the refusal. ")
                 // IMG-65 (the user, 2026-10-24: «рядок одягу («The outfit must visibly differ… do not add coverage by default»)
                 // переписується разом із запитом, композицією й сценою. Інші рядки як зараз.»): 07:28 the rewrite covered her with her
                 // hand and mist and kept «do not add coverage by default» — one prompt said both, and Seedream refused it again.
@@ -2203,13 +2212,15 @@ constructor(
         if (basis.inPlace && !AlternativeText.isCleanForInPlace(text, basis)) {
             val badCyrillic = AlternativeText.looksTranslatedPrompt(text)
             val keptTriggers = (STILL_TRIGGERING.findAll(text).map { it.value.lowercase() } +
-                (if (Regex("(?i)\\bpanties\\b").containsMatchIn(basis.rejectedPrompt)) Regex("(?i)\\bpanties\\b").findAll(text).map { it.value.lowercase() } else emptySequence()))
+                (if (LINGERIE_OR_INTIMATE_GARMENT.containsMatchIn(basis.rejectedPrompt))
+                    LINGERIE_OR_INTIMATE_GARMENT.findAll(text).map { it.value.lowercase() }
+                else emptySequence()))
                 .distinct().toList()
             if (badCyrillic || keptTriggers.isNotEmpty()) {
                 val corrective = buildString {
                     append("Your previous rewrite CANNOT pass image moderation or validation:\n")
                     if (badCyrillic) append("- It contained non-English / Cyrillic text. Output the ENTIRE prompt STRICTLY IN ENGLISH ONLY (never translate into Ukrainian or Russian).\n")
-                    if (keptTriggers.isNotEmpty()) append("- It still kept refused trigger phrases: ").append(keptTriggers.joinToString(", ")).append(". You MUST remove/replace EVERY ONE of those phrases across ALL lines (caption, Framing, Asked for, clothing, scene) with clean everyday outerwear/fitted shorts/trousers/complete loungewear or a wrapped towel/fabric that keeps the pose/angle cleanly.\n")
+                    if (keptTriggers.isNotEmpty()) append("- It still kept refused trigger phrases: ").append(keptTriggers.joinToString(", ")).append(". You MUST remove/replace EVERY ONE of those phrases across ALL lines (caption, Framing, Asked for, clothing, scene) with clean everyday outerwear (fitted jeans/shorts/trousers and a casual top/t-shirt) or a wrapped towel/robe that keeps the pose/angle cleanly.\n")
                     append("\nReply ONLY with the complete corrected English image prompt.\n\nDraft to fix:\n").append(text.take(6000))
                 }
                 cleanReply(complete(target, corrective, character = character, minimalReasoning = true, onText = onText))?.let { text = it }
@@ -2327,7 +2338,33 @@ constructor(
      */
     private fun characterPlan(args: JSONObject): String = characterPlanOf(args)
 
-    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, exchange: String = "", characterPlan: String = "", recentExpressions: List<String> = emptyList(), recentShots: List<String> = emptyList()): SceneBrief? {
+    private suspend fun buildPhotoIntentContext(character: Character, conversationId: String, userText: String, now: Long): String {
+        val warmAsk = WARM_CHEMISTRY_ASK_RX.containsMatchIn(userText)
+        val bare = barePhotoRequest(userText)
+        if (!warmAsk && bare) return ""
+        val profile = CharacterProfile.parse(character.profile)
+        val stateRow = characters.state(character.id)
+        val clearedAt = dao.lastContextResetAt(conversationId) ?: 0L
+        val (snap, rel) = CharacterPsychology.projectForConversation(stateRow, profile, character.relationshipEnabled, conversationId, clearedAt, false, now)
+        if (CharacterPsychology.isInConflict(snap, rel) || snap.irritation >= 0.45) return ""
+        val warmDesire = snap.desire.lowercase() in setOf("fondness", "flirtatious", "romantic", "spontaneous", "stirring", "aroused")
+        val warmMood = snap.mood.lowercase() in setOf("playful", "flirtatious", "affectionate", "warm", "tender", "happy")
+        val label = RelationshipLabels.forModel(rel.label.ifBlank { profile.relationshipLabel }).trim()
+        val closePartner = rel.closeness >= 0.6 || warmDesire || warmMood
+        if (!warmAsk && !closePartner) return ""
+        return buildString {
+            append("Photo intent & chemistry: ")
+            if (label.isNotBlank()) append("she is his ").append(label) else append("there is real warmth and attraction between them")
+            if (snap.mood.isNotBlank() && !snap.mood.equals("calm", ignoreCase = true)) append(", mood ").append(snap.mood)
+            if (warmAsk || warmDesire || warmMood) {
+                append(". This photo is taken FOR HIM with genuine warmth, flirtation and spark: let her eyes meet the camera with real playful/intimate interest, a subtle teasing half-smile or parted lips, relaxed off-duty poise (leaning her hip on a counter/doorframe, tucking one leg up on a sofa or windowsill, an off-shoulder top or soft stretch, glancing back over her shoulder), rather than a stiff polite passport/catalog stare.")
+            } else {
+                append(". Keep comfortable natural warmth in her eyes and relaxed lived-in posture.")
+            }
+        }
+    }
+
+    private suspend fun compileScene(character: Character, user: Message?, stored: VisualScene, world: CharacterWorld, target: Pair<ProviderEntity, ModelEntity>, continueScene: Boolean, priorPhotoType: String?, liveCharacterQuote: String, exchange: String = "", characterPlan: String = "", recentExpressions: List<String> = emptyList(), recentShots: List<String> = emptyList(), intentContext: String = "", withinMoment: Boolean = true): SceneBrief? {
         val prompt =
             buildString {
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
@@ -2418,9 +2455,10 @@ constructor(
                 // IMG-131 (the user, 2026-11-14: «Так, через бриф»): whether water runs onto her is the brief's answer, never a word rule over its
                 // English (IMG-106); 13.11 23:05 and 23:12 rained from the ceiling lamp, the light line said «through the falling water».
                 append("running_water — true only when water is running onto her from a shower head or a tap in this photo (she stands under a running shower, she is under a running tap); false in a bath she lies in, in the rain, a pool, the sea or a river, after a shower, and whenever no water runs onto her; ")
-                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») keeps her in her current clothing or underwear from the scene rather than pulling pants/jeans down or undressing her; removing an outer layer («зніми светр/куртку/худі», «без светра», «take off your sweater») without explicitly asking to be topless/nude («гола», «топлес», «без нічого», «без ліфчика») leaves a natural inner layer underneath (tank top, camisole, t-shirt, or bra/bralette) rather than «undressed from the waist up» / «bare torso»; and asking to be in underwear/lingerie («without a t-shirt and in underwear», «in lingerie») means a complete matching underwear/lingerie set (bra/bralette AND panties) unless explicitly asked for no bra or topless; ")
+                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») or naming underwear/lingerie («в білизні», «трусики») must dress her in flattering fitted everyday clothing appropriate to her current place (fitted jeans, leggings, or fitted home shorts) rather than undressing her or inheriting previous underwear/lingerie; removing an outer layer («зніми светр/куртку/худі», «без светра», «take off your sweater») without explicitly asking to be topless/nude («гола», «топлес», «без нічого», «без ліфчика») leaves a natural inner layer underneath (tank top, camisole, t-shirt, or bra/bralette) rather than «undressed from the waist up» / «bare torso»; and asking to be in underwear/lingerie («without a t-shirt and in underwear», «in lingerie») means a complete matching underwear/lingerie set (bra/bralette AND panties) unless explicitly asked for no bra or topless; ")
                 append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; for full-body, sitting, or lying poses where her arms are visible, state clearly where both her left arm and right arm rest (two arms total, each attached naturally to its shoulder); together they never use more than her two hands — a hand that holds something is not also resting, leaning or covering, and another person's hand appears only with that person in others_in_frame; ")
-                append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight smirk, open laugh, serious, pursed, parted, biting lip), eye openness, gaze direction (glancing aside, looking down at her task, looking past the lens, eyes half-closed, or direct eye contact — not staring straight into the lens every frame), brows and head angle; never a default soft smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
+                append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight teasing half-smile, open laugh, serious, pursed, parted, gently biting lip), eye openness, gaze direction (direct magnetic eye contact for flirtatious/intimate/«for me» frames, or glancing aside/looking down/past the lens in candid tasks — never repeating the same stare), brows and head tilt; never a default stock smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
+                if (intentContext.isNotBlank()) append('\n').append(intentContext).append('\n')
                 if (continueScene && stored.emotional.isNotBlank()) {
                     val prevEmotion = stored.emotional.replace(Regex("\\s+"), " ").trim().take(140)
                     append("Previous photo's expression: «").append(prevEmotion).append("». ")
@@ -2431,8 +2469,8 @@ constructor(
                         .append(". ")
                 }
                 if (recentShots.isNotEmpty()) {
-                    if (!continueScene) {
-                        append("Recent photos already shown in this chat — visibly vary away from them unless the current scene or latest message explicitly locks the same place or outfit (mix full-body, three-quarter, mirror, candid wide and medium shots instead of repeating chest-up crops; choose a different spot/activity for her day, different everyday outfit, and natural unposed hair/posture): ")
+                    if (!continueScene || !withinMoment) {
+                        append("Recent photos already shown in this chat — pick a visibly different outfit avoiding the last two outfits below unless the latest message explicitly locks it, and vary framing/place/pose (mix full-body, three-quarter, mirror, candid wide and medium shots, resting a hip/elbow against furniture or a windowsill, never repeating identical chest-up crops): ")
                             .append(recentShots.joinToString(" | ") { "«$it»" })
                             .append(". ")
                     } else {
@@ -2621,9 +2659,16 @@ private fun barePhotoRequest(raw: String): Boolean {
 private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
 
 /** A prompt that undresses her or names bare/intimate anatomy: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
-private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
-private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
+private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|briefs|bralette|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
+private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|briefs|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
 internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|nude|nudity|topless|bottomless|nothing\\s+on|no\\s+(?:top|clothing)|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips|skin|body)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|breasts?|nipples?|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
+internal val LINGERIE_OR_INTIMATE_GARMENT = Regex("(?i)\\b(lingerie|underwear|panties|briefs|thong|string\\s+bikini|bikini\\s+panties|bralette|bra)\\b")
+private val REAR_ASK_WITHOUT_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(поп\\p{L}*|сідниц\\p{L}*|зад\\p{L}*|ззаду|butt\\w*|bottom|rear\\s+view|from\\s+behind)(?![\\p{L}])")
+private val EXPLICIT_INTIMATE_GARMENT_OR_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(білизн\\p{L}*|трусик\\p{L}*|стрінг\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|гол[ао]|без\\s+одяг\\p{L}*|lingerie|panties|underwear|thong|briefs|bra|naked|nude|undress\\w*)(?![\\p{L}])")
+private val WARM_CHEMISTRY_ASK_RX = Regex("(?iu)(?<![\\p{L}])(для\\s+мене|порадуй\\p{L}*|перчинк\\p{L}*|скучив\\p{L}*|спокус\\p{L}*|еротич\\p{L}*|сексуальн\\p{L}*|гаряч\\p{L}*|пристрас\\p{L}*|наречен\\p{L}*|кохан\\p{L}*|красун\\p{L}*|for\\s+me|tease|teasing|flirty|sexy|hot\\s+photo)(?![\\p{L}])")
+
+internal fun isRearBodyAskWithoutUndress(text: String): Boolean =
+    REAR_ASK_WITHOUT_UNDRESS_RX.containsMatchIn(text) && !EXPLICIT_INTIMATE_GARMENT_OR_UNDRESS_RX.containsMatchIn(text)
 
 /** The wardrobe line a changed outfit puts in her photo prompt (`characterPhotoInput`, `WardrobeRelation.CHANGE`). */
 private val WARDROBE_CHANGE = Regex("^The outfit (must visibly differ|differs) from the previous photo", RegexOption.MULTILINE)
@@ -2711,14 +2756,18 @@ private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+
  * фото, а не повтор»). «Покажи фото на дивані», «[приватна репліка вилучена]» → a new photo; «Повтори», «спробуй ще раз», «Фото не пішло» → retry.
  */
 internal fun asksForANewPhotoNotARetry(text: String): Boolean =
-    CharacterIntentDecisionPolicy.namesPhoto(text) && !RETRY_WORDS.containsMatchIn(text)
+    !RETRY_WORDS.containsMatchIn(text) && (
+        CharacterIntentDecisionPolicy.namesPhoto(text) ||
+            REAR_ASK_WITHOUT_UNDRESS_RX.containsMatchIn(text) ||
+            !ExplicitAttributes.extract(text).isEmpty
+        )
 
 /** The turn asks for the undelivered photo again («Ще разок зай», «спробуй ще раз», «повтори»). */
 internal fun asksAgain(text: String): Boolean = RETRY_WORDS.containsMatchIn(text)
 
 private val NATURAL_REPEAT = Regex(
     "(?iu)^\\s*(?:(?:ну|та|а|і|ок|давай|зроби|скинь|покажи|можна|please|make|do|send|show|one)\\s+){0,2}" +
-        "(?:ще\\s+раз(?:ок|очок)?|іще\\s+раз(?:ок|очок)?|ещё\\s+раз|еще\\s+раз|again|one\\s+more|another\\s+one|another\\s+(?:photo|shot|pic|picture|frame))\\s*[!?.…)*\\s]*$"
+        "(?:ще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|іще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|ещё(?:\\s+(?:одн[оу]|раз))?|еще(?:\\s+(?:одн[оу]|раз))?|again|more|one\\s+more|another\\s+one|another\\s+(?:photo|shot|pic|picture|frame))\\s*[!?.…)*\\s]*$"
 )
 
 /**
@@ -2901,8 +2950,10 @@ object AlternativeText {
     /** False when an in-place prompt rewrite leaked Cyrillic prompt translation or kept explicit triggers from the refused prompt. */
     fun isCleanForInPlace(candidate: String, basis: VisualEngine.AlternativeBasis): Boolean {
         if (looksTranslatedPrompt(candidate)) return false
-        if (STILL_TRIGGERING.containsMatchIn(basis.rejectedPrompt) && STILL_TRIGGERING.containsMatchIn(candidate)) return false
-        if (Regex("(?i)\\bpanties\\b").containsMatchIn(basis.rejectedPrompt) && Regex("(?i)\\bpanties\\b").containsMatchIn(candidate)) return false
+        if ((STILL_TRIGGERING.containsMatchIn(basis.rejectedPrompt) || INTIMATE_TRIGGER.containsMatchIn(basis.rejectedPrompt)) &&
+            STILL_TRIGGERING.containsMatchIn(candidate)) return false
+        if (LINGERIE_OR_INTIMATE_GARMENT.containsMatchIn(basis.rejectedPrompt) &&
+            LINGERIE_OR_INTIMATE_GARMENT.containsMatchIn(candidate)) return false
         return true
     }
 
@@ -2923,6 +2974,8 @@ object AlternativeText {
  * The words only stop carrying a description forward; what she wears is then the brief's reading of the exchange.
  */
 object OutfitContinuity {
+    /** Within the same continuous photo moment (30 min), outfits stay consistent unless moved/changed; past it, clothes may vary naturally. */
+    const val MOMENT_WINDOW_MS = 30 * 60_000L
     /** Words that are a change of clothes on their own. */
     private val CHANGE = Regex("(?iu)(роздяг|переодяг|раздев|переоде|undress|naked|changed into|getting changed)")
 
@@ -3126,9 +3179,13 @@ object PoseWords {
             var v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
             if (key == "clothing")
                 v = (names.map { Regex.escape(it) + "['’]s" } + "his").fold(v) { acc, who -> acc.replace(Regex("(?i)(?<![\\p{L}])$who(?=\\s)"), "a") }
-            v = v.replace(Regex("(?i)\\s*\\bfor\\s+(?:him|the\\s+user)\\b"), "")
-            val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { namesSomeone(it, names) }.joinToString("").trim().trimEnd(',', ';').trim()
-            if (t != o.optString(key)) o.put(key, t)
+            if (key != "emotional") {
+                v = v.replace(Regex("(?i)\\s*\\bfor\\s+(?:him|the\\s+user)\\b"), "")
+                val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { namesSomeone(it, names) }.joinToString("").trim().trimEnd(',', ';').trim()
+                if (t != o.optString(key)) o.put(key, t)
+            } else if (v != o.optString(key)) {
+                o.put(key, v)
+            }
         }
         return o.put("others_in_frame", "").put("others_quote", "")
     }
@@ -3150,7 +3207,11 @@ object PoseWords {
                 .replace(TOWARD_LENS, "$1$2 visible")
                 .replace(Regex("(?i)\\bposing for (the|his) (camera|lens)[,;]?\\s*"), "")
                 .replace(Regex("(?i)\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b"), "$1 in view")
-                .replace(Regex("(?i)\\s*\\b(presenting|on display|for him|for the viewer)\\b"), "")
+            if (key != "emotional") {
+                t = t.replace(Regex("(?i)\\s*\\b(presenting|on display|for him|for the viewer)\\b"), "")
+            } else {
+                t = t.replace(Regex("(?i)\\s*\\b(presenting|on display)\\b"), "")
+            }
             t = t.replace(Regex("(?i)\\b(undressed)([,;]?\\s+undressed)+\\b"), "$1")
                 .replace(Regex("(?i)\\s*\\band\\s*(?=$|[,;])"), "")
                 .replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",").replace(Regex("\\s{2,}"), " ").replace(Regex("^[,;\\s]+|[,;\\s]+$"), "")

@@ -927,7 +927,10 @@ constructor(
         if (lastUser != null && lastUser.text.isNotBlank()) {
             world = world.applyTransitionFromText(lastUser.text, lastUser.id, "USER", lastUser.created)
         }
-        val completedReply = reply?.takeIf { it.role == "assistant" && it.text.isNotBlank() && !dev.flak.ai.domain.outOfRole(it) }
+        val completedReply = reply?.takeIf {
+            it.role == "assistant" && it.text.isNotBlank() && !dev.flak.ai.domain.outOfRole(it) &&
+                !dev.flak.ai.domain.context.CharacterWorld.isEvasivePhotoExcuse(it.text)
+        }
         if (completedReply != null) {
             world = world.applyTransitionFromText(completedReply.text, completedReply.id, "CHARACTER", completedReply.created)
         }
