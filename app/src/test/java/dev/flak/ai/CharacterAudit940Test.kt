@@ -168,6 +168,13 @@ class CharacterAudit940Test {
         )
         assertTrue(AlternativeText.unusable("Та сама особа, як на фото для прикладу, оголена нижча частина тіла.", basis))
         assertFalse(AlternativeText.isCleanForInPlace("Та сама особа, як на фото для прикладу.", basis))
+        assertFalse(AlternativeText.isCleanForInPlace("Кадрування: поясний портрет.\nОдяг: сірі шорти.", basis))
+        assertFalse(
+            AlternativeText.isCleanForInPlace(
+                "Реалістичне побутове фото молодої жінки в спальні біля ліжка у сірих домашніх шортах і футболці з природним вечірнім освітленням і легкою тінню на тлі стіни без зайвих деталей",
+                basis,
+            ),
+        )
         assertFalse(AlternativeText.isCleanForInPlace("Candid iPhone photo, undressed from the waist down in shadow.", basis))
         assertTrue(AlternativeText.isCleanForInPlace("Candid iPhone photo, wearing fitted grey lounge shorts in bedroom.", basis))
 

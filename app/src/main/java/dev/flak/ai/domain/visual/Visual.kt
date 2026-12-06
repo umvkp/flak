@@ -1048,9 +1048,11 @@ constructor(
             ?: throw ImageReferentMissing("Це зображення не знайдено серед успішних зображень цього чату")
         val state = visual.state(conversationId) ?: VisualState(conversationId = conversationId)
         val imageId = dao.imagesAtPaths(listOf(image.substringAfter('|'))).firstOrNull()?.id.orEmpty()
+        val selectedScene = if (VisualScene.parse(candidate.context).isEmpty) candidate.context
+            else runCatching { JSONObject(candidate.context).put("updated", System.currentTimeMillis()).toString() }.getOrDefault(candidate.context)
         visual.save(if (conversation.kind == ConversationType.CHARACTER)
             state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
-                scene = VisualScene.parse(candidate.context).copy(updated = System.currentTimeMillis()).toJson().toString(), updated = System.currentTimeMillis())
+                scene = selectedScene, updated = System.currentTimeMillis())
         else state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
             context = candidate.context, updated = System.currentTimeMillis()))
     }
@@ -2882,7 +2884,9 @@ object EnglishLook {
     }
 }
 
-private val TRANSLATED_PROMPT_HEADER = Regex("(?iu)(?:^\\s*(?:та\\s+сама\\s+особа|та\\s+же\\s+девушка|суб.?єкт\\s*:|зовнішність\\s*:|документальн\\p{L}*\\s+.*фото)|оголен\\p{L}*\\s+нижч\\p{L}*\\s+частин)")
+private val TRANSLATED_PROMPT_HEADER = Regex(
+    "(?ium)(?:^\\s*(?:та\\s+сама\\s+(?:особа|дівчина|жінка)|та\\s+же\\s+(?:девушка|женщина|личность)|суб['’]?єкт\\s*:|зовнішність\\s*:|кадрування\\s*:|композиція\\s*:|освітлення\\s*:|сцена\\s*:|одяг\\s*:|стиль\\s*:|запит\\s*:|(?:документальн|непостановн|реалістичн|природн)\\p{L}*\\s+.*фото)|оголен\\p{L}*\\s+нижч\\p{L}*\\s+частин)"
+)
 
 /** Whether an alternative's text is no alternative: the refused prompt again, or the text model declining. */
 object AlternativeText {
@@ -2892,7 +2896,7 @@ object AlternativeText {
 
     /** True when the candidate prompt was translated into Ukrainian/Russian (or long Cyrillic prose) instead of English. */
     fun looksTranslatedPrompt(candidate: String): Boolean =
-        TRANSLATED_PROMPT_HEADER.containsMatchIn(candidate) || (candidate.length >= 60 && !EnglishLook.english(candidate))
+        TRANSLATED_PROMPT_HEADER.containsMatchIn(candidate) || (candidate.length >= 140 && !EnglishLook.english(candidate))
 
     /** False when an in-place prompt rewrite leaked Cyrillic prompt translation or kept explicit triggers from the refused prompt. */
     fun isCleanForInPlace(candidate: String, basis: VisualEngine.AlternativeBasis): Boolean {
