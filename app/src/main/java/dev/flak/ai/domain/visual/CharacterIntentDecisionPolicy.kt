@@ -98,7 +98,7 @@ object CharacterIntentDecisionPolicy {
      */
     fun tellsOfHerPhoto(text: String): Boolean = speaksOfMedia(text)
 
-    private const val SEND_VERBS = "(?:скину|скидаю|надішлю|надсилаю|пришлю|відправлю|відправляю|сфоткаюсь|сфоткаюся|сфоткаю|отправлю|тримай|лови|держи|send you|i'll send|sending you|here you go)"
+    private const val SEND_VERBS = "(?:скину|скидаю|надішлю|надсилаю|пришлю|відправлю|відправляю|сфоткаюсь|сфоткаюся|сфоткаю|отправлю|тримай|лови|держи|ось\\s*,?\\s*дивись|вот\\s*,?\\s*смотри|send you|i'll send|sending you|here you go)"
 
     /**
      * A send of hers with nothing named after it: her words end the clause there, or name only «щось»/«дещо» (2026-11-10 07:09–07:14:

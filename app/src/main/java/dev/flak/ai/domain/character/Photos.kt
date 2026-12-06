@@ -1271,19 +1271,20 @@ constructor(
         }
 
     suspend fun saveScene(character: Character, conversationId: String, scene: VisualScene, incognito: Boolean = false) {
-        if (incognito || SceneContinuity.of(character) == SceneContinuity.PER_CHAT) {
-            visual.upsertScene(conversationId, character.id, scene.toJson().toString())
-        } else {
-            // One column, one statement: the mood, relationship and positions in the same row
-            // belong to extraction and are never rewritten from a copy read before it.
-            // A missing row is created empty first, so a row extraction inserts meanwhile is never replaced.
             val now = System.currentTimeMillis()
-            val json = scene.toJson().toString()
-            if (characters.updateVisualScene(character.id, json, now) == 0) {
-                characters.insertStateIfAbsent(CharacterState(characterId = character.id, updated = now))
-                characters.updateVisualScene(character.id, json, now)
+            val stamped = scene.copy(updated = now)
+            if (incognito || SceneContinuity.of(character) == SceneContinuity.PER_CHAT) {
+                visual.upsertScene(conversationId, character.id, stamped.toJson().toString())
+            } else {
+                // One column, one statement: the mood, relationship and positions in the same row
+                // belong to extraction and are never rewritten from a copy read before it.
+                // A missing row is created empty first, so a row extraction inserts meanwhile is never replaced.
+                val json = stamped.toJson().toString()
+                if (characters.updateVisualScene(character.id, json, now) == 0) {
+                    characters.insertStateIfAbsent(CharacterState(characterId = character.id, updated = now))
+                    characters.updateVisualScene(character.id, json, now)
+                }
             }
-        }
     }
 
     suspend fun handle(scope: ConversationScope.CharacterChat, call: ToolCall, latestUserText: String, userAction: Boolean = false, context: PhotoContext = PhotoContext(), imageRoute: ModelResolver.ImageResolution? = null): PhotoOutcome {

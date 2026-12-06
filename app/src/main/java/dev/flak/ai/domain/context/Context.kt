@@ -844,7 +844,7 @@ class CharacterContextProvider @Inject constructor(
                 ?.let { snap ->
                     val snapScene = VisualScene.parse(snap.context)
                     val stateScene = VisualScene.parse(visualState.scene)
-                    val sceneOverridden = visualState.updated > snap.created && !stateScene.isEmpty
+                    val sceneOverridden = stateScene.updated > snap.created && !stateScene.isEmpty
                     snapScene.copy(
                         location = if (sceneOverridden) stateScene.location.ifBlank { snapScene.location } else snapScene.location.ifBlank { stateScene.location },
                         clothing = if (sceneOverridden) stateScene.clothing else snapScene.clothing.ifBlank { stateScene.clothing },
@@ -853,6 +853,7 @@ class CharacterContextProvider @Inject constructor(
             val recentPhotoLocation = recentPhotoScene?.location?.takeIf { it.isNotBlank() }.orEmpty()
             val recentPhotoClothing = recentPhotoScene?.clothing?.takeIf { it.isNotBlank() }.orEmpty()
             val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
+                recentPhotoLocation.isBlank() &&
                 (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
             val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
                 world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()

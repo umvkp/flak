@@ -21,7 +21,7 @@ internal object SceneShown {
 
     private val COMPOSITION = Regex("(?im)^\\s*(?:Composition|Framing)\\s*:\\s*(.+?)(\\s*\\(this framing comes first\\))?\\.?\\s*$")
     private val COMPACT_WEARING = Regex("(?i)(?:^|[.;,\\n]\\s*)(?:she\\s+is\\s+)?(?:wearing|dressed\\s+in)\\s+([^;\\n]+)")
-    private val MIRROR_SUFFIX = Regex("(?i),\\s*(?:phone in hand|she is alone|only her own reflection).*$")
+    private val MIRROR_SUFFIX = Regex("(?i),\\s*(?:phone in hand|she is alone|only her own reflection|standing\\b|sitting\\b|lying\\b|leaning\\b|in (?:her|a|the)\\b|on (?:the|her)\\b).*$")
 
     /** The framing the delivered prompt asked for, or nothing when it says none — never the refused attempt's. */
     fun composition(prompt: String): String = COMPOSITION.find(prompt)?.groupValues?.get(1)?.trim().orEmpty()

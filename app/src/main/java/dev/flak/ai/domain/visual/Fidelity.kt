@@ -183,7 +183,7 @@ object ExplicitAttributes {
 
     private val colors =
         listOf(
-            "біл(?!я(?![\\p{L}]))|white|бел" to "white",
+            "біл(?!я(?![\\p{L}])|яв)|white|бел" to "white",
             "чорн|black|черн" to "black",
             "червон|red|красн" to "red",
             "син|blue|голуб|блакитн" to "blue",

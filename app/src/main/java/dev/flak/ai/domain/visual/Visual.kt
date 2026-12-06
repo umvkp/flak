@@ -1010,7 +1010,8 @@ constructor(
             .primary ?: throw ImageReferentMissing("У цьому чаті не знайдено потрібного успішного зображення")
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
         visual.save(if (scope is ConversationScope.CharacterChat)
-            state.copy(activeImage = candidate.image, activeSnapshotId = candidate.snapshotId, scene = candidate.context, updated = System.currentTimeMillis())
+            state.copy(activeImage = candidate.image, activeSnapshotId = candidate.snapshotId,
+                scene = VisualScene.parse(candidate.context).copy(updated = System.currentTimeMillis()).toJson().toString(), updated = System.currentTimeMillis())
         else state.copy(activeImage = candidate.image, activeSnapshotId = candidate.snapshotId, context = candidate.context, updated = System.currentTimeMillis()))
         return candidate.image
     }
@@ -1025,7 +1026,7 @@ constructor(
         val state = visual.state(scope.conversation.id) ?: return
         if (state.activeSnapshotId.isBlank()) return
         val updated = if (scope is ConversationScope.CharacterChat)
-            state.copy(scene = delta.scene(VisualScene.parse(state.scene)).toJson().toString())
+            state.copy(scene = delta.scene(VisualScene.parse(state.scene)).copy(updated = System.currentTimeMillis()).toJson().toString())
         else state.copy(context = delta.visual(VisualContext.parse(state.context)).toJson().toString())
         if (updated != state) visual.save(updated.copy(updated = System.currentTimeMillis()))
     }
@@ -1049,7 +1050,7 @@ constructor(
         val imageId = dao.imagesAtPaths(listOf(image.substringAfter('|'))).firstOrNull()?.id.orEmpty()
         visual.save(if (conversation.kind == ConversationType.CHARACTER)
             state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
-                scene = candidate.context, updated = System.currentTimeMillis())
+                scene = VisualScene.parse(candidate.context).copy(updated = System.currentTimeMillis()).toJson().toString(), updated = System.currentTimeMillis())
         else state.copy(activeImage = image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
             context = candidate.context, updated = System.currentTimeMillis()))
     }
@@ -1186,6 +1187,27 @@ constructor(
         // text model answered the already covered prompt unchanged twice, nothing was sent). Reworked, it is a new frame of the same
         // scene from her face reference: the attempt's scene and words, never the refused photo as the base again.
         val refusedEdit = refusedPayload?.optJSONArray("referenceLabels")?.let { labels -> (0 until labels.length()).any { labels.optString(it) == "PREVIOUS_SHOT_TO_EDIT" } } == true
+        val refusedRepeatRecovery = if (replay == null && !routed.rework && recovery == null &&
+            scope is ConversationScope.CharacterChat && user != null &&
+            MediaLedger.asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)) {
+            undelivered(scope, user)?.takeIf { it.outcome == MediaItem.Outcome.REFUSED }
+        } else recovery?.takeIf {
+            replay == null && !routed.rework && it.outcome == MediaItem.Outcome.REFUSED &&
+                user != null && MediaLedger.asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)
+        }
+        val refusedRepeatSnapshot = refusedRepeatRecovery?.failure?.optJSONObject("request")?.let { snap ->
+            val failure = refusedRepeatRecovery.failure
+            ReplaySnapshot.stamped(snap, failure.optString("remoteRequestState"), failure.optString("originalIntent"))
+                .apply { if (optString(ReplaySnapshot.FAILURE).isBlank()) put(ReplaySnapshot.FAILURE, failure.optString("imageKind")) }
+        }
+        val refusedRepeatPayload = refusedRepeatSnapshot?.let { ReplaySnapshot.refusedPayload(it) ?: it.optJSONObject("providerPayload") }
+        val activeRefused = refused ?: refusedRepeatRecovery
+        val activeRefusedPayload = refusedPayload ?: refusedRepeatPayload
+        val bareRepeatAttempt = !routed.rework && replay == null && activeRefused != null && activeRefusedPayload != null &&
+            activeRefusedPayload.optString("providerId") == replayTarget?.provider?.id &&
+            activeRefusedPayload.optString("modelId") == replayTarget?.model?.id &&
+            !asksForANewPhotoNotARetry(user?.text.orEmpty()) &&
+            (routed.action == MediaAction.RETRY_IMAGE || refusedRepeatRecovery != null)
         val revised = if (routed.rework && refused != null && refusedEdit) {
             dev.flak.ai.domain.background.JobLog.event("IMAGE_REWORK_NEW_FRAME", detail = "conversation=${scope.conversation.id} retryOf=${refused.failure.optString("imageRequestId")}")
             ReplaySnapshot.newFrame(recoveredReplay)
@@ -1203,16 +1225,13 @@ constructor(
             }
             dev.flak.ai.domain.background.JobLog.event("IMAGE_REQUEST_REVISED", detail = "conversation=${scope.conversation.id} retryOf=${refused.failure.optString("imageRequestId")}")
             ReplaySnapshot.edited(recoveredReplay, prompt)
-        } else if (!routed.rework && replay == null && routed.action == MediaAction.RETRY_IMAGE && refused != null && refusedPayload != null &&
-            refusedPayload.optString("providerId") == replayTarget?.provider?.id &&
-            refusedPayload.optString("modelId") == replayTarget?.model?.id &&
-            !asksForANewPhotoNotARetry(user?.text.orEmpty())) {
+        } else if (bareRepeatAttempt) {
             // IMG-05: an un-reworked bare repeat ("Повтори") on the exact same generator that refused it must never resend
             // the same refused concept even if minor LLM brief phrasing jitters by a few words.
-            trace.snapshot = recoveredReplay
-            trace.retryOf = refused.failure.optString("imageRequestId")
-            trace.derivedFromMessageId = refused.message.id
-            trace.refusedPayload = refusedPayload
+            trace.snapshot = recoveredReplay ?: refusedRepeatSnapshot ?: activeRefused!!.failure.optJSONObject("request")
+            trace.retryOf = activeRefused!!.failure.optString("imageRequestId")
+            trace.derivedFromMessageId = activeRefused.message.id
+            trace.refusedPayload = activeRefusedPayload
             dev.flak.ai.domain.background.JobLog.event("IMAGE_REFUSED_REQUEST_UNCHANGED", trace.requestId, "provider=${replayTarget?.provider?.name} model=${replayTarget?.model?.id} via=retry_guard")
             throw ImageRequestFailed(trace, RefusedRequestUnchanged())
         } else null
@@ -1787,6 +1806,9 @@ constructor(
         // «Скинь ще одне фото» right after her photo in a t-shirt and panties came in a grey lounge suit, because another
         // frame let the outfit go (Pixel 10, 2026-10-14, Character 1, Seedream 4.5).
         if (continueScene && (wardrobeRelation == WardrobeRelation.FLEXIBLE || isNaturalRepeatWithoutEdit(userText))) wardrobeRelation = WardrobeRelation.KEEP
+        if (attached.isNotEmpty() && ReferenceRole.OUTFIT in roles && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT) {
+            wardrobeRelation = WardrobeRelation.CHANGE
+        }
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
         val constraints = TurnConstraints.aboutCharacter(userText)
@@ -2191,7 +2213,7 @@ constructor(
                 cleanReply(complete(target, corrective, character = character, minimalReasoning = true, onText = onText))?.let { text = it }
             }
         }
-        return text.takeUnless { AlternativeText.unusable(it, basis) }
+        return text.takeIf { !AlternativeText.unusable(it, basis) && (!basis.inPlace || AlternativeText.isCleanForInPlace(it, basis)) }
     }
 
     suspend fun suggestAlternative(target: Pair<ProviderEntity, ModelEntity>, failed: Message): String? =
@@ -2599,7 +2621,7 @@ private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
 /** A prompt that undresses her or names bare/intimate anatomy: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
 private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
 private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
-internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|nude|nudity|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
+internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|nude|nudity|topless|bottomless|nothing\\s+on|no\\s+(?:top|clothing)|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips|skin|body)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|breasts?|nipples?|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
 
 /** The wardrobe line a changed outfit puts in her photo prompt (`characterPhotoInput`, `WardrobeRelation.CHANGE`). */
 private val WARDROBE_CHANGE = Regex("^The outfit (must visibly differ|differs) from the previous photo", RegexOption.MULTILINE)

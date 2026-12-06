@@ -90,8 +90,10 @@ object PhotoPromptAssembler {
             nearbyObjects = physicalNormalized.nearbyObjects,
             physical = freeHandFiltered[3],
         )
+        val requestsLowerGarment = WIDER_LOWER_GARMENT_ASK.containsMatchIn("${spec.currentRequest} ${spec.change}")
         val widerSelfie = frontCamera && (
             spec.request.type in setOf("FULL_BODY", "OUTFIT") ||
+                requestsLowerGarment ||
                 WIDER_SELFIE_REQUEST.containsMatchIn("${spec.currentRequest} ${spec.change} ${spec.framing}") ||
                 WIDER_SELFIE_COMPOSITION.containsMatchIn(spec.cast?.composition.orEmpty())
             )
@@ -106,13 +108,15 @@ object PhotoPromptAssembler {
                 frontCamera && !widerSelfie && !rearShot && spec.cast != null ->
                     "front-camera selfie close in front of her at her eye level, chest-up framing with her face and shoulders clearly in view"
                 !frontCamera && !mirror && !rearShot && !environment && spec.request.type == "PORTRAIT" && hasPortraitBriefContent &&
-                    !explicitIntimateAsk &&
+                    !explicitIntimateAsk && !requestsLowerGarment &&
                     !WIDER_SELFIE_REQUEST.containsMatchIn("${spec.currentRequest} ${spec.change} ${spec.framing}") ->
                     "close-to-medium eye-level portrait a step away from her, chest-up to waist-up framing with her face and expression large and clear in the frame"
+                requestsLowerGarment && !mirror && !environment ->
+                    "three-quarter framing showing her full requested outfit clearly"
                 else -> ""
             }
         }
-        val tightUpper = !environment && isTightUpperFrame(
+        val tightUpper = !environment && !requestsLowerGarment && isTightUpperFrame(
             composition = effectiveComposition,
             capture = spec.request.capture,
             widerSelfie = widerSelfie,
@@ -576,6 +580,9 @@ object PhotoPromptAssembler {
     )
     private val LOWER_GARMENT = Regex(
         "(?iu)\\b(mini[- ]?skirts?|skirts?|tights|stockings|pantyhose|leggings|trousers|pants|jeans|shorts|bare\\s+legs?|bare\\s+thighs?|bare\\s+feet|ankle\\s+boots?|boots?|shoes?|sneakers?|heels?|sandals?|socks?|barefoot|underwear|panties)\\b"
+    )
+    private val WIDER_LOWER_GARMENT_ASK = Regex(
+        "(?iu)(?<![\\p{L}])(трусик\\p{L}*|шорт\\p{L}*|джинс\\p{L}*|спідниц\\p{L}*|юбк\\p{L}*|стрінг\\p{L}*|panties|thong|shorts|jeans|skirt|underwear|lingerie)(?![\\p{L}])"
     )
     private val UPPER_GARMENT = Regex(
         "(?iu)\\b(tops?|t-?shirts?|shirts?|blouses?|sweaters?|jumpers?|cardigans?|hoodies?|sweatshirts?|jackets?|coats?|blazers?|trench(?:\\s+coat)?|vests?|camisoles?|tank\\s+tops?|crop[- ]?tops?|turtlenecks?|bodices?|collars?|scarfs?|scarves|bras?|bralettes?|aprons?|robes?|dress(?:es)?|gowns?|nightgowns?|pajamas|lingerie|bodysuits?|swimsuits?|bikinis?|towels?|undressed|naked)\\b"

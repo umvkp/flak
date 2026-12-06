@@ -105,7 +105,7 @@ object FileTools {
     private val EXPLICIT_FILE_REQUEST_RX = Regex(
         "(?iu)(?<![\\p{L}])(" +
             "файл\\p{L}*|документ\\p{L}*|таблиц\\p{L}*|звіт\\p{L}*|чек\\s+файлом|архів\\p{L}*|резюме\\s+в|" +
-            "(?:створ\\p{L}*|зроб\\p{L}*|збереж\\p{L}*|надішл\\p{L}*|скин\\p{L}*|експорт\\p{L}*|вивантаж\\p{L}*)\\s+(?:[^.!?\\n]{0,24}\\s+)?(?:файл|документ|таблиц|чек|звіт|пдф|ворд|ексель|pdf|txt|csv|xlsx|docx|json|md|html|rtf|xml|yaml)|" +
+            "(?:створ\\p{L}*|зроб\\p{L}*|збереж\\p{L}*|надішл\\p{L}*|скин\\p{L}*|експорт\\p{L}*|вивантаж\\p{L}*)\\s+(?:[^.!?\\n]{0,24}\\s+)?(?:файл|документ|таблиц|чек\\s+файлом|звіт|пдф|ворд|ексель|pdf|txt|csv|xlsx|docx|json|md|html|rtf|xml|yaml)|" +
             "созда\\p{L}*\\s+файл|сдела\\p{L}*\\s+файл|сохран\\p{L}*\\s+(?:в\\s+)?файл|экспорт\\p{L}*|" +
             "(?:create|make|generate|save|export|write|send)\\s+(?:[^.!?\\n]{0,20}\\s+)?(?:a\\s+|as\\s+|to\\s+)?(?:file|document|spreadsheet|report|receipt)\\b|" +
             "\\b(?:pdf|txt|csv|xlsx|docx|json|markdown|rtf|yaml)\\b" +

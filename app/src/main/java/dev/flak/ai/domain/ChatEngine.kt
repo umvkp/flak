@@ -2428,7 +2428,7 @@ constructor(
                 ?: (if (WebAccess.mayAskForWeb(r.lastUser.text)) visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser) else false)
                 ?: WebAccess.asksForWeb(r.lastUser.text))
         } else if (isCharWithTools) {
-            r.lastUser != null && (r.routed?.webLookup == true || WebAccess.mayAskForWeb(r.lastUser.text))
+            r.lastUser != null && (r.routed?.webLookup ?: WebAccess.mayAskForWeb(r.lastUser.text))
         } else true
         val web = if ((isOpenRouterCharNoTools || isCharWithTools) && !asksForWeb) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)

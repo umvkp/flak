@@ -4,11 +4,17 @@ import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.Message
 import dev.flak.ai.domain.character.CharacterTemplateText
 import dev.flak.ai.domain.character.HISTORY_GAP_MS
+import dev.flak.ai.domain.character.PhotoCapture
+import dev.flak.ai.domain.character.PhotoRequest
+import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.domain.context.CharacterWorld
 import dev.flak.ai.domain.files.FileTools
+import dev.flak.ai.domain.photo.PhotoPromptAssembler
+import dev.flak.ai.domain.photo.PhotoShotSpec
 import dev.flak.ai.domain.visual.AlternativeText
 import dev.flak.ai.domain.visual.AttributeLock
+import dev.flak.ai.domain.visual.CharacterIntentDecisionPolicy
 import dev.flak.ai.domain.visual.ExplicitAttributes
 import dev.flak.ai.domain.visual.ImageIntent
 import dev.flak.ai.domain.visual.MultimodalIntentRouter
@@ -33,7 +39,7 @@ import org.junit.Test
 class CharacterAudit940Test {
 
     @Test fun createFileExplicitRequestGateRejectsCasualChatAndAllowsExplicitAsks() {
-        for (casual in listOf("Давай", "Альтернатива не працює.", "Моя дівчинаа)", "Покажи чек кави", "Напиши що ти робиш")) {
+        for (casual in listOf("Давай", "Альтернатива не працює.", "Моя дівчинаа)", "Покажи чек кави", "Скинь чек за каву", "Зроби чек", "Напиши що ти робиш")) {
             assertFalse("Must not allow create_file for casual message: $casual", FileTools.explicitlyRequested(casual))
         }
         for (explicit in listOf(
@@ -72,6 +78,9 @@ class CharacterAudit940Test {
                 "Framing: three-quarter mirror selfie."
         assertEquals("high-waisted pink shorts and a white ribbed camisole", SceneShown.of(mirrorPrompt, refused).clothing)
         assertEquals("three-quarter mirror selfie", SceneShown.composition(mirrorPrompt))
+
+        val commaPosePrompt = "Candid iPhone photo of Dasha AG, wearing fitted black shorts, sitting on the couch.\nFraming: medium shot."
+        assertEquals("fitted black shorts", SceneShown.of(commaPosePrompt, refused).clothing)
     }
 
     @Test fun fidelityPreservesPostNounColorsMeshFabricAndPantiesWithoutWipingBrief() {
@@ -84,6 +93,12 @@ class CharacterAudit940Test {
 
         val pinkShorts = ExplicitAttributes.extract("в шортиках коротких рожевих")
         assertTrue(pinkShorts.outfit.toString(), pinkShorts.outfit.any { it.contains("pink") && it.contains("shorts") })
+
+        val blondeInTank = ExplicitAttributes.extract("білявка в майці")
+        assertEquals(listOf("sleeveless tank top, bare arms"), blondeInTank.outfit)
+
+        val nearbyPool = ExplicitAttributes.extract("в купальнику біля басейну")
+        assertEquals(listOf("swimwear"), nearbyPool.outfit)
 
         val fresh = "a white mesh ribbed tank top and white cotton panties"
         val lock = AttributeLock.build(
@@ -113,6 +128,9 @@ class CharacterAudit940Test {
 
         val mascHome = CharacterWorld().applyTransitionFromText("Ти ж вдома вже був, он фото", "u4", "USER", now + 3000)
         assertEquals("вдома", mascHome.characterLocation)
+
+        val table = CharacterWorld().applyTransitionFromText("ти на великому столі", "u5", "USER", now + 4000)
+        assertEquals("на великому столі", table.characterLocation)
     }
 
     @Test fun intentIgnoresNegatedPastTakenPhotoVerb() {
@@ -166,5 +184,20 @@ class CharacterAudit940Test {
     @Test fun continuityIncludesDaytimeGreetingAndNoFakePhotoClaims() {
         assertTrue(CharacterTemplateText.CONTINUITY.contains("daytime"))
         assertTrue(CharacterTemplateText.CONTINUITY.contains("Ось, дивись"))
+        assertTrue(CharacterIntentDecisionPolicy.speaksOfMedia("Ось, дивись) Тільки що випила каву"))
+    }
+
+    @Test fun lowerGarmentRequestsKeepWiderFramingAndPreservePantiesOrShorts() {
+        val prompt = PhotoPromptAssembler.render(
+            PhotoShotSpec(
+                name = "Dasha",
+                identity = VisualIdentity(),
+                scene = VisualScene(location = "her bedroom", clothing = "a white sleeveless tank top and pink shorts"),
+                request = PhotoRequest("SELFIE", "user asked", "", null, null, true, PhotoCapture.SELFIE),
+                currentRequest = "Зроби фото в білій майці і рожевих шортиках",
+                natural = true,
+            ),
+        )
+        assertTrue("Requested shorts must not be stripped on a selfie frame:\n$prompt", prompt.contains("pink shorts"))
     }
 }

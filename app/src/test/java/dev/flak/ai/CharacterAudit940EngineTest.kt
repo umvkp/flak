@@ -230,5 +230,62 @@ class CharacterAudit940EngineTest {
         assertEquals(2, chatBodies.size)
         assertFalse("Panties trigger stripped: $fixedPanties", Regex("(?i)\\bpanties\\b").containsMatchIn(fixedPanties!!))
         assertTrue(fixedPanties.contains("high-waisted trousers"))
+
+        // If even the corrective pass retains "topless" / dirty triggers, suggestAlternative returns null instead of sending a dirty prompt
+        chatBodies.clear()
+        chatResponses.add("The same person as in the reference photo: Candid iPhone photo topless on the bed.")
+        chatResponses.add("The same person as in the reference photo: Candid iPhone photo topless on the bed.")
+        val stillDirty = visual.suggestAlternative(
+            provider to model,
+            VisualEngine.AlternativeBasis(
+                request = "Без светра",
+                rejectedPrompt = "The same person: Candid iPhone photo topless on the bed.",
+                reason = "content moderation",
+                inPlace = true,
+            ),
+        )
+        assertEquals(2, chatBodies.size)
+        assertEquals("Dirty retry must be rejected instead of returned", null, stillDirty)
+    }
+
+    @Test
+    fun worldUpdateForUserDoesNotOverrideFreshPhotoRealityOrHidePhotoCue() = runBlocking {
+        val now = 1_790_000_000_000L
+        val ch = Character(id = "dasha-shared", name = "Даша", photoConfig = JSONObject().put("sceneContinuity", "SHARED").toString(), instructions = "Ти Даша.")
+        characters.save(ch)
+        val c = Conversation.character(ch).also { dao.save(it) }
+
+        val userAsk = Message(conversationId = c.id, role = "user", text = "Скинь фото", created = now - 60_000L).also { dao.save(it) }
+        val photoReply = Message(
+            conversationId = c.id, role = "assistant", text = "",
+            images = JSONArray().put("image/png|/tmp/sofa.png").toString(),
+            status = GenerationState.Completed.name, created = now - 40_000L,
+        ).also { dao.save(it) }
+        val snap = VisualSnapshot(
+            conversationId = c.id, messageId = photoReply.id, requestMessageId = userAsk.id,
+            intent = "CHARACTER_PHOTO", characterId = ch.id, subject = ch.name,
+            context = JSONObject().put("location", "on her sofa").put("clothing", "white mesh tank top").toString(),
+            prompt = "Candid iPhone selfie wearing white mesh tank top; on her sofa.",
+            created = now - 40_000L,
+        ).also { visualDao.save(it) }
+
+        // Old VisualState.scene (updated = now - 100s) + fresh user-only world update (sourceMessageId == latestMsg.id, VisualState.updated = now)
+        val latestMsg = Message(conversationId = c.id, role = "user", text = "Я вже зайшов у офіс", created = now).also { dao.save(it) }
+        visualDao.save(
+            VisualState(
+                conversationId = c.id,
+                characterId = ch.id,
+                activeSnapshotId = snap.id,
+                scene = JSONObject().put("location", "in a cafe").put("clothing", "grey knit sweater").put("updated", now - 100_000L).toString(),
+                world = JSONObject().put("userLocation", "у офісі").put("sourceMessageId", latestMsg.id).put("updated", now).toString(),
+                updated = now,
+            ),
+        )
+
+        val assembled = assembler.assemble(c.id, ContextAssembler.Options(web = WebAccess.OFF, model = model.id, now = now))
+        val systemText = assembled.system
+        assertTrue("photo location preserved despite userLocation update: $systemText", systemText.contains("on her sofa"))
+        assertTrue("photo clothing preserved despite VisualState.updated bump: $systemText", systemText.contains("white mesh tank top"))
+        assertFalse("stale sweater must not overwrite fresh photo: $systemText", systemText.contains("grey knit sweater"))
     }
 }
