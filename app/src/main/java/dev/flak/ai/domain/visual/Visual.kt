@@ -1794,7 +1794,6 @@ constructor(
                 .put(ReplaySnapshot.REQUEST_WORDS, userText)
                 .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) }; cast?.let { put("cast", it.toJson()) } }
         // What the user's turn says of HER picture; their words about themselves are theirs (Speakers).
-        val fromSnapshot = replay != null && !ReplaySnapshot.briefPending(replay)
         val preserveSoftenedReplay = fromSnapshot && trace.afterRefusal && replay?.optJSONObject("providerPayload") == null
         val explicit = ExplicitAttributes.extract(Speakers.aboutCharacter(userText, Speakers.Speaker.USER))
         val effectiveExplicit = if (preserveSoftenedReplay) explicit.copy(outfit = emptyList()) else explicit
