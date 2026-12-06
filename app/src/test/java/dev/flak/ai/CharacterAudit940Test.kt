@@ -1,5 +1,6 @@
 package dev.flak.ai
 
+import dev.flak.ai.data.ConversationType
 import dev.flak.ai.data.Message
 import dev.flak.ai.domain.character.CharacterTemplateText
 import dev.flak.ai.domain.character.HISTORY_GAP_MS
@@ -98,19 +99,19 @@ class CharacterAudit940Test {
     }
 
     @Test fun characterWorldStopsAtStandingVerbAndRequiresPhotoAnchorForPastLocation() {
-        val world = CharacterWorld()
+        var world = CharacterWorld()
         val now = 1_790_000_000_000L
 
-        val standing = world.applyUserDelta(null, "Це саме фото али ти на касі стоїш", "u1", "Даша", now = now)
-        assertEquals("на касі", standing.characterLocation)
+        world = world.applyTransitionFromText("Це саме фото али ти на касі стоїш", "u1", "USER", now)
+        assertEquals("на касі", world.characterLocation)
 
-        val pastWithoutAnchor = world.applyUserDelta(null, "Ти ж була на роботі", "u2", "Даша", now = now + 1000)
+        val pastWithoutAnchor = world.applyTransitionFromText("Ти ж була на роботі", "u2", "USER", now + 1000)
         assertEquals("Past mention without photo/present anchor must stay ignored", "на касі", pastWithoutAnchor.characterLocation)
 
-        val pastWithPhotoAnchor = world.applyUserDelta(null, "Ти ж вдома була, фото он скидала", "u3", "Даша", now = now + 2000)
+        val pastWithPhotoAnchor = pastWithoutAnchor.applyTransitionFromText("Ти ж вдома була, фото он скидала", "u3", "USER", now + 2000)
         assertEquals("вдома", pastWithPhotoAnchor.characterLocation)
 
-        val mascHome = world.applyUserDelta(null, "Ти ж вдома вже був, он фото", "u4", "Макс", now = now + 3000)
+        val mascHome = CharacterWorld().applyTransitionFromText("Ти ж вдома вже був, он фото", "u4", "USER", now + 3000)
         assertEquals("вдома", mascHome.characterLocation)
     }
 
@@ -119,7 +120,7 @@ class CharacterAudit940Test {
         assertFalse(MultimodalIntentRouter.refersToAlreadyTakenPhoto("Ти ж не сфотографувала себе!"))
         assertTrue(MultimodalIntentRouter.refersToAlreadyTakenPhoto("Ти ж вдома фото робила"))
         assertNull(
-            MultimodalIntentRouter.route("Ти себе не фоткала", RouterContext(character = true, activeImageIsCharacter = true))
+            MultimodalIntentRouter.route("Ти себе не фоткала", RouterContext(type = ConversationType.CHARACTER, activeImageIsCharacter = true))
                 .takeIf { it.intent == ImageIntent.CHARACTER_PHOTO },
         )
     }

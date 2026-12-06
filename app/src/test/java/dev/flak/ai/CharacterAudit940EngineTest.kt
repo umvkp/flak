@@ -12,7 +12,6 @@ import dev.flak.ai.domain.GenerationState
 import dev.flak.ai.domain.WebAccess
 import dev.flak.ai.domain.character.HISTORY_GAP_MS
 import dev.flak.ai.domain.context.ContextAssembler
-import dev.flak.ai.domain.context.PartKind
 import dev.flak.ai.domain.visual.VisualEngine
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -189,10 +188,10 @@ class CharacterAudit940EngineTest {
         dao.save(Message(conversationId = c.id, role = "user", text = "Ти де зараз?", created = now))
 
         val assembled = assembler.assemble(c.id, ContextAssembler.Options(web = WebAccess.OFF, model = model.id, now = now))
-        val sharedWorld = assembled.parts.first { it.kind == PartKind.SHARED_WORLD }.text
-        assertTrue("photo location synced into SHARED_WORLD: $sharedWorld", sharedWorld.contains("in her cozy bedroom"))
-        assertTrue("photo clothing synced into SHARED_WORLD: $sharedWorld", sharedWorld.contains("white lace bralette"))
-        assertFalse("stale activity cleared when photo sets place: $sharedWorld", sharedWorld.contains("пише повідомлення"))
+        val systemText = assembled.system
+        assertTrue("photo location synced into system: $systemText", systemText.contains("in her cozy bedroom"))
+        assertTrue("photo clothing synced into system: $systemText", systemText.contains("white lace bralette"))
+        assertFalse("stale activity cleared when photo sets place: $systemText", systemText.contains("пише повідомлення"))
 
         val deliveredTurn = assembled.turns.first { it.text.contains("FlaK delivered a successful photo") }.text
         assertTrue(deliveredTurn, deliveredTurn.contains("never deny sending it"))
