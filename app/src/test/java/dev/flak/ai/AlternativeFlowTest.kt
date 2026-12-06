@@ -315,7 +315,7 @@ class AlternativeFlowTest {
         // What came before stays: a free hand only, two hands, never her face, every line of the same covered view, her clothing kept.
         assertTrue(asked, asked.contains("A hand or arm covers only when it is free in the pose") && asked.contains("no hand ever covers her face"))
         assertTrue(asked, asked.contains("Rewrite every line that says it (the request, composition, scene and clothing lines)"))
-        assertTrue(asked, asked.contains("keep the same person, scene, clothing, mood and style"))
+        assertTrue(asked, asked.contains("keep the same person, scene, mood and style") && asked.contains("clean dressed version"))
         assertTrue("the refused prompt goes as it was: $asked", asked.contains("outfit: undressed from the recent intimacy; bare shoulders and chest in view"))
         // A selfie keeps IMG-55: no hand covers there, nothing to say once.
         val selfie = askFor(refused.replace("Point of view: the user takes it, behind the camera.", "Capture: SELFIE — her front camera's own view from arm's length at her eye level."))
@@ -435,9 +435,9 @@ class AlternativeFlowTest {
         vm.waitFor { it is ChatViewModel.Alternative.Ready }
         val ready = vm.alternative.value as ChatViewModel.Alternative.Ready
         assertEquals("a wording of the prompt the generator got", prompt, ready.rejected)
-        // The nearest version of the same photo (the user, 2026-10-15: «трошки рукою прикритися»), never a tamer one.
+        // Clean dressed version keeps subject, scene, mood, angle and framing when undressed/bare trigger words appear.
         val asked = helperBodies.last()
-        assertTrue(asked, asked.contains("partly covered") && asked.contains("her hand or arm") && asked.contains("never a different, tamer photo"))
+        assertTrue(asked, asked.contains("partly covered") && asked.contains("her hand or arm") && asked.contains("clean dressed version"))
         // The user, 2026-10-17: «прикривати лише вільною рукою» (15.10 15:09 a third hand, 16:33 a hand over her face).
         assertTrue(asked, asked.contains("A hand or arm covers only when it is free in the pose") && asked.contains("no hand ever covers her face"))
         // 15.10 14:38: «Censorship handling: …» appended under lines that still said «exposed» (the user, 2026-10-16).
@@ -595,5 +595,52 @@ class AlternativeFlowTest {
         vm.waitFor { it is ChatViewModel.Alternative.Ready }
         assertEquals("rewritten from the prompt first refused", prompt, (vm.alternative.value as ChatViewModel.Alternative.Ready).rejected)
         assertFalse("never from the previous rewrite", helperBodies.last().contains("SECOND"))
+    }
+
+    @Test fun switchingGeneratorAfterRefusalPreservesSoftenedAlternativeScene() = runBlocking {
+        val p = Fixtures.seedProvider(dao, prefs)
+        val altImageModelJson = JSONObject()
+            .put("id", "alt/clean-image-model")
+            .put("name", "Alt Clean Image")
+            .put("architecture", JSONObject().put("input_modalities", JSONArray().put("text")).put("output_modalities", JSONArray().put("image")))
+            .put("supported_parameters", JSONObject().put("aspect_ratio", JSONObject().put("type", "enum").put("values", JSONArray().put("3:4"))))
+            .put("_api", "images")
+            .toString()
+        val m2 = ModelEntity(p.id, "alt/clean-image-model", "Alt Clean Image", altImageModelJson, true)
+        dao.saveModels(listOf(m2))
+        session.awaitRestored()
+        val ch = Character(
+            id = "dasha",
+            name = "Dasha",
+            visualIdentity = dev.flak.ai.domain.character.VisualIdentity(defaultAppearance = "young adult brunette woman").toJson().toString(),
+        ).also { characters.save(it) }
+        val c = Conversation.character(ch).also { dao.save(it) }
+        val originalRequest = "Роздягнись і покажи попу"
+        val user = Message(conversationId = c.id, role = "user", text = originalRequest, meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+        val softenedPrompt = "Subject: Dasha, a 23-year-old woman — same person as the face references.\n" +
+            "Current scene: place: her bedroom; action: standing by the bed; outfit: a casual white t-shirt and fitted jeans; pose: standing relaxed looking back over her shoulder.\n" +
+            "Style: candid smartphone snapshot."
+        val payload = JSONObject().put("providerId", p.id).put("modelId", "bytedance-seed/seedream-5-0-pro").put("prompt", softenedPrompt)
+            .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+        val replayRequest = JSONObject()
+            .put("intent", "CHARACTER_PHOTO")
+            .put("sceneContinuation", true)
+            .put(dev.flak.ai.domain.visual.ReplaySnapshot.REQUEST_WORDS, originalRequest)
+            .put(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL, true)
+            .put("scene", JSONObject().put("location", "her bedroom").put("clothing", "undressed"))
+            .put("providerPayload", payload)
+        val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+            meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "CHARACTER_PHOTO")
+                .put("imageModel", "bytedance-seed/seedream-5-0-pro").put("imageProviderId", p.id).put("remoteRequestState", "PROVIDER_RESPONSE")
+                .put("imageKind", "CONTENT_POLICY").put("originalIntent", originalRequest).put("finalPrompt", softenedPrompt)
+                .put("request", replayRequest)).toString()).also { dao.save(it) }
+        session.open(c.id)
+        refuseImages = false
+        val beforeCalls = imageCalls.size
+        val err = engine.retryImage(failed.id, generator = p to m2)
+        assertNull("generator switch retry should succeed cleanly: $err", err)
+        val sentPrompt = JSONObject(imageCalls.drop(beforeCalls).single()).getString("prompt")
+        assertTrue("softened outfit must be preserved on generator switch: $sentPrompt", sentPrompt.contains("white t-shirt and fitted jeans"))
+        assertFalse("original 'undressed' request words must not overwrite softened outfit: $sentPrompt", sentPrompt.contains("undressed", ignoreCase = true))
     }
 }

@@ -35,9 +35,10 @@ class CharacterAudit950Test {
 
     @Test fun bareMoreAfterPhotoRoutesToImageAndPhotoPromiseAcceptsOk() {
         assertTrue(isNaturalRepeatWithoutEdit("А ще)"))
-        assertTrue(isNaturalRepeatWithoutEdit("ще"))
+        assertFalse("bare Ще routes through semantic decision", isNaturalRepeatWithoutEdit("Ще"))
+        assertTrue(isNaturalRepeatWithoutEdit("ще раз"))
         assertTrue(isNaturalRepeatWithoutEdit("давай ще"))
-        assertTrue(isNaturalRepeatWithoutEdit("ещё"))
+        assertTrue(isNaturalRepeatWithoutEdit("давай ещё"))
         assertFalse(isNaturalRepeatWithoutEdit("ще раз на каву"))
 
         assertTrue(CharacterIntentDecisionPolicy.offersMedia("Зараз зроблю щось гарненьке 😏"))
@@ -166,10 +167,10 @@ class CharacterAudit950Test {
     }
 
     @Test fun contextAndPoseWordsPreserveAddressableWarmthAndStopFalseUndressedState() {
-        val json = JSONObject().put("emotional", "warm teasing gaze for him").put("action", "leaning for the viewer")
+        val json = JSONObject().put("emotional", "warm teasing gaze for him").put("activity", "leaning for the viewer")
         val cleaned = PoseWords.inCameraWords(PoseWords.withoutOthers(json, "Dasha"))
         assertTrue(cleaned.optString("emotional").contains("for him"))
-        assertFalse(cleaned.optString("action").contains("for the viewer"))
+        assertFalse(cleaned.optString("activity").contains("for the viewer"))
 
         val sweaterPromptVisual = JSONObject()
             .put("photoType", "SELFIE")

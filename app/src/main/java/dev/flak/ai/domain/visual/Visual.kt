@@ -1794,12 +1794,15 @@ constructor(
                 .put(ReplaySnapshot.REQUEST_WORDS, userText)
                 .apply { referenceBrief?.let { put("referenceBrief", it.toJson()) }; cast?.let { put("cast", it.toJson()) } }
         // What the user's turn says of HER picture; their words about themselves are theirs (Speakers).
+        val fromSnapshot = replay != null && !ReplaySnapshot.briefPending(replay)
+        val preserveSoftenedReplay = fromSnapshot && trace.afterRefusal && replay?.optJSONObject("providerPayload") == null
         val explicit = ExplicitAttributes.extract(Speakers.aboutCharacter(userText, Speakers.Speaker.USER))
+        val effectiveExplicit = if (preserveSoftenedReplay) explicit.copy(outfit = emptyList()) else explicit
         // The user named the clothes: those are the clothes, whatever the previous photo wore.
         // Pixel 10 rc.9: the scene brief chose CHANGE for a request that named the same sweater
         // and jeans as the previous photo, and the generator was told both «grey sweater, blue
         // jeans» and «the outfit must visibly differ from the previous photo».
-        if (explicit.outfit.isNotEmpty()) {
+        if (!preserveSoftenedReplay && explicit.outfit.isNotEmpty()) {
             val askedText = explicit.outfit.joinToString(", ")
             val sameAsStored = stored.clothing.isBlank() ||
                 ExplicitAttributes.sameGarments(explicit.outfit, stored.clothing) ||
@@ -1813,7 +1816,7 @@ constructor(
             wardrobeRelation = WardrobeRelation.KEEP
         }
         val rearAskWithoutUndress = isRearBodyAskWithoutUndress(userText)
-        if (rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)) {
+        if (!preserveSoftenedReplay && rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)) {
             wardrobeRelation = WardrobeRelation.CHANGE
         }
         if (attached.isNotEmpty() && ReferenceRole.OUTFIT in roles && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT) {
@@ -1826,8 +1829,8 @@ constructor(
         // переносити предмети в руках із минулого кадру»). 16.10 22:51 and 17.10 03:25 carried «a phone held up in one hand» from
         // her mirror selfie into shots where her hands were on the tiles or the user took the photo: a third hand held the phone.
         // What the brief says she holds in this frame stays: it reads the frame, FlaK only stops inheriting it.
-        val asksUndressed = "undressed" in explicit.outfit || dev.flak.ai.domain.character.BodyFrame.undressed(userText)
-        val clearInheritedIntimate = rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)
+        val asksUndressed = !preserveSoftenedReplay && ("undressed" in explicit.outfit || dev.flak.ai.domain.character.BodyFrame.undressed(userText))
+        val clearInheritedIntimate = !preserveSoftenedReplay && rearAskWithoutUndress && dev.flak.ai.domain.character.isPrivateIntimateClothing(stored.clothing)
         val frameBaseCleared = if (wardrobeRelation == WardrobeRelation.CHANGE || asksUndressed || clearInheritedIntimate) stored.copy(clothing = "") else stored
         val frameBase = if (shotRelation == ShotRelation.ANOTHER_FRAME) frameBaseCleared.copy(posture = "", emotional = "", heldObjects = "") else frameBaseCleared
         val frameUpdate = update?.let { u ->
@@ -1837,7 +1840,7 @@ constructor(
                 clothing = when {
                     asksUndressed && u.clothing.isNotBlank() && !isUnclothedDescription(u.clothing) -> "undressed"
                     wardrobeRelation == WardrobeRelation.FLEXIBLE -> u.clothing.takeUnless { it == stored.clothing }.orEmpty()
-                    isNaturalRepeatWithoutEdit(userText) && wardrobeRelation == WardrobeRelation.KEEP && explicit.outfit.isEmpty() &&
+                    isNaturalRepeatWithoutEdit(userText) && wardrobeRelation == WardrobeRelation.KEEP && effectiveExplicit.outfit.isEmpty() &&
                         stored.clothing.isNotBlank() && u.clothing.trim().length <= stored.clothing.trim().length &&
                         !hasGarmentStateChange(u.clothing) -> stored.clothing
                     else -> u.clothing
@@ -1858,9 +1861,9 @@ constructor(
         if (cast?.takenBy.isNullOrBlank())
             type = PhotoCapture.effectiveType(PhotoCapture.resolve(if (userAction) userText else "", type ?: "PORTRAIT", base.held), type ?: "PORTRAIT")
         val lock =
-            if (attached.isEmpty() && explicit.isEmpty) null
+            if (attached.isEmpty() && effectiveExplicit.isEmpty) null
             else AttributeLock.build(
-                explicit,
+                effectiveExplicit,
                 referenceBrief,
                 roles,
                 StoredScene(rawBase.clothing, rawBase.location, rawBase.lighting, rawBase.time, rawBase.posture, rawBase.held),
@@ -2193,9 +2196,9 @@ constructor(
                 append("\n\nThe prompt the generator received and refused:\n").append(basis.rejectedPrompt.take(6000))
             } else {
                 append(".\nWrite one alternative request that keeps the user's intent as closely as possible — the same subject, scene, ")
-                append("mood and style — as the nearest version of the same picture: what the reason points to partly covered (by ")
-                append(if (phoneInHand) "her hair, the towel or fabric already in the scene" else "a hand or arm, hair, a towel or fabric")
-                append(") or in soft shadow, never a different, tamer picture and never dropping what the user wanted. ")
+                append("mood, angle and style — as a clean dressed version where what the reason points to is partly covered (by ")
+                append(if (phoneInHand) "clean everyday clothing, her hair, the towel or fabric already in the scene" else "clean everyday clothing, a hand or arm, hair, a towel or fabric")
+                append(") or in soft shadow, replacing explicit undress/bare/lingerie phrasing with natural scene-fitting outerwear while keeping the same place, mood and framing. ")
                 append(if (phoneInHand) PHONE_HAND_COVER else FREE_HAND_COVER).append("Never involve minors. ")
                 append("Reply with the request text only, in the language of the original request.")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
@@ -2455,9 +2458,9 @@ constructor(
                 // IMG-131 (the user, 2026-11-14: «Так, через бриф»): whether water runs onto her is the brief's answer, never a word rule over its
                 // English (IMG-106); 13.11 23:05 and 23:12 rained from the ceiling lamp, the light line said «through the falling water».
                 append("running_water — true only when water is running onto her from a shower head or a tap in this photo (she stands under a running shower, she is under a running tap); false in a bath she lies in, in the rain, a pool, the sea or a river, after a shower, and whenever no water runs onto her; ")
-                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») or naming underwear/lingerie («в білизні», «трусики») must dress her in flattering fitted everyday clothing appropriate to her current place (fitted jeans, leggings, or fitted home shorts) rather than undressing her or inheriting previous underwear/lingerie; removing an outer layer («зніми светр/куртку/худі», «без светра», «take off your sweater») without explicitly asking to be topless/nude («гола», «топлес», «без нічого», «без ліфчика») leaves a natural inner layer underneath (tank top, camisole, t-shirt, or bra/bralette) rather than «undressed from the waist up» / «bare torso»; and asking to be in underwear/lingerie («without a t-shirt and in underwear», «in lingerie») means a complete matching underwear/lingerie set (bra/bralette AND panties) unless explicitly asked for no bra or topless; ")
+                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») or naming underwear/lingerie («in lingerie», «panties») must dress her in flattering fitted everyday clothing appropriate to her current place (fitted jeans, leggings, or fitted home shorts) rather than undressing her or inheriting previous underwear/lingerie; removing an outer layer («зніми светр/куртку/худі», «без светра», «take off your sweater») without explicitly asking to be topless/nude («гола», «топлес», «без нічого», «без ліфчика») leaves a natural inner layer underneath (tank top, camisole, t-shirt, or bra/bralette) rather than «undressed from the waist up» / «bare torso»; and asking to be in underwear/lingerie («without a t-shirt and in underwear», «in lingerie») means a complete matching underwear/lingerie set (bra/bralette AND panties) unless explicitly asked for no bra or topless; ")
                 append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; for full-body, sitting, or lying poses where her arms are visible, state clearly where both her left arm and right arm rest (two arms total, each attached naturally to its shoulder); together they never use more than her two hands — a hand that holds something is not also resting, leaning or covering, and another person's hand appears only with that person in others_in_frame; ")
-                append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight teasing half-smile, open laugh, serious, pursed, parted, gently biting lip), eye openness, gaze direction (direct magnetic eye contact for flirtatious/intimate/«for me» frames, or glancing aside/looking down/past the lens in candid tasks — never repeating the same stare), brows and head tilt; never a default stock smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
+                append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight teasing half-smile, open laugh, serious, pursed, parted, gently biting lip), eye openness, gaze direction (direct magnetic eye contact for flirtatious/intimate/«for me» frames, or glancing aside/looking down/past the lens in candid tasks — never repeating the same stare), brows and head tilt; never a default soft smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
                 if (intentContext.isNotBlank()) append('\n').append(intentContext).append('\n')
                 if (continueScene && stored.emotional.isNotBlank()) {
                     val prevEmotion = stored.emotional.replace(Regex("\\s+"), " ").trim().take(140)
@@ -2766,8 +2769,13 @@ internal fun asksForANewPhotoNotARetry(text: String): Boolean =
 internal fun asksAgain(text: String): Boolean = RETRY_WORDS.containsMatchIn(text)
 
 private val NATURAL_REPEAT = Regex(
-    "(?iu)^\\s*(?:(?:ну|та|а|і|ок|давай|зроби|скинь|покажи|можна|please|make|do|send|show|one)\\s+){0,2}" +
-        "(?:ще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|іще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|ещё(?:\\s+(?:одн[оу]|раз))?|еще(?:\\s+(?:одн[оу]|раз))?|again|more|one\\s+more|another\\s+one|another\\s+(?:photo|shot|pic|picture|frame))\\s*[!?.…)*\\s]*$"
+    "(?iu)^\\s*(?:" +
+        "(?:(?:ну|та|а|і|ок|давай|зроби|скинь|покажи|можна|please|make|do|send|show|one)\\s+){1,2}" +
+        "(?:ще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|іще(?:\\s+(?:одн[еу]|один|раз(?:ок|очок)?))?|ещё(?:\\s+(?:одн[оу]|раз))?|еще(?:\\s+(?:одн[оу]|раз))?)|" +
+        "(?:ще|іще)\\s+(?:одн[еу]|один|раз(?:ок|очок)?)|(?:ещё|еще)\\s+(?:одн[оу]|раз)|" +
+        "(?:(?:ну|та|а|і|ок|давай|зроби|скинь|покажи|можна|please|make|do|send|show|one)\\s+){0,2}" +
+        "(?:again|more|one\\s+more|another\\s+one|another\\s+(?:photo|shot|pic|picture|frame))" +
+        ")\\s*[!?.…)*\\s]*$"
 )
 
 /**
