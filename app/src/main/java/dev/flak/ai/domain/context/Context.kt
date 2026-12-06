@@ -842,11 +842,12 @@ class CharacterContextProvider @Inject constructor(
                         (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
                 }
                 ?.let { snap ->
-                    val s = VisualScene.parse(snap.context)
-                    val fallback = VisualScene.parse(visualState.scene)
-                    s.copy(
-                        location = s.location.ifBlank { fallback.location },
-                        clothing = s.clothing.ifBlank { fallback.clothing },
+                    val snapScene = VisualScene.parse(snap.context)
+                    val stateScene = VisualScene.parse(visualState.scene)
+                    val sceneOverridden = visualState.updated > snap.created && !stateScene.isEmpty
+                    snapScene.copy(
+                        location = if (sceneOverridden) stateScene.location.ifBlank { snapScene.location } else snapScene.location.ifBlank { stateScene.location },
+                        clothing = if (sceneOverridden) stateScene.clothing else snapScene.clothing.ifBlank { stateScene.clothing },
                     )
                 }
             val recentPhotoLocation = recentPhotoScene?.location?.takeIf { it.isNotBlank() }.orEmpty()
@@ -1368,7 +1369,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
                 append(" Framing visibility is unverified: do not falsely claim unverified cut-off lower or edge details are fully visible.")
             }
             append(" Until later turns change it, visible clothing and frame contents match only what was actually delivered — never invent unshown garments.")
-            append(" You sent this photo yourself — never deny sending it, never claim you cannot send photos in chat, and never scold the user for a photo already delivered.")
+            append(" You sent this photo yourself — never deny sending it, do not say you cannot send photos in chat, and never scold the user for a photo already delivered.")
             append(" This artifact does not establish the Character's biography.]")
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.4.0]
+
+### Fixed
+- Synchronized character reply reality with delivered photos and time of day: `ContextAssembler` syncs fresh photo location and clothing into `SHARED_WORLD`, clears stale activity on place changes, respects newer `reconcileCorrection` scene overrides, and grounds `imageEventNote` and `CharacterTemplateText.CONTINUITY` against photo denial, false photo claims («Ось, дивись»), post-photo scolding, and daytime goodnight greetings; added a hard execution-boundary gate blocking unrequested `create_file` calls in `CharacterChat` (`FileTools.explicitlyRequested`) and suppressed casual/emotional `web_search` invocations on tool-capable character models.
+- Prevented character scene briefs (`Visual.compileScene`) from escalating partial/clothed requests into unrequested nudity (`"without sweater"` keeps an inner layer, `"in underwear/lingerie"` requests a full bra + panties set, lower-body asks frame at least three-quarter/full-body), scoped the winter sweater rule strictly to outdoors/commute, and kept unlocated lingerie/underwear scenes in private home rooms.
+- Hardened «Альтернатива» and `IMG-05` enforcement: updated `SceneShown` to parse Seedream compact captions and `Framing:`, added `INTIMATE_TRIGGER`/`STILL_TRIGGERING` + translated-prompt English checks and automatic single corrective retries in `suggestAlternative`, and blocked un-reworked bare retries (`"Повтори"`) on the same refusing generator even across minor brief wording jitter.
+- Fixed wardrobe fidelity and try-on references (`ExplicitAttributes` post-noun colors with `"біля"` negative lookahead, preserved `mesh`/`lace`/`silk` modifiers, added `panties`/`bra` terms, prevented `SameThing.covers` from stripping bare-arms boilerplate to wipe richer brief clothing, dropped prior delivered shots on `OUTFIT`/`POSE` try-on attachments, and isolated studio/store reference backgrounds), fixed `CharacterWorld` `"стоїш"` stop-word and tightened past-location reminder anchors, fixed `Intent` negation on past-photo verbs, pre-dawn morning lighting in `dayPartLightGuidance`, 3+ hour gap truncation in `exchangeSinceLastPhoto` & `SAME_SHOT`, and favorite-outfit `PREFERENCE` memory extraction.
+
 ## [9.3.30]
 
 ### Fixed
