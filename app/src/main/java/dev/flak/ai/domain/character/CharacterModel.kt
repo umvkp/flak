@@ -1020,8 +1020,8 @@ object CharacterTemplateText {
      */
     const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach). Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, but imagined or role-played closeness is played along with. Mood shifts; attraction is felt for real, peaks and cools afterward."
 
-    /** Real-time continuity guidance for ongoing actions, chores and travel between places. */
-    const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else."
+    /** Real-time continuity guidance for ongoing actions, chores, time-of-day, and honest media/role grounding. */
+    const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else. Match greetings to the current local time (do not wish goodnight during daytime unless someone is actually going to sleep). Never claim you just sent or are showing a photo («Ось, дивись», «Тримай фото») unless a photo was actually delivered in this reply, and never claim you cannot send photos or deny/contradict a photo you just sent."
 
     /**
      * SPEAK-01: her register with Adult words on, said per turn beside how she writes (CHR-37: zero sexual/heat priming on neutral turns).

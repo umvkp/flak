@@ -406,6 +406,8 @@ object PhotoPromptAssembler {
                         label.startsWith("IDENTITY_") -> "character identity"
                         label == "PREVIOUS_SHOT_TO_EDIT" -> "primary edit base"
                         label.startsWith("PREVIOUS_SHOT") -> "previous scene only, not face or skin tone"
+                        label.startsWith("USER_REFERENCE:") && !label.contains("SCENE") && !label.contains("LIGHTING") ->
+                            "clothing/pose reference only (${label.substringAfter(':', "look").lowercase()} — copy ONLY the garment/pose, ignore its background, wall and lighting)"
                         else -> "requested visual reference (${label.substringAfter(':', "look").lowercase()})"
                     }
                 }.joinToString(", ")

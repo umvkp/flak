@@ -564,7 +564,12 @@ object MultimodalIntentRouter {
             (discretion.containsMatchIn(t) && visualNoun.containsMatchIn(t)) ||
             requestMarker.containsMatchIn(t)
         ) return false
-        if (aboutTakenPhoto.containsMatchIn(t)) return true
+        val notNegatedPastPhoto = aboutTakenPhoto.findAll(t).any { m ->
+            val clauseStart = t.lastIndexOfAny(charArrayOf('.', '!', '?', ',', ';', '\n'), startIndex = m.range.first).let { if (it < 0) 0 else it + 1 }
+            val beforeVerb = t.substring(clauseStart, m.range.first)
+            !clauseNegationRx.containsMatchIn(beforeVerb)
+        }
+        if (notNegatedPastPhoto) return true
         if (!characterPhotoNoun.containsMatchIn(t)) return false
         return pastPhotoVerb.findAll(t).any { m ->
             val clauseStart = t.lastIndexOfAny(charArrayOf('.', '!', '?', ',', ';', '\n'), startIndex = m.range.first).let { if (it < 0) 0 else it + 1 }

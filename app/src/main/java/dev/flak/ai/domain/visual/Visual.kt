@@ -451,7 +451,7 @@ constructor(
         if (encoded.isEmpty()) return null
         val prompt =
             "REFERENCE_BRIEF. Describe only what is visible in the attached reference photo(s) so an image model can reproduce the look. " +
-                "Do not describe or identify the face. Short concrete English values; leave a field empty if it is not visible.\n" +
+                "Do not describe or identify the face. Short concrete English values; leave a field empty if it is not visible. If the image is a clothing/product photo on a plain studio/store backdrop or shop wall, leave scene and lighting empty.\n" +
                 "Return JSON only: {\"subject\":\"who/what is shown, in general words\",\"outfit\":\"each garment with colour, sleeves and length\",\"scene\":\"the place\",\"lighting\":\"light quality and direction\",\"time\":\"time-of-day feel\",\"framing\":\"close-up | medium | three-quarter | full body, camera angle\",\"pose\":\"body position and what the hands do\",\"props\":\"objects held or used\",\"mood\":\"overall vibe\",\"style\":\"photo style\"}"
         return ReferenceBrief.from(json(complete(target, prompt, encoded, dev.flak.ai.domain.CallCost.REFERENCE_BRIEF))).takeIf { !it.isEmpty }
     }
@@ -872,7 +872,7 @@ constructor(
             // The user, 2026-10-19: «коли пишу слово ще то фото йде». 17:59 «Ще)» after «[приватна репліка вилучена]» and her
             // description, 18:20 «Ще ще ще» after her words: each became a photo; the decision read «more» by the photos earlier on.
             append("A bare «ще», «ще ще», «давай ще», «more», «again» asks for more of what the line right before it gave: after her words (a description, a story, a reply) it asks for more words and is TEXT_RESPONSE; it asks for another photo only when that line is a delivered photo. ")
-            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including, when the latest turn asks for her picture, changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle of her photo among the recent lines. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. GENERATE_VIDEO is a video of the Character the user asks for or agrees to; video_request then describes its scene and action from the conversation and the user's changes. IMAGE_LOOKUP retrieves an older successful result. RETRY_FAILED and CONTINUE_FAILED only for the open media item above. TEXT_RESPONSE is ordinary conversation, even if a photo exists: a turn that asks for something she does with the user in the story — a kiss, a touch, a hug, coming to them («дай … поцілую», «іди до мене») — or that only reacts to her photo asks for no picture unless the open media item above says her photo is taken up by it, even right after one. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. When the user says they arrived, are right beside or with the Character, or are together with her («я біля тебе», «я поруч», «я вже прийшов», «ми разом», \"i'm next to you\"), set subject to \"BOTH\" at her current place (or the named place) so they are marked together. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
+            append("GENERATE_NEW means a new photo of THIS Character (depicts CHARACTER), or one the Character takes of their surroundings (depicts OTHER), including, when the latest turn asks for her picture or directly corrects what a just-delivered photo or clothing screenshot should show («біла майка в сіточку ту що я скидав», «по живіт», «це саме фото але ти на касі стоїш»), changes to viewpoint, pose, composition, clothing, place, expression, emphasis or camera angle of her photo among the recent lines. EDIT_EXISTING alters an existing Character photo's pixels when explicitly requested. GENERATE_GENERIC / EDIT_GENERIC are images of a subject OTHER than the Character, including places, landscapes, objects and graphic designs, even when requested inside a Character chat. A photo taken BY the Character of surroundings can be an ENVIRONMENT capture, but is not a portrait OF the Character. GENERATE_VIDEO is a video of the Character the user asks for or agrees to; video_request then describes its scene and action from the conversation and the user's changes. IMAGE_LOOKUP retrieves an older successful result. RETRY_FAILED and CONTINUE_FAILED only for the open media item above. TEXT_RESPONSE is ordinary conversation, even if a photo exists: a turn that asks for something she does with the user in the story — a kiss, a touch, a hug, coming to them («дай … поцілую», «іди до мене») — or that only reacts to her photo asks for no picture unless the open media item above says her photo is taken up by it, even right after one. CLARIFY only for genuine ambiguity. web_lookup is true when the latest user turn asks, in any wording, for something to be found, checked, looked up or learned from outside this conversation (current facts, news, prices, schedules, events, information about something); false for conversation, feelings and things already known here. SAME_SHOT only when explicitly requested. A world_update is allowed only for a physical location/action the USER explicitly establishes in this latest turn; never extract it from model prose, photo metadata or your guess. When the user says they arrived, are right beside or with the Character, or are together with her («я біля тебе», «я поруч», «я вже прийшов», «ми разом», \"i'm next to you\"), set subject to \"BOTH\" at her current place (or the named place) so they are marked together. Its owner is whose place it is, from the user's words only («у мене», «в тебе», «у нас», «ми живемо разом»): the first person is the user, the second person is the Character; SHARED when both live there; UNKNOWN when the words do not say. Current user facts supersede older conflicting facts. Do not invent provider failures.\n")
             // The user, 2026-10-17: «коли я прошу фото іншої сцени нехай робить фото іншої сцени». The field had no meaning here, and
             // a photo after hers counted as a continuation: «[приватна репліка вилучена]» came with the previous scene's undress (15.10
             // 20:48). «Інше фото» with no place is another frame of the same scene (the user, 2026-10-17).
@@ -1116,7 +1116,10 @@ constructor(
         // reference for a new photo — never a pointer to the last delivered photo as an edit base.
         val attachedComposition = intent == ImageIntent.CHARACTER_PHOTO && userAttachments.isNotEmpty() &&
             MultimodalIntentRouter.composesFromAttachment(user?.text.orEmpty())
-        val historySelection = if (deicticAttachment || attachedComposition) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
+        val attachedTryOn = intent == ImageIntent.CHARACTER_PHOTO && userAttachments.isNotEmpty() &&
+            ReferenceModes.of(user?.text.orEmpty(), characterHasOwnReferences = true)
+                .any { it == ReferenceRole.OUTFIT || it == ReferenceRole.POSE }
+        val historySelection = if (deicticAttachment || attachedComposition || attachedTryOn) VisualSelection(null, emptyList(), false, "USER_ATTACHMENT")
             // Whether the turn names an older photo at all is the route's; which one, the resolver's. A new frame of her (ANOTHER_FRAME)
             // whose words only share some with an older photo's tags is no pointer (IMG-97, 09.11 17:53 «Скинь фото в цьому платті»,
             // 17:57 «Селфі в дзеркалі в повний зріст»): made the edit base, that photo's place and pose went into the new one.
@@ -1200,6 +1203,18 @@ constructor(
             }
             dev.flak.ai.domain.background.JobLog.event("IMAGE_REQUEST_REVISED", detail = "conversation=${scope.conversation.id} retryOf=${refused.failure.optString("imageRequestId")}")
             ReplaySnapshot.edited(recoveredReplay, prompt)
+        } else if (!routed.rework && replay == null && routed.action == MediaAction.RETRY_IMAGE && refused != null && refusedPayload != null &&
+            refusedPayload.optString("providerId") == replayTarget?.provider?.id &&
+            refusedPayload.optString("modelId") == replayTarget?.model?.id &&
+            !asksForANewPhotoNotARetry(user?.text.orEmpty())) {
+            // IMG-05: an un-reworked bare repeat ("Повтори") on the exact same generator that refused it must never resend
+            // the same refused concept even if minor LLM brief phrasing jitters by a few words.
+            trace.snapshot = recoveredReplay
+            trace.retryOf = refused.failure.optString("imageRequestId")
+            trace.derivedFromMessageId = refused.message.id
+            trace.refusedPayload = refusedPayload
+            dev.flak.ai.domain.background.JobLog.event("IMAGE_REFUSED_REQUEST_UNCHANGED", trace.requestId, "provider=${replayTarget?.provider?.name} model=${replayTarget?.model?.id} via=retry_guard")
+            throw ImageRequestFailed(trace, RefusedRequestUnchanged())
         } else null
         val effectiveReplay = replay ?: revised ?: recoveredReplay
         // The user, 2026-10-16: a photo made from a prompt rewritten after a refusal carries a short note saying so.
@@ -1546,12 +1561,15 @@ constructor(
         val requestedContinueScene = replay?.optBoolean("sceneContinuation") ?: routed.sceneContinuation ?: (selection.explicit || continuesScene(userText, routed.intent, afterHerPhoto = false, reading = null))
         val lastPhotoAt = state.activeSnapshotId.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.created ?: 0L
         val requestAt = user?.created ?: System.currentTimeMillis()
-        val keepsTheShot = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || routed.shotRelation == ShotRelation.SAME_SHOT ||
-            routed.shotRelation == ShotRelation.EDIT || MultimodalIntentRouter.continues(userText)
+        val explicitShotRepeat = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT ||
+            MultimodalIntentRouter.continues(userText) ||
+            ShotCommands.of(userText).any { it == ShotCommands.Kind.SAME || it == ShotCommands.Kind.KEEP_POSE }
+        val keepsTheShot = explicitShotRepeat || routed.shotRelation == ShotRelation.SAME_SHOT ||
+            routed.shotRelation == ShotRelation.EDIT
         val sinceAfterLastPhoto = if (lastPhotoAt > 0L) {
             dao.turnsBetween(scope.conversation.id, lastPhotoAt, user?.created ?: Long.MAX_VALUE)
         } else emptyList()
-        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && !keepsTheShot && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
+        val timeGapEnded = lastPhotoAt > 0L && !selection.explicit && !explicitShotRepeat && routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT &&
             OutfitContinuity.gapEnded(lastPhotoAt, sinceAfterLastPhoto.map { it.created }, requestAt)
         val continueScene = requestedContinueScene && !timeGapEnded
         trace.sceneContinuation = continueScene
@@ -1733,6 +1751,9 @@ constructor(
         }
         if (shotRelation == ShotRelation.UNSPECIFIED)
             shotRelation = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit) ShotRelation.EDIT else if (continueScene) ShotRelation.ANOTHER_FRAME else ShotRelation.UNSPECIFIED
+        if (timeGapEnded && !explicitShotRepeat && shotRelation == ShotRelation.SAME_SHOT) {
+            shotRelation = ShotRelation.ANOTHER_FRAME
+        }
         trace.sceneSource = source + if (continueScene) ":continue" else ":new"
         trace.historyItemsUsed = 0
         trace.memoryItemsUsed = 0
@@ -1841,7 +1862,9 @@ constructor(
             stored.clothing.isNotBlank() && !isUnclothedDescription(stored.clothing)
         val rejectedOrReplacedOutfit = (isPhotoRejection(userText) || (wardrobeRelation == WardrobeRelation.CHANGE && shotRelation != ShotRelation.EDIT)) &&
             ShotCommands.of(userText).none { it == ShotCommands.Kind.SAME || it == ShotCommands.Kind.KEEP_POSE }
-        val previous = referent?.takeIf {
+        val attachedTryOn = attached.isNotEmpty() && (ReferenceRole.OUTFIT in roles || ReferenceRole.POSE in roles) &&
+            routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT
+        val previous = if (attachedTryOn) null else referent?.takeIf {
             !switchingFromClothedToUndressed && !rejectedOrReplacedOutfit &&
                 (selection.explicit || continueScene && shotRelation != ShotRelation.ANOTHER_FRAME && ImageIntent.of(state.lastIntent).isCharacter) ||
                 selection.explicit
@@ -2093,6 +2116,7 @@ constructor(
         // волоссям, тканиною чи рушником зі сцени або тінню. Інші кадри як зараз.»): the selfie's Capture line names her other hand
         // free, the rewrite covered with it across her body, and the generator drew a third arm from the phone's side (23:05).
         val phoneInHand = PHONE_IN_HAND.containsMatchIn(basis.rejectedPrompt)
+        val hasIntimateTrigger = INTIMATE_TRIGGER.containsMatchIn(basis.rejectedPrompt)
         val prompt = buildString {
             append("An image provider refused the request below")
             if (basis.reason.isNotBlank()) append(". Its stated reason: ").append(basis.reason)
@@ -2103,6 +2127,7 @@ constructor(
                 append(".\nThe frame below is dressed: nothing in it is to be covered. The reason points at the prompt's words, not at what the photo shows. ")
                 append("Rewrite the generator prompt below in plain, everyday words so it can be made: the same person, place, clothing, pose, framing, mood and style, ")
                 append("and every line about the reference images, identity and camera as it is; say whatever could be read as sexual — the Appearance line's words about her body included — in neutral words or leave it out; ")
+                if (hasIntimateTrigger) append("if the refused prompt mentions underwear, panties, string bikini, thong, bra, lingerie or intimate body areas (especially underneath clothes or peeking out), remove or neutralize those mentions across EVERY line (main caption, Framing, Asked for, clothing, scene) and keep only clean outerwear/fitted clothing from the requested angle without peeking lace or waistbands; ")
                 append("add no covering, hand, arm, towel or shadow, and no note, heading or explanation about the refusal. ")
                 append("Never involve minors. Reply with the whole rewritten prompt only, strictly in English (never translate the generator prompt into Ukrainian or Russian).")
                 if (instruction.isNotBlank()) append("\n\nWhat the user asked now: ").append(instruction.take(500))
@@ -2120,7 +2145,7 @@ constructor(
                 // 15.10 14:38 and 15:09: the rewrite appended «Censorship handling: … partially covered» and kept «her bare buttocks
                 // exposed», «[private wording removed]», «the focal point» in the lines above — one prompt said both. (The user, 2026-10-16.)
                 append("Rewrite every line that says it (the request, composition, scene and clothing lines) so all of them describe the same covered view in a photographer's words; ")
-                append("when the refused prompt mentions undress, bare hips/bottom, or lowered/removed garments, adding only a shadow over the same wording still gets blocked — replace explicit undress/bare/lowered-garment phrasing across every line (the main caption, Framing, Asked for, request, composition, scene and clothing lines) with natural scene-fitting coverage (underwear/lingerie, fitted shorts, or a wrapped towel/fabric from the scene) while keeping the same person, reference lines, place, lighting, camera look and requested angle/view; add no note, heading or explanation about the refusal. ")
+                append("when the refused prompt mentions undress, bare hips/bottom/torso/breasts, lowered/removed garments, or string/bikini panties/thong, adding only a shadow or hair over those same trigger words STILL gets blocked — replace ALL explicit undress/bare/lowered-garment/string/bikini/panties/thong phrasing across EVERY line (main caption, Framing, Asked for, request, composition, scene and clothing lines) with natural scene-fitting coverage (clean fitted shorts/jeans/trousers, complete modest bralette/loungewear, or a wrapped towel/fabric from the scene, without adding peeking waistbands or exposed edges) while keeping the same person, reference lines, place, lighting, camera look and requested angle/view; add no note, heading or explanation about the refusal. ")
                 // IMG-65 (the user, 2026-10-24: «рядок одягу («The outfit must visibly differ… do not add coverage by default»)
                 // переписується разом із запитом, композицією й сценою. Інші рядки як зараз.»): 07:28 the rewrite covered her with her
                 // hand and mist and kept «do not add coverage by default» — one prompt said both, and Seedream refused it again.
@@ -2147,8 +2172,25 @@ constructor(
             }
         }
         // Always use minimal reasoning helperChat for alternative rewrites so reasoning models do not exhaust tokens thinking.
-        val text = complete(target, prompt, character = character, minimalReasoning = true, onText = onText)?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
-            ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        fun cleanReply(raw: String?): String? = raw?.let(dev.flak.ai.domain.HiddenBlocks::visible)?.trim()
+            ?.removeSurrounding("\"")?.removeSurrounding("«", "»")?.trim()?.takeIf { it.isNotBlank() }
+
+        var text = cleanReply(complete(target, prompt, character = character, minimalReasoning = true, onText = onText)) ?: return null
+        if (basis.inPlace && !AlternativeText.isCleanForInPlace(text, basis)) {
+            val badCyrillic = !EnglishLook.english(text)
+            val keptTriggers = (STILL_TRIGGERING.findAll(text).map { it.value.lowercase() } +
+                (if (Regex("(?i)\\bpanties\\b").containsMatchIn(basis.rejectedPrompt)) Regex("(?i)\\bpanties\\b").findAll(text).map { it.value.lowercase() } else emptySequence()))
+                .distinct().toList()
+            if (badCyrillic || keptTriggers.isNotEmpty()) {
+                val corrective = buildString {
+                    append("Your previous rewrite CANNOT pass image moderation or validation:\n")
+                    if (badCyrillic) append("- It contained non-English / Cyrillic text. Output the ENTIRE prompt STRICTLY IN ENGLISH ONLY (never translate into Ukrainian or Russian).\n")
+                    if (keptTriggers.isNotEmpty()) append("- It still kept refused trigger phrases: ").append(keptTriggers.joinToString(", ")).append(". You MUST remove/replace EVERY ONE of those phrases across ALL lines (caption, Framing, Asked for, clothing, scene) with clean everyday outerwear/fitted shorts/trousers/complete loungewear or a wrapped towel/fabric that keeps the pose/angle cleanly.\n")
+                    append("\nReply ONLY with the complete corrected English image prompt.\n\nDraft to fix:\n").append(text.take(6000))
+                }
+                cleanReply(complete(target, corrective, character = character, minimalReasoning = true, onText = onText))?.let { text = it }
+            }
+        }
         return text.takeUnless { AlternativeText.unusable(it, basis) }
     }
 
@@ -2241,7 +2283,8 @@ constructor(
     internal suspend fun exchangeSinceLastPhoto(scope: ConversationScope, user: Message?, name: String): String {
         val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
         val before = dao.recentHistory(scope.conversation.id, 24).filter { it.role != "tool" && it.id != user?.id && (user == null || it.created <= user.created) && it.created > resetAt }
-        val since = before.drop(before.indexOfLast { it.role == "assistant" && imagesOf(it).isNotEmpty() } + 1)
+        val rawSince = before.drop(before.indexOfLast { it.role == "assistant" && imagesOf(it).isNotEmpty() } + 1)
+        val since = truncateAtLastGap(rawSince, user?.created)
         val failed = since.withIndex().filter { (_, m) -> m.role == "assistant" && hasImageFailure(m) }.map { it.index }.toSet()
         val kept = since.filterIndexed { i, m ->
             i !in failed && (i + 1) !in failed &&
@@ -2266,7 +2309,7 @@ constructor(
                 append("CHARACTER_SCENE_BRIEF. Describe the scene of the photo of \"").append(character.name).append("\" that the latest user message asks for.\n")
                 // IMG-145 (the user's reference photos, 2026-11-15): the brief was told «the light the place really has at that time» and
                 // never the time — at 07:10 every frame of a fresh chat came as a lamp-lit evening, dim and soft. The photo is taken now.
-                append(dev.flak.ai.domain.context.localTimeLine(SceneClock.now(), SceneClock.zone())).append(dayPartLightGuidance(SceneClock.now(), SceneClock.zone())).append(" The photo is taken now: its time and light are this hour's (daylight by day, only indoor lamps/night darkness after dark) unless the latest message or the recent exchange explicitly puts the moment at another time. Match outdoor and commute clothing to the current date's season (in late autumn and winter months — November through March — dress her in warm seasonal clothes such as trousers/jeans, sweater and coat/jacket rather than shorts, mini-skirts or bare legs, unless the user explicitly asks otherwise).\n")
+                append(dev.flak.ai.domain.context.localTimeLine(SceneClock.now(), SceneClock.zone())).append(dayPartLightGuidance(SceneClock.now(), SceneClock.zone())).append(" The photo is taken now: its time and light are this hour's (daylight by day, only indoor lamps/night darkness after dark) unless the latest message or the recent exchange explicitly puts the moment at another time. Match outdoor and street/commute clothing to the current date's season (in late autumn and winter months — November through March — dress her in warm outerwear such as trousers/jeans, sweater and coat/jacket outdoors rather than shorts, mini-skirts or bare legs, unless asked otherwise). Indoors at home, in her apartment or in bed, vary light everyday home/lounge outfits naturally (t-shirt, tank top, oversized shirt, hoodie, loungewear, cardigan, sleepwear, shorts or leggings — never default to the same grey/warm knit sweater indoors unless asked or cold).\n")
                 // The current scene is where the story is now (rc.30, the user: «Character 1 може описувати, що вона з тобою на кухні в
                 // халаті, але генерувати фото в душі»). The stored scene is the previous photo's; it used to stay the base unless the
                 // latest message pointed at a change, so a story that had moved on was photographed where the last photo was.
@@ -2290,7 +2333,7 @@ constructor(
                 append("A SELFIE that is not a mirror shot is the front camera's own view with real arm's-length smartphone physics: the camera close in front of her at about eye level, framing from her face/shoulders/chest down to at most her stomach/waist (never legs, feet, full-body, side views or rear views on a handheld front camera); if the requested pose or reference needs full-body, knees-up, full lying posture or a rear angle, choose MIRROR, FULL_BODY or PORTRAIT (mirror selfie, self-timer or unseen camera) instead of cropping it into a chest-up selfie; the phone that takes a front selfie is in none of activity, posture, held_objects and change. A selfie in a mirror is photo_type MIRROR, never SELFIE: her reflection with the phone in it.\n")
                 append("Shot semantics: distinguish scene continuity from shot continuity. For a NEW photo requested as another image, keep the person's identity and relevant scene but allow another natural photographic moment; do not carry exact pose, gaze, expression, hands, framing or camera angle. Only mark SAME_SHOT if the latest user explicitly asks for nearly the same shot or specific framing/pose. When the latest message rejects or corrects something wrong in the previous photo (wrong outfit, wrong seat/side, «не так»), mark shot_relation ANOTHER_FRAME (never SAME_SHOT). EDIT means modify the existing image. Model-authored prose from before the previous photo is not scene truth; the recent exchange below is the current scene unless the user corrected it.\n")
                 // A place changes only by a turn in the story: a robe or a towel is no reason to move her from the kitchen to the shower.
-                append("Location: the place stays the current scene's — never another room or place (kitchen to shower, living room to bedroom) unless the latest message or the recent exchange moves them there; clothing alone (a robe, a towel, nothing on) never decides the place. A new place's lighting, nearby_objects and activity are that place's own: the previous place's windows, lamps and light stay there.\n")
+                append("Location: the place stays the current scene's — never another room or place (kitchen to shower, living room to bedroom) unless the latest message or the recent exchange moves them there; clothing alone (a robe, a towel, nothing on) never decides the place. However, if the user asks for underwear/lingerie («білизна», «трусики», «стрінги») without naming a public place in that photo request, place her in a private room/bedroom at home rather than carrying over a public cafe or street from chatter; and when she is at a cafe/counter as a customer («на касі»), keep her as a customer in front of the counter rather than turning her into a cashier in uniform unless she actually works there. A new place's lighting, nearby_objects and activity are that place's own: the previous place's windows, lamps and light stay there.\n")
                 // The user, 2026-10-17: «коли я прошу фото іншої сцени нехай робить фото іншої сцени» (docs/PHOTO_FREEZE.md).
                 append("Another scene: when the latest message asks for her photo in another place or of another moment («на дивані», «на балконі»), it is a new scene — the previous photo's clothing, undress, pose and props are not carried there; she wears what the latest message or the recent exchange says, otherwise ordinary clothes for that place.\n")
                 // A part named is the part changed (5.0.0-rc.15): «[приватна репліка вилучена]» after her photo in his t-shirt came
@@ -2327,7 +2370,7 @@ constructor(
                 append("Every value is what the camera sees in this frame; read her genuine moment expression from the latest lines without falling back to a stock soft smile or unmotivated blush/flush. ")
                 append("Unposed everyday realism: real phone snapshots are spontaneous and unpolished, not staged or staring straight into the lens every time. Unless the user asks her to pose for the camera, prefer candid mid-action moments (making tea, getting ready, walking, leaning by a window, lounging naturally, caught off-guard), naturally imperfect hair (sleep-tousled, messy bun, damp hair clipped up, loose stray strands across her face), relaxed everyday/home outfits, and natural gaze directed at her task or glancing aside. ")
                 append("Composition: one coherent photographic scene — the shot size and camera viewpoint the latest message asks for (close-up, waist-up, three-quarter, full length, frontal, between her thighs, from behind), and when the request asks for no specific crop or body part, do NOT default to chest-up or shoulders-up every time — vary naturally across waist-up, three-quarter (knees-up), full-body standing/sitting/lounging, mirror, and candid environmental shots so her whole body, outfit and real surroundings show; reserve tight face/chest-up framing for explicit face/selfie asks or occasional contrast after wider frames; where the camera is (its distance — close-up, arm's length, a step back, across the room only for wide scenes — and its height relative to her — at her eye level unless the latest message or the scene asks for another: her chest, her hips, between her thighs, the floor, from above), the angle (front, three-quarter, side, from behind, from above or below), the framing and what is visible in it, what is in front of and behind her — grounded in the latest request and the current scene; for a tight close-up or chest-up selfie/portrait describe only visible upper clothing and upper-body posture, omitting out-of-frame skirts, tights, trousers, boots, and leg stance, and never invent hazy breath clouds or background blur («softly visible», «soft in the background»); for a lying-on-back selfie keep the camera upright with her head in the upper part of the frame (never upside-down); in a car where the user is driving, place her in the right-side front passenger seat (standard left-hand-drive layout, never behind the steering wheel) unless stated otherwise; a correction in the latest message («не спину, а …», «ближче») replaces the earlier composition. face_in_frame: whether her face is visible in that framing; never change the requested framing just to include a face or widen away from an explicit anatomical close-up. ")
-                append("Keep the camera level with her eyes (never tilted down from above her forehead) unless the user asks for a high angle; her head and gaze follow where that camera is: no «chin lifted toward the camera» or «looking up at the camera» unless the composition puts the camera above her. ")
+                append("Keep the camera level with her eyes (never tilted down from above her forehead) unless the user asks for a high angle; her head and gaze follow where that camera is: no «chin lifted toward the camera» or «looking up at the camera» unless the composition puts the camera above her. When the latest message names lower-body garments («panties», «shorts», «jeans», «skirt», «lingerie», «трусики», «шорти», «білизна»), frame at least three-quarter (mid-thigh/knees-up) or full-body so the requested garment is visibly shown rather than cropping waist-up. ")
                 append("A request to see her front intimate anatomy or lower-body pose without a rear cue must be framed from the front or frontal three-quarter angle directly showing what was asked and parted/spread thighs (overriding any earlier rear angle), described in calm observational photographer phrasing. Only when the user asks for a rear view or her buttocks («фото попи», «сідниці», «ззаду», «в душі» / «під душем» without a frontal cue) frame from behind or three-quarters rear: from behind her face glancing back over her shoulder only as far as her pose lets her head turn — lying on her front or side she looks back within a real neck's reach, or her face stays turned away. Match the framing distance (close-up, medium, three-quarter or full-length) directly to what the user asked to see. ")
                 // IMG-80 (the user, 2026-10-28: «Дозволяю обидві» — бриф робить кадр обличчя кадром): 21:54 «Покажи мені лице)» came
                 // with no composition, «a close view of her face» only in change and her whole kneeling pose with her hands at her
@@ -2351,7 +2394,7 @@ constructor(
                 // IMG-131 (the user, 2026-11-14: «Так, через бриф»): whether water runs onto her is the brief's answer, never a word rule over its
                 // English (IMG-106); 13.11 23:05 and 23:12 rained from the ceiling lamp, the light line said «through the falling water».
                 append("running_water — true only when water is running onto her from a shower head or a tap in this photo (she stands under a running shower, she is under a running tap); false in a bath she lies in, in the rain, a pool, the sea or a river, after a shower, and whenever no water runs onto her; ")
-                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») keeps her in her current clothing or underwear from the scene rather than pulling pants/jeans down or undressing her; ")
+                append("clothing — exactly what the latest message and the scene say she wears, garment by garment and how it sits («his t-shirt pulled up to her waist»), or what is off when the message takes it off — the clothing itself, never a rule about it; no garment added or removed that nobody asked for; she is undressed only when the latest message or the recent exchange says so (takes her clothes off, asks to see her undressed or a bare part of her) — a place alone (the shower, the bath, the bed) never undresses her: there she has what the moment naturally gives (a towel around her, a robe) unless undressing was asked for; asking to see a body part or rear view («покажи попу», «фото попи», «ззаду», «фігуру») without explicitly asking her to undress or remove clothes («гола», «без одягу», «зніми …») keeps her in her current clothing or underwear from the scene rather than pulling pants/jeans down or undressing her; removing an outer layer («зніми светр/куртку/худі», «без светра», «take off your sweater») without explicitly asking to be topless/nude («гола», «топлес», «без нічого», «без ліфчика») leaves a natural inner layer underneath (tank top, camisole, t-shirt, or bra/bralette) rather than «undressed from the waist up» / «bare torso»; and asking to be «в білизні» / «без футболки і в білизні» / «in underwear/lingerie» means a complete matching underwear/lingerie set (bra/bralette AND panties) unless explicitly asked for no bra or topless; ")
                 append("activity is what she is doing, posture only how her body is placed for it (a pose from an earlier request stays only when the latest message keeps it), held_objects only what is actually in her hands in this photo — empty when her hands are free, never a phone of an earlier shot; none of them repeats another; for full-body, sitting, or lying poses where her arms are visible, state clearly where both her left arm and right arm rest (two arms total, each attached naturally to its shoulder); together they never use more than her two hands — a hand that holds something is not also resting, leaning or covering, and another person's hand appears only with that person in others_in_frame; ")
                 append("emotional is her face in this very moment, read from the latest lines and what she is doing — vary her mouth (relaxed closed lips, slight smirk, open laugh, serious, pursed, parted, biting lip), eye openness, gaze direction (glancing aside, looking down at her task, looking past the lens, eyes half-closed, or direct eye contact — not staring straight into the lens every frame), brows and head angle; never a default soft smile and never an unmotivated flushed or blushing tint unless the moment truly is flushed, and never repeat or reword a recent photo's expression unless the user explicitly asks for the same one. ")
                 if (continueScene && stored.emotional.isNotBlank()) {
@@ -2555,6 +2598,8 @@ private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
 
 /** A prompt that undresses her or names bare/intimate anatomy: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
 private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
+private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
+internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|nude|nudity|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
 
 /** The wardrobe line a changed outfit puts in her photo prompt (`characterPhotoInput`, `WardrobeRelation.CHANGE`). */
 private val WARDROBE_CHANGE = Regex("^The outfit (must visibly differ|differs) from the previous photo", RegexOption.MULTILINE)
@@ -2600,6 +2645,8 @@ internal fun dayPartLightGuidance(now: Long, zone: java.time.ZoneId): String {
         else -> 470 to 960
     }
     return when {
+        at.hour in 5..8 && minuteOfDay < sunrise - 25 ->
+            " It is early morning before sunrise right now (still dark outside) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic early-morning indoor lamps or pre-dawn twilight outside rather than bright sunlight, and set time to early morning (never night)."
         minuteOfDay >= sunset + 25 || minuteOfDay < sunrise - 25 ->
             " It is dark outside right now (night / after dark) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or night streetlights outside rather than daylight, sunlight, or bright sunlit windows."
         minuteOfDay in (sunrise - 25)..(sunrise + 90) ->
@@ -2819,9 +2866,18 @@ object AlternativeText {
 
     fun same(a: String, b: String): Boolean = norm(a) == norm(b) && norm(a).isNotEmpty()
 
+    /** False when an in-place prompt rewrite leaked Cyrillic text or kept explicit triggers from the refused prompt. */
+    fun isCleanForInPlace(candidate: String, basis: VisualEngine.AlternativeBasis): Boolean {
+        if (!EnglishLook.english(candidate)) return false
+        if (STILL_TRIGGERING.containsMatchIn(basis.rejectedPrompt) && STILL_TRIGGERING.containsMatchIn(candidate)) return false
+        if (Regex("(?i)\\bpanties\\b").containsMatchIn(basis.rejectedPrompt) && Regex("(?i)\\bpanties\\b").containsMatchIn(candidate)) return false
+        return true
+    }
+
     /** A helper that declined («I'm not able to help with this…», Pixel 10, 2026-10-12) wrote no alternative: it was sent to the generator as the request. */
     fun unusable(text: String, basis: VisualEngine.AlternativeBasis): Boolean =
         declines.containsMatchIn(text.take(120)) || dev.flak.ai.domain.HelperRefusal.matches(text) || dev.flak.ai.domain.OutOfRoleText.matches(text) ||
+            (basis.inPlace && !EnglishLook.english(text)) ||
             same(text, basis.rejectedPrompt) || same(text, basis.request) ||
             (basis.lastRefusedPrompt.isNotBlank() && same(text, basis.lastRefusedPrompt))
 
@@ -2852,6 +2908,24 @@ object OutfitContinuity {
     fun ended(photoAt: Long, messagesAt: List<Long>, requestAt: Long, texts: List<String>): Boolean =
         gapEnded(photoAt, messagesAt, requestAt) ||
             texts.any { CHANGE.containsMatchIn(it) || VERB_NEAR_GARMENT.containsMatchIn(it) || dev.flak.ai.domain.character.BodyFrame.undressed(it) }
+}
+
+/** Truncates an exchange after the latest >= HISTORY_GAP_MS pause before [requestAt] so yesterday's scenes never leak into today's photo brief. */
+internal fun truncateAtLastGap(messages: List<Message>, requestAt: Long?): List<Message> {
+    if (messages.isEmpty()) return emptyList()
+    var startIndex = 0
+    for (i in 0 until messages.size - 1) {
+        val a = messages[i].created
+        val b = messages[i + 1].created
+        if (a > 0L && b - a >= dev.flak.ai.domain.character.HISTORY_GAP_MS) startIndex = i + 1
+    }
+    val tail = messages.drop(startIndex)
+    return if (requestAt != null && requestAt > 0L && tail.isNotEmpty() && tail.last().created > 0L &&
+        requestAt - tail.last().created >= dev.flak.ai.domain.character.HISTORY_GAP_MS) {
+        emptyList()
+    } else {
+        tail
+    }
 }
 
 internal fun sameEmotionText(a: String, b: String): Boolean {

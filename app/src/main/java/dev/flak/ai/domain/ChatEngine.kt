@@ -88,7 +88,7 @@ fun roomSpeaker(message: dev.flak.ai.data.Message): Pair<String, String>? =
         ?.let { o -> o.optString("id").takeIf { it.isNotBlank() }?.let { it to o.optString("name") } }
 
 internal const val CHARACTER_WEB_PROMPT =
-    "Web search results for the latest message follow. Use them only if the message asks for something they answer; otherwise ignore them. Name a source only when you use it."
+    "Web search results for the latest message follow. Use them only if the message genuinely asks for external real-world facts; otherwise ignore them, and never search or use search results to contradict or fact-check your own ongoing conversation or roleplay. Name a source only when you use it."
 
 class BudgetLedger(val limitUsd: Double? = null) {
     private var totalUsd = 0.0
@@ -2419,12 +2419,18 @@ constructor(
         // list matched only some wordings ("Можеш дізнатися…?", "Що там пишуть про…?" got no
         // search, and the character said it had no internet). The word list is only the fallback
         // when the classification is unavailable.
-        val searchOnlyWhenAsked = resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
+        val isOpenRouterCharNoTools = resolvedWeb == WebAccess.PROVIDER && scopeNow is ConversationScope.CharacterChat &&
             dialect(activeProvider) == Dialect.OPENROUTER && !(info.capabilities.tools && toolsAllowed)
-        val asksForWeb = searchOnlyWhenAsked && r.lastUser != null && (r.routed?.webLookup
-            ?: (if (WebAccess.mayAskForWeb(r.lastUser.text)) visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser) else false)
-            ?: WebAccess.asksForWeb(r.lastUser.text))
-        val web = if (searchOnlyWhenAsked && !asksForWeb) WebAccess.OFF else resolvedWeb
+        val isCharWithTools = resolvedWeb != WebAccess.OFF && scopeNow is ConversationScope.CharacterChat &&
+            (info.capabilities.tools && toolsAllowed)
+        val asksForWeb = if (isOpenRouterCharNoTools) {
+            r.lastUser != null && (r.routed?.webLookup
+                ?: (if (WebAccess.mayAskForWeb(r.lastUser.text)) visual.asksForWebLookup(activeProvider to model, scopeNow, r.lastUser) else false)
+                ?: WebAccess.asksForWeb(r.lastUser.text))
+        } else if (isCharWithTools) {
+            r.lastUser != null && (r.routed?.webLookup == true || WebAccess.mayAskForWeb(r.lastUser.text))
+        } else true
+        val web = if ((isOpenRouterCharNoTools || isCharWithTools) && !asksForWeb) WebAccess.OFF else resolvedWeb
         meta.put("web", web.name)
         val agent = (scopeNow as? ConversationScope.AgentChat)?.agent
         // Notes for this turn only, kept in the turns themselves so a fallback model rebuilding the
@@ -2932,6 +2938,8 @@ constructor(
                     "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
                 else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.refersToAlreadyTakenPhoto(lastUserText))
                     "Tool failed: the user is referring to a photo already taken in the past, not asking for a new image. No image was generated. Do not call an image tool again in this turn; reply in words instead."
+                else if (call.name == dev.flak.ai.domain.files.FileTools.CREATE && scopeNow is ConversationScope.CharacterChat && !dev.flak.ai.domain.files.FileTools.explicitlyRequested(lastUserText))
+                    "Tool failed: the user did not ask to create or attach a file. Reply naturally in plain conversation without creating any files."
                 // The same hard gate again at the execution boundary, for every media call.
                 else if (scopeNow is ConversationScope.CharacterChat && !dev.flak.ai.domain.character.CharacterMediaGuard.allows(scopeNow.character, call.name, route.routed?.intent?.isImage == true))
                     "Tool failed: this character sends media only when the user asks. Nothing was generated. Do not call a media tool again in this turn."

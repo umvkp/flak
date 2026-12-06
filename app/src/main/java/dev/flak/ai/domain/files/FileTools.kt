@@ -30,7 +30,7 @@ object FileTools {
         ToolSpec(HISTORY,
             "Read this whole chat from its first message, kept on the device: index, author, time, text, attachments. The request carries only the newest turns and a summary: " +
                 "for anything earlier (quote, recount, analyse, check the whole chat) read it here, never say it is out of reach or ask the user to paste it. " +
-                "overview: counts, first and last index and time; read: from `from` (1 = the first), up to `count` (1–${ConversationArchive.MAX_READ}), the result gives next_from and, inside one long message, message_continues with its offset; " +
+                "overview: counts, first and last index and time; read: from `from` (1 = the first), up to `count` (1–${ConversationArchive.MAX_READ}); prefer `search` or a larger `count` (40–${ConversationArchive.MAX_READ}) in 1–3 calls rather than many small sequential reads; the result gives next_from and, inside one long message, message_continues with its offset; " +
                 "search: messages with every word of `query`, oldest first, with snippets. Read a long chat part by part to the end.",
             JSONObject("""{"type":"object","properties":{
               "action":{"type":"string","enum":["overview","read","search"]},
@@ -101,6 +101,19 @@ object FileTools {
         null, JSONObject.NULL -> StrictJson.Null
         else -> v
     }
+
+    private val EXPLICIT_FILE_REQUEST_RX = Regex(
+        "(?iu)(?<![\\p{L}])(" +
+            "файл\\p{L}*|документ\\p{L}*|таблиц\\p{L}*|звіт\\p{L}*|чек\\s+файлом|архів\\p{L}*|резюме\\s+в|" +
+            "(?:створ\\p{L}*|зроб\\p{L}*|збереж\\p{L}*|надішл\\p{L}*|скин\\p{L}*|експорт\\p{L}*|вивантаж\\p{L}*)\\s+(?:[^.!?\\n]{0,24}\\s+)?(?:файл|документ|таблиц|чек|звіт|пдф|ворд|ексель|pdf|txt|csv|xlsx|docx|json|md|html|rtf|xml|yaml)|" +
+            "созда\\p{L}*\\s+файл|сдела\\p{L}*\\s+файл|сохран\\p{L}*\\s+(?:в\\s+)?файл|экспорт\\p{L}*|" +
+            "(?:create|make|generate|save|export|write|send)\\s+(?:[^.!?\\n]{0,20}\\s+)?(?:a\\s+|as\\s+|to\\s+)?(?:file|document|spreadsheet|report|receipt)\\b|" +
+            "\\b(?:pdf|txt|csv|xlsx|docx|json|markdown|rtf|yaml)\\b" +
+            ")(?![\\p{L}])|\\.(?:pdf|txt|md|csv|xlsx|docx|json|html|rtf|xml|yaml)\\b"
+    )
+
+    /** True when the user's latest message explicitly asks to create, save, or export a file/document. */
+    fun explicitlyRequested(userText: String): Boolean = userText.isNotBlank() && EXPLICIT_FILE_REQUEST_RX.containsMatchIn(userText)
 
     /** What the model is told of a made file: its name, type and size — never a path on the device. */
     fun forModel(result: String): String = runCatching {

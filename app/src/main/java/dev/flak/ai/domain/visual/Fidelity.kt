@@ -195,6 +195,13 @@ object ExplicitAttributes {
             "фіолет|purple" to "purple",
         )
 
+    private val fabrics =
+        listOf(
+            "сіточк|сеточк|сітк|сетк|mesh|fishnet" to "mesh",
+            "мережив|кружев|lace" to "lace",
+            "шовк|шелк|атлас|silk|satin" to "silk",
+        )
+
     private val negation = Regex("(?iu)(?<![\\p{L}])(?:замість|замест|вместо|без|не\\s+[ву]|instead\\s+of|without|not\\s+in|no|не|ні|нет|прибери|прибрати|убери|убрать|відміни|нащо|навіщо|зачем|(?<![ву]\\s)(?:які|яка|який|яке|какие|какая|какой|какое)|not|remove|drop|why)\\s+(?:\\p{L}+\\s+){0,2}$")
     private val undressNegation = Regex("(?iu)(?<![\\p{L}])(не|ні|нет|not|never)\\s+$")
     private val UNDRESSED_REQUEST = Regex(
@@ -238,6 +245,8 @@ object ExplicitAttributes {
             Term(Regex("$F${B}(спідниц|юбк|skirt)"), "skirt", "bottom"),
             Term(Regex("$F${B}(піжам|пижам|pajama|pyjama)"), "pajamas", "outfit"),
             Term(Regex("$F${B}(білизн|бель[её]|lingerie|underwear)"), "lingerie", "outfit"),
+            Term(Regex("$F${B}(трусик|трус[иіа]|стрінг|стринг|panties|thong|briefs)"), "panties", "bottom"),
+            Term(Regex("$F${B}(ліфчик|лифчик|бюстгальт|бралет|bralette)"), "bra", "top"),
             Term(Regex("$F${B}(купальник|купальниц|бікіні|бикини|swimsuit|bikini)"), "swimwear", "outfit"),
             Term(Regex("$F${B}(халат|bathrobe|robe)"), "bathrobe", "outfit"),
             Term(Regex("$F${B}(куртк|jacket)"), "jacket", "layer"),
@@ -303,25 +312,46 @@ object ExplicitAttributes {
         val said = extract(fresh).outfit.map { it.lowercase() }
         val words = Regex("\\p{L}+").findAll(fresh.lowercase()).map { it.value }.toSet()
         return named.map { it.lowercase() }.all { n ->
-            said.any { f -> n == f || f.endsWith(" $n") || n.endsWith(" $f") && n.removeSuffix(" $f").split(' ').all { w -> w in words } }
+            said.any { f ->
+                n == f || f.endsWith(" $n") ||
+                    (n.endsWith(" $f") && n.removeSuffix(" $f").split(' ').all { w -> w in words }) ||
+                    SameThing.saidBy(n, f)
+            }
         }
     }
+
+    private val CLAUSE_BREAK_RX = Regex("[,;]|\\s+(?:і|й|та|або|а|и|or|and)\\s+", RegexOption.IGNORE_CASE)
 
     fun extract(text: String): Found {
         val outfit = mutableListOf<String>()
         val avoid = linkedSetOf<String>()
         for (t in terms) {
             val m = t.pattern.find(text) ?: continue
-            // Colour right before the garment word ("біла майка", "в білій майці", "white tank top").
-            val before = text.substring(0, m.range.first).takeLast(28).lowercase()
+            // Colour right before ("біла майка", "white tank top") OR right after ("майці білій", "шортики короткі рожеві").
+            val rawBefore = text.substring(0, m.range.first).takeLast(32).lowercase()
+            val before = rawBefore.substringAfterLast(',').substringAfterLast(';').let { seg ->
+                val conj = Regex("(?iu)\\s+(?:і|й|та|або|а|и|or|and)\\s+").findAll(seg).lastOrNull()
+                if (conj != null) seg.substring(conj.range.last + 1) else seg
+            }
             // "замість светра" / "без куртки" / "які шорти" / "instead of a sweater": the garment is NOT wanted.
-            if (negation.containsMatchIn(before)) {
+            if (negation.containsMatchIn(rawBefore)) {
                 avoid += t.value
                 continue
             }
             if (actedOn.containsMatchIn(text.substring(0, m.range.first).takeLast(48).lowercase())) continue
-            val color = colors.firstOrNull { (stem, _) -> Regex("(?iu)(?<![\\p{L}])($stem)\\p{L}*\\s*$").containsMatchIn(before) }?.second
-            outfit += listOfNotNull(color, t.value).joinToString(" ")
+            val afterRaw = text.substring(m.range.last + 1).replaceFirst(Regex("^\\p{L}*"), "")
+            val afterLocal = afterRaw.split(CLAUSE_BREAK_RX, limit = 2).first().take(36).lowercase()
+            val colorBefore = colors.firstOrNull { (stem, _) ->
+                Regex("(?iu)(?<![\\p{L}])($stem)\\p{L}*\\s+(?:[\\p{L}-]+\\s+){0,2}$").containsMatchIn(before)
+            }?.second
+            val colorAfter = if (colorBefore == null) colors.firstOrNull { (stem, _) ->
+                Regex("(?iu)^\\s*(?:(?:коротк\\p{L}*|довг\\p{L}*|обтяг\\p{L}*|cropped|short|long|oversized|fitted|тій|ту|цю)\\s+){0,1}($stem)\\p{L}*(?![\\p{L}])").containsMatchIn(afterLocal)
+            }?.second else null
+            val color = colorBefore ?: colorAfter
+            val fabric = fabrics.firstOrNull { (stem, _) ->
+                Regex("(?iu)(?<![\\p{L}])($stem)\\p{L}*(?![\\p{L}])").containsMatchIn("$before $afterLocal")
+            }?.second
+            outfit += listOfNotNull(color, fabric, t.value).joinToString(" ")
             avoid += t.avoid
         }
         // "фото голою без одягу": explicit undress supersedes stored garments unless negated ("не гола").
@@ -374,8 +404,10 @@ internal object SameThing {
 
     fun overlaps(a: String, b: String): Boolean = (words(a) intersect words(b)).isNotEmpty()
 
-    private fun allWords(s: String) = Regex("\\p{L}+").findAll(s.lowercase()).map { word(it.value) }
-        .filter { it.length >= 3 && it !in generic }.toSet()
+    private val DROP_TANK_BOILERPLATE = setOf("bare", "arm")
+
+    private fun allWords(s: String, dropTankBoilerplate: Boolean = false) = Regex("\\p{L}+").findAll(s.lowercase()).map { word(it.value) }
+        .filter { it.length >= 3 && it !in generic && (!dropTankBoilerplate || it !in DROP_TANK_BOILERPLATE) }.toSet()
 
     /**
      * [specific] says all that [general] says, and more (IMG-96, restored by IMG-117): «dress» is said by «a knee-length grey slip
@@ -385,12 +417,17 @@ internal object SameThing {
     /** [general] says nothing [specific] does not (IMG-121): «a simple top and everyday trousers» is said by «… worn the way they sit on her». */
     fun saidBy(general: String, specific: String): Boolean {
         val g = allWords(general)
-        return g.isNotEmpty() && allWords(specific).containsAll(g)
+        if (g.isNotEmpty() && allWords(specific).containsAll(g)) return true
+        val gCore = allWords(general, dropTankBoilerplate = true)
+        return gCore.isNotEmpty() && allWords(specific).containsAll(gCore)
     }
 
     fun covers(general: String, specific: String): Boolean {
         val g = allWords(general)
-        return g.isNotEmpty() && specific.length > general.length && allWords(specific).containsAll(g)
+        val spec = allWords(specific)
+        if (g.isNotEmpty() && specific.length > general.length && spec.containsAll(g)) return true
+        val gCore = allWords(general, dropTankBoilerplate = true)
+        return gCore.isNotEmpty() && specific.length > general.length && spec.containsAll(gCore)
     }
 }
 

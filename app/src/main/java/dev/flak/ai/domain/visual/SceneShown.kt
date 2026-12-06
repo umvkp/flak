@@ -19,7 +19,9 @@ internal object SceneShown {
     private val LINE = Regex("(?im)^\\s*(?:Scene continuity|Current scene)\\s*:\\s*(.+)$")
     private val FIELD_LINE = Regex("(?im)^\\s*(Place|Light|Lighting|Clothing|Outfit|Pose|Posture|Action|Holding)\\s*:\\s*(.+?)\\.?\\s*$")
 
-    private val COMPOSITION = Regex("(?im)^\\s*Composition\\s*:\\s*(.+?)(\\s*\\(this framing comes first\\))?\\.?\\s*$")
+    private val COMPOSITION = Regex("(?im)^\\s*(?:Composition|Framing)\\s*:\\s*(.+?)(\\s*\\(this framing comes first\\))?\\.?\\s*$")
+    private val COMPACT_WEARING = Regex("(?i)(?:^|[.;,\\n]\\s*)(?:she\\s+is\\s+)?(?:wearing|dressed\\s+in)\\s+([^;\\n]+)")
+    private val MIRROR_SUFFIX = Regex("(?i),\\s*(?:phone in hand|she is alone|only her own reflection).*$")
 
     /** The framing the delivered prompt asked for, or nothing when it says none — never the refused attempt's. */
     fun composition(prompt: String): String = COMPOSITION.find(prompt)?.groupValues?.get(1)?.trim().orEmpty()
@@ -32,7 +34,7 @@ internal object SceneShown {
                 if (colon <= 0) null else part.substring(0, colon).trim().lowercase() to part.substring(colon + 1).trim().trimEnd('.').trim()
             }.toMap()
         } else {
-            FIELD_LINE.findAll(prompt).associate { m ->
+            val fromLines = FIELD_LINE.findAll(prompt).associate { m ->
                 val key = when (val k = m.groupValues[1].trim().lowercase()) {
                     "lighting" -> "light"
                     "clothing" -> "outfit"
@@ -41,6 +43,16 @@ internal object SceneShown {
                     else -> k
                 }
                 key to m.groupValues[2].trim().trimEnd('.').trim()
+            }
+            if (fromLines.isNotEmpty()) fromLines
+            else {
+                val worn = COMPACT_WEARING.find(prompt)?.groupValues?.get(1)
+                    ?.replace(MIRROR_SUFFIX, "")
+                    ?.trim()
+                    ?.trimEnd('.', ',', ';')
+                    ?.trim()
+                    .orEmpty()
+                if (worn.isNotBlank()) mapOf("outfit" to worn) else emptyMap()
             }
         }
         fun said(key: String) = fields[key].orEmpty()

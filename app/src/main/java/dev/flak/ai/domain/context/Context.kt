@@ -833,32 +833,47 @@ class CharacterContextProvider @Inject constructor(
             val visualState = visual.state(scope.conversation.id)
             val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
             val activeSnapshot = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
-            val locationAt = world.characterLocationAt.takeIf { ts -> ts > 0L } ?: world.updated
-            val recentPhotoLocation = activeSnapshot
+            val locationAt = if (world.characterLocation.isBlank() && world.sharedLocation.isBlank()) 0L
+                else world.characterLocationAt.takeIf { ts -> ts > 0L } ?: world.updated
+            val recentPhotoScene = activeSnapshot
                 ?.takeIf {
                     it.created >= request.clearedAt &&
                         it.created > locationAt &&
                         (request.now <= 0L || request.now - it.created < dev.flak.ai.domain.character.HISTORY_GAP_MS)
                 }
-                ?.let { VisualScene.parse(it.context).location.ifBlank { VisualScene.parse(visualState.scene).location } }
-                ?.takeIf { it.isNotBlank() }
-                .orEmpty()
+                ?.let { snap ->
+                    val s = VisualScene.parse(snap.context)
+                    val fallback = VisualScene.parse(visualState.scene)
+                    s.copy(
+                        location = s.location.ifBlank { fallback.location },
+                        clothing = s.clothing.ifBlank { fallback.clothing },
+                    )
+                }
+            val recentPhotoLocation = recentPhotoScene?.location?.takeIf { it.isNotBlank() }.orEmpty()
+            val recentPhotoClothing = recentPhotoScene?.clothing?.takeIf { it.isNotBlank() }.orEmpty()
             val echoedFromCurrent = request.latestMessageId.isNotBlank() &&
                 (world.sceneMessageId == request.latestMessageId || (world.sceneMessageId.isBlank() && world.sourceMessageId == request.latestMessageId))
             val hasCharacterScene = world.characterLocation.isNotBlank() || world.characterActivity.isNotBlank() ||
                 world.characterClothing.isNotBlank() || world.sharedLocation.isNotBlank() || world.present.isNotBlank()
             if (!world.isEmpty && !echoedFromCurrent && (hasCharacterScene || olderThanHistory(world.updated, request))) {
+                val movedPlace = recentPhotoLocation.isNotBlank() && !recentPhotoLocation.equals(world.characterLocation, ignoreCase = true)
                 val effectiveWorld = if (recentPhotoLocation.isNotBlank()) {
                     world.copy(
                         characterLocation = recentPhotoLocation,
-                        characterPlaceOwner = "",
+                        characterPlaceOwner = if (movedPlace) "" else world.characterPlaceOwner,
+                        characterActivity = if (movedPlace) "" else world.characterActivity,
+                        characterClothing = recentPhotoClothing.ifBlank { if (movedPlace) "" else world.characterClothing },
                         sharedLocation = if (world.sharedLocation.equals(world.characterLocation, ignoreCase = true)) "" else world.sharedLocation,
                     )
                 } else {
                     world
                 }
                 val photoCue = if (recentPhotoLocation.isNotBlank()) {
-                    "A newer delivered photo shows ${scope.character.name} at: $recentPhotoLocation — stay consistent with this photo location unless a newer turn explicitly moves her elsewhere."
+                    buildString {
+                        append("A photo you just sent shows ").append(scope.character.name).append(" at: ").append(recentPhotoLocation)
+                        if (recentPhotoClothing.isNotBlank()) append(" wearing ").append(recentPhotoClothing)
+                        append(" — you are really there right now; do not claim to be somewhere else, deny sending it, or claim it was from another day unless a newer turn moves you.")
+                    }
                 } else {
                     "Do not infer physical facts from photo metadata."
                 }
@@ -871,9 +886,10 @@ class CharacterContextProvider @Inject constructor(
                     subjectName = "the user, character, and shared scene as labeled in the fields",
                 ))
             } else if (!echoedFromCurrent && recentPhotoLocation.isNotBlank()) {
+                val outfitSuffix = if (recentPhotoClothing.isNotBlank()) " wearing $recentPhotoClothing" else ""
                 add(ContextPart(
                     PartKind.SHARED_WORLD,
-                    "A recently delivered photo shows ${scope.character.name} at: $recentPhotoLocation. Stay consistent with this current location unless a newer turn explicitly moves her elsewhere.",
+                    "A photo you just sent shows ${scope.character.name} at: $recentPhotoLocation$outfitSuffix — you are really there right now; stay consistent with it and never deny sending it unless a newer turn explicitly moves her elsewhere.",
                     1, required = true, title = "Current scene",
                     origin = ContextOrigin.USER_CANON,
                     subjectName = "the user, character, and shared scene as labeled in the fields",
@@ -1352,6 +1368,7 @@ fun imageEventNote(imgs: List<String>, meta: JSONObject, forModel: String, next:
                 append(" Framing visibility is unverified: do not falsely claim unverified cut-off lower or edge details are fully visible.")
             }
             append(" Until later turns change it, visible clothing and frame contents match only what was actually delivered — never invent unshown garments.")
+            append(" You sent this photo yourself — never deny sending it, never claim you cannot send photos in chat, and never scold the user for a photo already delivered.")
             append(" This artifact does not establish the Character's biography.]")
             if (rejected) append(" [The user asked to redo or rejected this photo.]")
         }

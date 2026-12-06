@@ -823,7 +823,10 @@ object CharacterImagePromptCompiler {
             n++
         }
         if (user > 0) {
-            parts += (if (user == 1) "$n" else "$n–${n + user - 1}") + ": the user's reference photo — match its $userRoles; not the face unless stated"
+            val ignoreBg = !userRoles.contains("setting") && !userRoles.contains("lighting")
+            parts += (if (user == 1) "$n" else "$n–${n + user - 1}") +
+                ": the user's reference photo — match its $userRoles; not the face unless stated" +
+                if (ignoreBg) " (copy ONLY the garment/pose requested; completely ignore its studio, wall or room background and lighting, placing $who in this scene's own location and light)" else ""
             n += user
         }
         // DEVICE FAIL (dev.17): a "scene continuity only" previous shot is still a full photo, and a
