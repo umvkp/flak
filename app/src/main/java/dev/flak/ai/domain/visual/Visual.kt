@@ -1823,7 +1823,7 @@ constructor(
         }
         val fidelityMode = fidelity(scope.conversation).forReferences(attached.isNotEmpty())
         val adaptationMode = adaptation(scope.conversation)
-        val constraints = TurnConstraints.aboutCharacter(userText)
+        val constraints = TurnConstraints(effectiveExplicit)
         // What is in her hands belongs to the moment, as her pose does: another frame never inherits it (the user, 2026-10-17: «не
         // переносити предмети в руках із минулого кадру»). 16.10 22:51 and 17.10 03:25 carried «a phone held up in one hand» from
         // her mirror selfie into shots where her hands were on the tiles or the user took the photo: a third hand held the phone.
