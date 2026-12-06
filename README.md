@@ -39,7 +39,8 @@ The interface supports **English**, **Ukrainian**, and **Russian** (with automat
 - Full-text chat history search, export, and encrypted local backup & restore.
 
 ### Advanced Characters
-- Saved character profiles, custom instructions, long-term memory, conversation summaries, and per-chat state tracking.
+- Saved character profiles, custom instructions, long-term memory (including favorite-outfit preferences), conversation summaries, and per-chat state tracking.
+- Synchronized character reality across text, time of day, and delivered photos (`SHARED_WORLD` place/outfit sync, explicit-request gates for file creation and web lookups, and non-denial grounding).
 - Reference-based photo generation, short videos, and voice replies.
 
 ### Cost Control & Diagnostics
@@ -52,7 +53,7 @@ The interface supports **English**, **Ukrainian**, and **Russian** (with automat
 - **File Generation:** Create, validate, and preview DOCX, PDF, RTF, HTML, XLSX, CSV/TSV, JSON, XML, YAML, and plain-text files directly from replies.
 
 ### Images, Video & Integrations
-- Image and video generation/editing with reference images, style presets, prompt inspection, and automatic prompt revision on provider refusals.
+- Image and video generation/editing with reference images, outfit/pose try-on background isolation, style presets, prompt inspection, English-enforced prompt revision on provider refusals, and repeat-refusal guards (`IMG-05`).
 - Optional Google Drive/Docs/Sheets integration (via your own OAuth client) and confirmation-gated Android device actions (alarms, calendar, contacts, camera).
 
 ### Experimental Features
@@ -100,7 +101,8 @@ FlaK is a single-module Gradle project (`app`) organized into clean layers:
 | `network/` | Provider clients (OpenAI-compatible, Anthropic, OpenRouter), SSE streaming, media generation, SSRF guard |
 | `domain/context/` | Scoped context assembly (main chat, project, agent, character, or room) |
 | `domain/` | `ChatEngine` pipeline (routing → context → stream → tools → persistence), usage & diagnostics |
-| `domain/visual/`, `domain/character/` | Image routing, prompt building, character memory & state |
+| `domain/visual/`, `domain/photo/`, `domain/character/` | Image routing, shot prompt assembly, reference fidelity, character memory & state |
+| `domain/proactive/`, `domain/room/`, `domain/voice/` | Scheduled proactive messages, multi-character rooms, and voice replies |
 | `domain/agent/`, `domain/research/` | Agent execution, delegation, scheduled tasks, Deep Research |
 | `domain/files/` | Document & spreadsheet generation, validation, and storage |
 | `ui/` | Jetpack Compose Material 3 screens and components |
