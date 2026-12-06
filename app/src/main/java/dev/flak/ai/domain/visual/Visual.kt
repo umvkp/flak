@@ -1189,11 +1189,11 @@ constructor(
         val refusedEdit = refusedPayload?.optJSONArray("referenceLabels")?.let { labels -> (0 until labels.length()).any { labels.optString(it) == "PREVIOUS_SHOT_TO_EDIT" } } == true
         val refusedRepeatRecovery = if (replay == null && !routed.rework && recovery == null &&
             scope is ConversationScope.CharacterChat && user != null &&
-            MediaLedger.asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)) {
+            asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)) {
             undelivered(scope, user)?.takeIf { it.outcome == MediaItem.Outcome.REFUSED }
         } else recovery?.takeIf {
             replay == null && !routed.rework && it.outcome == MediaItem.Outcome.REFUSED &&
-                user != null && MediaLedger.asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)
+                user != null && asksAgain(user.text) && !asksForANewPhotoNotARetry(user.text)
         }
         val refusedRepeatSnapshot = refusedRepeatRecovery?.failure?.optJSONObject("request")?.let { snap ->
             val failure = refusedRepeatRecovery.failure
