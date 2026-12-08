@@ -541,4 +541,59 @@ class BackupTest {
         val images = JSONArray(data.getJSONArray("messages").getJSONObject(0).getString("images"))
         assertEquals(listOf("image/png|media/project-kept.png"), (0 until images.length()).map { images.getString(it) })
     }
+
+    /**
+     * DAT-06 (audit 9.5.0): the screen promises «налаштування» in a backup, and the restore threw them all away. The owner,
+     * 2026-12-08: the settings and the agents' schedules come back, the model choices do not.
+     */
+    @Test
+    fun settingsAndAgentSchedulesComeBackOnANewPhoneWithoutModelChoices() = runBlocking {
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        Fixtures.seedProvider(dao, prefs)
+        dao.save(Agent(id = "a", name = "A", instruction = "x", tools = ""))
+        characters.save(Character(id = "c", name = "Alice"))
+        val stored = mapOf(
+            "theme" to "Dark", "streaming" to "false", "contextLimit" to "25", "aboutUser" to "Мене звати Олег", "modulePhoto" to "false",
+            "exp.proactive.enabled" to "true", "exp.proactive.characters" to "[\"c\",\"deleted\"]",
+            "textModel" to "or|x", "imageModel" to "or|y", "appLockEnabled" to "true", "androidConfirm" to "sensitive", "currentConversation" to "old",
+            "searchBackend" to "brave", "webResults" to "9",
+        )
+        stored.forEach { (k, v) -> prefs.set(k, v) }
+        fun task(id: String, at: Long, repeat: dev.flak.ai.domain.agent.TaskRepeat, agent: String = "a") =
+            dev.flak.ai.domain.agent.AgentSchedule(id = id, agentId = agent, instruction = id, at = at, repeat = repeat, conversationId = "old-chat")
+        listOf(
+            task("daily", now - 10 * day - 3_600_000L, dev.flak.ai.domain.agent.TaskRepeat.DAILY),
+            task("later", now + day, dev.flak.ai.domain.agent.TaskRepeat.NONE),
+            task("missed long ago", now - day, dev.flak.ai.domain.agent.TaskRepeat.NONE),
+            task("of a deleted agent", now + day, dev.flak.ai.domain.agent.TaskRepeat.DAILY, agent = "gone"),
+        ).forEach { dev.flak.ai.domain.agent.AgentSchedules.save(prefs, it) }
+        val archive = File(context.cacheDir, "settings.zip")
+        backup.export(Uri.fromFile(archive))
+
+        // A new phone, where the user has already chosen how many web results to read.
+        (stored.keys + dev.flak.ai.domain.agent.AgentSchedules.KEY).forEach { prefs.removeWithPrefix(it) }
+        prefs.set("webResults", "3")
+        restore.restore(Uri.fromFile(archive))
+
+        val values = prefs.values.first()
+        listOf("theme", "streaming", "contextLimit", "aboutUser", "modulePhoto", "exp.proactive.enabled", "searchBackend").forEach { assertEquals(it, stored[it], values[it]) }
+        assertEquals("what the user chose on this phone stays", "3", values["webResults"])
+        listOf("textModel", "imageModel", "appLockEnabled", "androidConfirm", "currentConversation").forEach { assertTrue("$it is not carried over", values[it].isNullOrBlank()) }
+        val character = characters.characters().first().single { it.id != "c" }.id
+        assertEquals(setOf(character), dev.flak.ai.domain.proactive.ProactiveSettings.of(values).characters)
+
+        val agent = dao.agents().first().single { it.id != "a" }.id
+        val schedules = dev.flak.ai.domain.agent.AgentSchedules.all(prefs)
+        assertEquals(setOf("daily", "later"), schedules.map { it.instruction }.toSet())
+        assertEquals(setOf(agent), schedules.map { it.agentId }.toSet())
+        schedules.forEach { s ->
+            assertTrue("${s.instruction} never runs at once", s.next()!! > System.currentTimeMillis())
+            assertEquals("the chat of its runs is a new one", "", s.conversationId)
+        }
+
+        // A second import does not double the paid runs.
+        restore.restore(Uri.fromFile(archive))
+        assertEquals(2, dev.flak.ai.domain.agent.AgentSchedules.all(prefs).size)
+    }
 }

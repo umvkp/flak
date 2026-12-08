@@ -82,7 +82,7 @@ class CredentialsKeyTest {
 
         fun reset() { keys.clear(); failures.clear(); lost = false }
 
-        class Jca : Provider(NAME, "1", "The Keystore of a phone, in memory") {
+        class Jca : Provider(NAME, 1.0, "The Keystore of a phone, in memory") {
             init {
                 put("KeyStore.AndroidKeyStore", Store::class.java.name)
                 put("KeyGenerator.AES", Generator::class.java.name)
