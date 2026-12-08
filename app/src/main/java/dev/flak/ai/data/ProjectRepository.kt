@@ -167,13 +167,12 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                 }
                 return rawPath
             }
-            fun portable(value: String): String {
+            /** Null: the file was deleted (in the Library); the message is exported without it. */
+            fun portable(value: String): String? {
                 if (!value.contains('|') || value.startsWith("data:")) return value
                 val mime = value.substringBefore('|')
                 val file = File(value.substringAfter('|')).canonicalFile
-                require(file.parentFile == mediaDir && file.isFile) {
-                    ui(dev.flak.ai.R.string.project_attachment_missing)
-                }
+                if (file.parentFile != mediaDir || !file.isFile) return null
                 val entry = "media/${file.name}"
                 media[entry] = file
                 return "$mime|$entry"
@@ -215,23 +214,16 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                             .filter { it.optString("id") in chatIds }
                             .onEach { row ->
                                 val attachments = JSONArray(row.getString("draftAttachments"))
-                                for (index in 0 until attachments.length()) {
-                                    val a = attachments.getJSONObject(index)
-                                    a.put("value", portable(a.getString("value")))
-                                    a.optString("originalPath").takeIf { it.isNotBlank() }?.let { a.put("originalPath", portablePath(it)) }
-                                }
-                                row.put("draftAttachments", attachments.toString())
+                                val kept = (0 until attachments.length()).map { attachments.getJSONObject(it) }.filter { a -> portable(a.getString("value"))?.let { a.put("value", it) } != null }
+                                kept.forEach { a -> a.optString("originalPath").takeIf { it.isNotBlank() }?.let { a.put("originalPath", portablePath(it)) } }
+                                row.put("draftAttachments", JSONArray(kept).toString())
                             }
                     val messages =
                         chats
                             .flatMap { records("Message", "conversationId", it.id) }
                             .onEach { row ->
                                 val images = JSONArray(row.getString("images"))
-                                for (index in 0 until images.length()) images.put(
-                                    index,
-                                    portable(images.getString(index)),
-                                )
-                                row.put("images", images.toString())
+                                row.put("images", JSONArray((0 until images.length()).mapNotNull { portable(images.getString(it)) }).toString())
                                 if (row.has("audio")) {
                                     runCatching { JSONObject(row.optString("audio", "{}")) }.getOrNull()?.let { audio ->
                                         audio.optString("path").takeIf { it.isNotBlank() }?.let { audio.put("path", portablePath(it)) }

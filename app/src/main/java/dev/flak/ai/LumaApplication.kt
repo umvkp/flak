@@ -98,7 +98,7 @@ object StorageModule {
     @Provides
     @Singleton
     fun database(@ApplicationContext context: Context): LumaDatabase =
-        Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db").addMigrations(*ALL_MIGRATIONS).build()
+        Room.databaseBuilder(context, LumaDatabase::class.java, "luma.db").addMigrations(*ALL_MIGRATIONS).addCallback(CharacterRowSize.callback).build()
 
     @Provides fun dao(db: LumaDatabase): LumaDao = db.dao()
 

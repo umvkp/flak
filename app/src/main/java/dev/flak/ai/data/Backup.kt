@@ -127,7 +127,7 @@ constructor(
                     ?: error("Cannot open backup destination")
             ZipOutputStream(stream).use { zip ->
                 zip.putNextEntry(ZipEntry("data.json"))
-                zip.write(bundle.toString().toByteArray())
+                zip.bufferedWriter().let { BackupJson.write(bundle, it); it.flush() }
                 zip.closeEntry()
                 File(context.filesDir, "media")
                     .listFiles()

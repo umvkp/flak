@@ -31,6 +31,7 @@ class OwnersTest {
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
 
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var database: LumaDatabase
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var memory: MemoryDao
     @Inject lateinit var prefs: Preferences
@@ -347,5 +348,19 @@ class OwnersTest {
         assertEquals(before, characters.characters().first().size)
         val long = "слово ".repeat(40_000).trim()
         assertEquals("a long but readable text is kept whole", long, characters.character(owners.importCharacterFile("long.txt", long.toByteArray()) { _, b -> b.decodeToString() }.id)!!.instructions)
+    }
+
+    /** The same character saved by an earlier version: FlaK opens again with the beginning of its text. */
+    @Test
+    fun aCharacterAlreadySavedTooLargeIsShortenedWhenTheDatabaseOpens() = runBlocking {
+        val db = database.openHelper.writableDatabase
+        characters.save(Character(id = "big", name = "Big", instructions = "x"))
+        characters.save(Character(id = "small", name = "Small", instructions = "свій текст"))
+        db.execSQL("UPDATE Character SET instructions = ? WHERE id = 'big'", arrayOf("слово ".repeat(200_000)))
+        CharacterRowSize.callback.onOpen(db)
+        val length = db.query("SELECT length(CAST(instructions AS BLOB)) FROM Character WHERE id = 'big'").use { it.moveToFirst(); it.getInt(0) }
+        assertTrue("$length", length in 1..CharacterRowSize.MAX_BYTES)
+        assertTrue(characters.character("big")!!.instructions.startsWith("слово слово"))
+        assertEquals("свій текст", characters.character("small")!!.instructions)
     }
 }

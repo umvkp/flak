@@ -26,14 +26,19 @@ constructor(
     private val database: LumaDatabase,
     private val preferences: Preferences? = null,
 ) {
-    suspend fun restore(uri: Uri): Int =
+    /** What came back: the chats, and how many files the archive names but does not hold (deleted before the export). */
+    data class Restored(val chats: Int, val missingFiles: Int)
+
+    suspend fun restore(uri: Uri): Int = restoreAll(uri).chats
+
+    suspend fun restoreAll(uri: Uri): Restored =
         withContext(Dispatchers.IO) {
             val stage = File(context.cacheDir, "restore-${uid()}").apply { mkdirs() }
             val published = mutableListOf<File>()
             var committed = false
             try {
                 unpack(uri, stage)
-                val bundle = JSONObject(File(stage, "data.json").readText())
+                val bundle = BackupJson.read(File(stage, "data.json"))
                 val schema = bundle.optInt("schema")
                 require(bundle.optString("format") == "FlaK backup" && bundle.optInt("version") == 1 && schema in 4..LATEST_VERSION) {
                     ui(dev.flak.ai.R.string.backup_unsupported)
@@ -44,6 +49,13 @@ constructor(
                         (0 until records.length()).map { records.getJSONObject(it) }.toMutableList()
                     }
                 if (schema < 6) rows.getValue("Conversation").forEach(::legacyConversation)
+                // A photo or a document deleted in the Library leaves the rows that name it. Only that link is lost: refusing the
+                // archive for it left the user with no chats at all (DAT-01).
+                val staged = File(stage, "media").list().orEmpty().toSet()
+                val missing = mutableSetOf<String>()
+                fun held(path: String): Boolean = File(path).name.let { name -> (name in staged).also { if (!it) missing += name } }
+                // A row that is nothing but its file goes before ids are given out, so nothing refers to it.
+                FILE_TABLES.forEach { table -> rows.getValue(table).retainAll { held(it.optString("path")) } }
                 val ids =
                     TABLES.filter { it !in setOf("ModelEntity", "CharacterState", "CharacterGoal", "CharacterPhoto", "VisualState") }
                         .associateWith { table ->
@@ -57,20 +69,27 @@ constructor(
                     else ref("ProviderEntity", value.substringBefore('|'))?.let { "$it|${value.substringAfter('|')}" }.orEmpty()
                 val media =
                     File(stage, "media").listFiles().orEmpty().associate { source ->
-                        source.name to File(context.filesDir, "media/${uid()}-${source.name}")
+                        source.name to File(context.filesDir, "media/${uid()}-${portableName(source.name)}")
                     }
                 val avatars =
                     File(stage, "character-avatars").listFiles().orEmpty().associate { source ->
-                        source.name to File(context.filesDir, "character-avatars/${uid()}-${source.name}")
+                        source.name to File(context.filesDir, "character-avatars/${uid()}-${portableName(source.name)}")
                     }
-                fun mediaPath(path: String): String =
-                    media[File(path).name]?.absolutePath ?: error(ui(dev.flak.ai.R.string.backup_missing_attachment))
-                fun attachment(value: String): String =
+                fun mediaPath(path: String): String? = if (held(path)) media.getValue(File(path).name).absolutePath else null
+                fun attachment(value: String): String? =
                     if (value.startsWith("data:")) value
                     else {
                         require(value.contains('|')) { ui(dev.flak.ai.R.string.backup_damaged_attachment) }
-                        value.substringBefore('|') + "|" + mediaPath(value.substringAfter('|'))
+                        mediaPath(value.substringAfter('|'))?.let { value.substringBefore('|') + "|" + it }
                     }
+                /** An optional file of [o]: its new path, or no such field when the archive does not hold it. */
+                fun optionalFile(o: JSONObject, field: String) {
+                    val path = o.optString(field).takeIf(String::isNotBlank) ?: return
+                    mediaPath(path)?.let { o.put(field, it) } ?: o.remove(field)
+                }
+                /** The entries of [list] whose own file ([field]) the archive holds. */
+                fun withFiles(list: JSONArray, field: String): JSONArray =
+                    JSONArray((0 until list.length()).map { list.getJSONObject(it) }.filter { o -> mediaPath(o.getString(field))?.let { o.put(field, it) } != null })
                 /** Optional link: remapped, or null when the target is not part of the archive. */
                 fun optional(row: JSONObject, field: String, table: String) {
                     if (!row.has(field) || row.isNull(field)) return
@@ -225,34 +244,29 @@ constructor(
                                     row.put("chatConfig", config.toString())
                                 }
                                 val refs = JSONArray(row.optString("draftAttachments", "[]"))
-                                for (i in 0 until refs.length()) refs.getJSONObject(i).let {
-                                    it.put("value", attachment(it.getString("value")))
-                                    it.optString("originalPath").takeIf(String::isNotBlank)?.let { p -> it.put("originalPath", mediaPath(p)) }
-                                }
-                                row.put("draftAttachments", refs.toString())
+                                val drafts = (0 until refs.length()).map { refs.getJSONObject(it) }.filter { a -> attachment(a.getString("value"))?.let { a.put("value", it) } != null }
+                                drafts.forEach { optionalFile(it, "originalPath") }
+                                row.put("draftAttachments", JSONArray(drafts).toString())
                                 true
                             }
                             "Message" -> {
                                 if (row.has("audio")) {
                                     val audio = JSONObject(row.optString("audio", "{}"))
-                                    audio.optString("path").takeIf { it.isNotBlank() }?.let { audio.put("path", mediaPath(it)) }
+                                    optionalFile(audio, "path")
                                     audio.optString("providerId").takeIf { it.isNotBlank() }?.let { audio.put("providerId", ref("ProviderEntity", it).orEmpty()) }
                                     if (audio.has("jobId")) audio.put("jobId", "") // execution jobs are intentionally not exported
                                     row.put("audio", audio.toString())
                                 }
                                 val images = JSONArray(row.getString("images"))
-                                for (i in 0 until images.length()) images.put(i, attachment(images.getString(i)))
-                                row.put("images", images.toString())
+                                row.put("images", JSONArray((0 until images.length()).mapNotNull { attachment(images.getString(it)) }).toString())
                                 val meta = JSONObject(row.optString("meta", "{}").ifBlank { "{}" })
                                 meta.optJSONArray("files")?.let { files ->
-                                    for (i in 0 until files.length()) {
-                                        val file = files.getJSONObject(i)
-                                        file.put("path", mediaPath(file.getString("path")))
-                                        file.optString("originalPath").takeIf(String::isNotBlank)?.let { file.put("originalPath", mediaPath(it)) }
-                                    }
+                                    val kept = withFiles(files, "path")
+                                    for (i in 0 until kept.length()) optionalFile(kept.getJSONObject(i), "originalPath")
+                                    meta.put("files", kept)
                                 }
                                 meta.optJSONArray("videos")?.let { videos ->
-                                    for (i in 0 until videos.length()) videos.getJSONObject(i).let { it.put("path", mediaPath(it.getString("path"))) }
+                                    meta.put("videos", withFiles(videos, "path"))
                                 }
                                 meta.optString("video").takeIf { it.isNotBlank() }?.let { v ->
                                     val path = v.substringAfter('|')
@@ -453,12 +467,12 @@ constructor(
                     media.forEach { (name, target) ->
                         target.parentFile!!.mkdirs()
                         published += target
-                        File(stage, "media/$name").copyTo(target)
+                        move(File(stage, "media/$name"), target)
                     }
                     avatars.forEach { (name, target) ->
                         target.parentFile!!.mkdirs()
                         published += target
-                        File(stage, "character-avatars/$name").copyTo(target)
+                        move(File(stage, "character-avatars/$name"), target)
                     }
                     database.withTransaction {
                         val db = database.openHelper.writableDatabase
@@ -557,7 +571,7 @@ constructor(
                         }
                     }
                 }
-                rows.getValue("Conversation").size
+                Restored(rows.getValue("Conversation").size, missing.size)
             } finally {
                 if (!committed) published.forEach { it.delete() }
                 stage.deleteRecursively()
@@ -598,22 +612,23 @@ constructor(
                     currentCoroutineContext().ensureActive()
                     val entry = zip.nextEntry ?: break
                     val name = entry.name
-                    require(!entry.isDirectory && (name == "data.json" || name.matches(Regex("(?:media|character-avatars)/[A-Za-z0-9._-]+"))) && !name.contains("..")) {
+                    require(!entry.isDirectory && (name == "data.json" || isMediaEntry(name))) {
                         ui(dev.flak.ai.R.string.backup_bad_path)
                     }
-                    require(entries.add(name) && entries.size <= 10000) { ui(dev.flak.ai.R.string.backup_entries) }
+                    require(entries.add(name) && entries.size <= MAX_ENTRIES) { ui(dev.flak.ai.R.string.backup_entries) }
                     val target = File(stage, name).apply { parentFile!!.mkdirs() }
                     var size = 0L
                     target.outputStream().use { out ->
-                        val buffer = ByteArray(8192)
+                        val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val count = zip.read(buffer)
                             if (count < 0) break
                             size += count
+                            require(size <= if (name == "data.json") MAX_DATA_BYTES else MAX_FILE_BYTES) { ui(dev.flak.ai.R.string.backup_too_large) }
+                            // The archive as a whole is bounded by the phone, not by a number the export never knew (DAT-02).
+                            if (total / SPACE_CHECK_BYTES != (total + count) / SPACE_CHECK_BYTES)
+                                require(stage.usableSpace > RESERVED_BYTES) { ui(dev.flak.ai.R.string.backup_no_space) }
                             total += count
-                            require(size <= (if (name == "data.json") 32L else 64L) * 1024 * 1024 && total <= 512L * 1024 * 1024) {
-                                ui(dev.flak.ai.R.string.backup_too_large)
-                            }
                             out.write(buffer, 0, count)
                             currentCoroutineContext().ensureActive()
                         }
@@ -624,7 +639,33 @@ constructor(
         require(File(stage, "data.json").isFile) { ui(dev.flak.ai.R.string.backup_no_data) }
     }
 
+    /** Within the app's own storage the file moves: a large archive does not need its space twice. */
+    private fun move(from: File, to: File) {
+        if (!from.renameTo(to)) from.copyTo(to)
+    }
+
     companion object {
+        private const val MB = 1024L * 1024
+        /** Above anything FlaK stores itself: an attachment is at most 100 MB, a generated video 250 MB. */
+        private const val MAX_FILE_BYTES = 512 * MB
+        private const val MAX_DATA_BYTES = 256 * MB
+        private const val MAX_ENTRIES = 100_000
+        private const val SPACE_CHECK_BYTES = 4 * MB
+        private const val RESERVED_BYTES = 64 * MB
+
+        /** Tables whose row is one stored file. */
+        private val FILE_TABLES = listOf("GeneratedImage", "LibraryItem", "CharacterReference", "AgentReference")
+
+        /** One file right in a media folder. Its name may be any the phone gave it («notes.txt (1)», «Договір.pdf»), never a path (DAT-05). */
+        private fun isMediaEntry(name: String): Boolean {
+            val file = name.substringAfter('/', "")
+            return name.substringBefore('/') in setOf("media", "character-avatars") && file.isNotBlank() && file != "." && file != ".." &&
+                file.none { it == '/' || it == '\\' || it.isISOControl() }
+        }
+
+        /** The name a restored file is stored under, its extension kept. */
+        private fun portableName(name: String) = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(80)
+
         /** JSON keys (at any depth of stored metadata) that hold the id of a row in this table. */
         private val NESTED_IDS = mapOf(
             "userMessageId" to "Message", "failedMessageId" to "Message", "afterUserMessageId" to "Message",

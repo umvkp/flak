@@ -253,6 +253,7 @@ constructor(
             .ifBlank { dev.flak.ai.data.AppLanguageSettings.text(context, dev.flak.ai.R.string.char_default_name) }
         // A new character made from the user's text: Adult words on, as one made from a template (SPEAK-01).
         val c = Character(name = name, instructions = text, instructionMode = "simple", profile = dev.flak.ai.domain.character.CharacterProfile().toJson().toString(), adultWords = true)
+        CharacterRowSize.requireReadable(c)
         characters.save(c)
         return c
     }
@@ -312,6 +313,7 @@ constructor(
                 autonomousVoice = o.optBoolean("autonomousVoice", false),
                 voiceConfig = importedVoice.toString(),
             )
+        CharacterRowSize.requireReadable(c)
         database.withTransaction {
             characters.save(c)
             o.optJSONArray("studiedNotes")?.let { arr ->

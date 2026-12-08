@@ -56,6 +56,7 @@
     <string name="e9_settings_model_added">Модель %1$s добавлена</string>
     <string name="e9_settings_backup_saved">Резервная копия сохранена (без API-ключей)</string>
     <string name="e9_settings_restore_done">Импортировано чатов: %1$d. Для импортированных провайдеров введите ключи повторно.</string>
+    <string name="e9_settings_restore_missing">Файлов, удалённых до экспорта и не восстановленных: %1$d.</string>
     <string name="e9_settings_cache_cleared">Кеш очищен</string>
     <string name="e9_settings_catalogs_cleared">Кеш каталогов моделей очищен. Обновите каталог в выборе модели.</string>
     <string name="e9_settings_provider_custom_base_url">Собственный base URL и endpoints</string>

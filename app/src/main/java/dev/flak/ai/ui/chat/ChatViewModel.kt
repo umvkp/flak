@@ -920,7 +920,7 @@ constructor(
                             // The model only ever sees [text] (never raw document bytes as a prompt) — but
                             // the ORIGINAL file is also kept here, purely so it can appear and be reopened
                             // from the Library; nothing about the existing attach-to-chat contract changes.
-                            val original = File(context.filesDir, "media/${uid()}.${name.substringAfterLast('.', "bin")}").apply {
+                            val original = File(context.filesDir, "media/${uid()}.${name.substringAfterLast('.', "").filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }.take(10).ifEmpty { "bin" }}").apply {
                                 parentFile!!.mkdirs()
                                 writeBytes(bytes)
                             }

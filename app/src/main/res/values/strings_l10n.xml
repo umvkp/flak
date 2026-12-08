@@ -626,11 +626,10 @@
     <string name="owner_agent_version">Unsupported agent file version</string>
     <string name="owner_agent_default_name">Agent</string>
     <string name="project_missing">Project not found</string>
-    <string name="project_attachment_missing">The attachment is missing or unavailable</string>
     <string name="project_export_open_failed">Could not open the export file</string>
     <string name="backup_unsupported">Unsupported backup format or version</string>
     <string name="backup_duplicate_ids">Duplicate IDs in %1$s</string>
-    <string name="backup_missing_attachment">An attachment is missing from the archive</string>
+    <string name="backup_no_space">Not enough free space to restore this backup</string>
     <string name="backup_damaged_attachment">Damaged attachment</string>
     <string name="backup_bad_fields">Invalid fields in %1$s</string>
     <string name="backup_bad_value">Invalid value %1$s</string>

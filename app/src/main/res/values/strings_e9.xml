@@ -56,6 +56,7 @@
     <string name="e9_settings_model_added">Model %1$s added</string>
     <string name="e9_settings_backup_saved">Backup saved (without API keys)</string>
     <string name="e9_settings_restore_done">Chats imported: %1$d. Re-enter the keys for imported providers.</string>
+    <string name="e9_settings_restore_missing">Files deleted before the export and not restored: %1$d.</string>
     <string name="e9_settings_cache_cleared">Cache cleared</string>
     <string name="e9_settings_catalogs_cleared">Model catalog cache cleared. Refresh the catalog in the model picker.</string>
     <string name="e9_settings_provider_custom_base_url">Custom base URL and endpoints</string>

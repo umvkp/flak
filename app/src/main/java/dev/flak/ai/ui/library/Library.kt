@@ -103,9 +103,11 @@ data class LibraryEntry(
     val conversationId: String? = null,
     /** The model that made it, for a [LibrarySource.GENERATED] entry's own details view. */
     val model: String = "",
+    /** The row is a [GeneratedImage]. [source] does not say it: a generated video is a [LibraryItem]. */
+    val generatedImage: Boolean = false,
 ) {
     companion object {
-        fun of(g: GeneratedImage) = LibraryEntry(g.id, g.path, g.mime, LibraryKind.PHOTO, LibrarySource.GENERATED, g.prompt.ifBlank { File(g.path).name }, 0, g.created, model = g.model)
+        fun of(g: GeneratedImage) = LibraryEntry(g.id, g.path, g.mime, LibraryKind.PHOTO, LibrarySource.GENERATED, g.prompt.ifBlank { File(g.path).name }, 0, g.created, model = g.model, generatedImage = true)
 
         fun of(i: LibraryItem) = LibraryEntry(i.id, i.path, i.mime, i.kind, i.source, i.displayName.ifBlank { File(i.path).name }, i.size, i.created, conversationId = i.conversationId)
     }
@@ -167,8 +169,8 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
             val ids = selection.value
             val toDelete = raw.value.filter { it.id in ids }
             if (toDelete.isEmpty()) return@launch
-            val generatedPaths = toDelete.filter { it.source == LibrarySource.GENERATED }.map { it.path }
-            val importedIds = toDelete.filter { it.source != LibrarySource.GENERATED }.map { it.id }
+            val generatedPaths = toDelete.filter { it.generatedImage }.map { it.path }
+            val importedIds = toDelete.filterNot { it.generatedImage }.map { it.id }
             if (generatedPaths.isNotEmpty()) generatedPaths.chunked(500).forEach { dao.deleteImagesAt(it) }
             if (importedIds.isNotEmpty()) importedIds.chunked(500).forEach { dao.deleteLibraryItems(it) }
             withContext(Dispatchers.IO) { toDelete.forEach { runCatching { File(it.path).delete() } } }

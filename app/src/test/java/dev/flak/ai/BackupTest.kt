@@ -458,7 +458,7 @@ class BackupTest {
 
         val archive = File(context.cacheDir, "deleted-media.zip")
         backup.export(Uri.fromFile(archive))
-        assertEquals(1, restore.restore(Uri.fromFile(archive)))
+        assertEquals("the user is told how many files are gone", BackupRestore.Restored(chats = 1, missingFiles = 5), restore.restoreAll(Uri.fromFile(archive)))
 
         val restored = dao.conversations().first().single { it.id != chat.id }
         val message = dao.history(restored.id).single()

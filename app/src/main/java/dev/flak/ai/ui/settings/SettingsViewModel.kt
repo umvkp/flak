@@ -390,8 +390,9 @@ constructor(
     }
 
     fun restore(uri: Uri) = launch {
-        val count = restore.restore(uri)
-        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_restore_done, count))
+        val restored = restore.restoreAll(uri)
+        val missing = if (restored.missingFiles > 0) " " + AppLanguageSettings.text(context, R.string.e9_settings_restore_missing, restored.missingFiles) else ""
+        notices.post(AppLanguageSettings.text(context, R.string.e9_settings_restore_done, restored.chats) + missing)
         // The Storage screen stays open over the picker: its figures said «messages: 0» after 302 were restored.
         loadStorage()
     }

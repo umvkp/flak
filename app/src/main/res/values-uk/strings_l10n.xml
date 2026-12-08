@@ -626,11 +626,10 @@
     <string name="owner_agent_version">Непідтримувана версія файлу агента</string>
     <string name="owner_agent_default_name">Агент</string>
     <string name="project_missing">Проєкт не знайдено</string>
-    <string name="project_attachment_missing">Вкладення відсутнє або недоступне</string>
     <string name="project_export_open_failed">Не вдалося відкрити файл експорту</string>
     <string name="backup_unsupported">Непідтримуваний формат або версія резервної копії</string>
     <string name="backup_duplicate_ids">Повторні ID в %1$s</string>
-    <string name="backup_missing_attachment">В архіві відсутнє вкладення</string>
+    <string name="backup_no_space">Недостатньо вільного місця, щоб відновити цю копію</string>
     <string name="backup_damaged_attachment">Пошкоджене вкладення</string>
     <string name="backup_bad_fields">Некоректні поля %1$s</string>
     <string name="backup_bad_value">Некоректне значення %1$s</string>

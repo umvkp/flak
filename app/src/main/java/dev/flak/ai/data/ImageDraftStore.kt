@@ -37,7 +37,8 @@ data class ImageDraft(
                             val value = r.optString("value")
                             if (value.isNotBlank()) name to value else null
                         }
-                    },
+                        // One image once: the list is keyed by it, and a draft stored with a repeat crashed the screen at every opening.
+                    }.distinctBy { it.second },
                 )
             }.getOrDefault(ImageDraft())
         }
