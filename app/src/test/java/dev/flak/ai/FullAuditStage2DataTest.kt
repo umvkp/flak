@@ -376,4 +376,39 @@ class FullAuditStage2DataTest {
             assertNotNull("mime|path sourceImagePath archived in project export", z.getEntry("media/${projSrcFile.name}"))
         }
     }
+
+    /**
+     * NET-01 (audit 9.5.0): OpenRouter's image models come from a list of their own. When only that list failed, the refresh stored
+     * the catalog without them: the chosen generator was gone, no photo could be made, and the favourite mark was lost for good.
+     */
+    @Test fun aListThatFailedLeavesItsModelsOfTheCatalogAsTheyWere() = runBlocking {
+        val provider = ProviderEntity(id = "or", name = "OpenRouter", baseUrl = TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+        dao.save(provider)
+        credentials.put(provider.id, "secret")
+        var imagesDown = false
+        var images = """{"data":[{"id":"seed/dream","name":"Seedream"},{"id":"old/image","name":"Old"}]}"""
+        TestServer.handler = { request ->
+            val path = request.path.orEmpty()
+            when {
+                path.contains("images/models") -> if (imagesDown) MockResponse().setResponseCode(503) else MockResponse().setBody(images)
+                path.contains("embeddings/models") || path.contains("videos/models") || path.contains("output_modalities") -> MockResponse().setBody("""{"data":[]}""")
+                path.endsWith("/models") -> MockResponse().setBody("""{"data":[{"id":"chat/model","name":"Chat"}]}""")
+                else -> MockResponse().setBody("""{"data":{}}""")
+            }
+        }
+        models.refresh(provider)
+        assertEquals(setOf("chat/model", "seed/dream", "old/image"), dao.catalog("or").map { it.id }.toSet())
+        dao.favorite("or", "seed/dream", true)
+
+        imagesDown = true
+        models.refresh(provider)
+        assertEquals(setOf("chat/model", "seed/dream", "old/image"), dao.catalog("or").map { it.id }.toSet())
+        assertTrue(dao.catalog("or").single { it.id == "seed/dream" }.favorite)
+
+        // A list that did answer still removes what the provider no longer offers.
+        imagesDown = false
+        images = """{"data":[{"id":"seed/dream","name":"Seedream"}]}"""
+        models.refresh(provider)
+        assertEquals(setOf("chat/model", "seed/dream"), dao.catalog("or").map { it.id }.toSet())
+    }
 }

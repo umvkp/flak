@@ -48,6 +48,7 @@ class SettingsRestoreTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var database: LumaDatabase
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var themes: ThemeRepository
     @Inject lateinit var models: ModelRepository
@@ -89,5 +90,26 @@ class SettingsRestoreTest {
         vm.restore(Uri.fromFile(file))
         // The restore is additive: the screen must show both copies without being opened again.
         assertEquals(6, withTimeout(10_000) { vm.storage.first { it?.messages == 6 } }!!.messages)
+    }
+
+    /** SCR-05 (audit 9.5.0): leaving the screen cancelled the export, and an empty file was left where the user had saved the backup. */
+    @Test fun aBackupIsFinishedAfterTheScreenIsLeft() = runBlocking {
+        val chat = Conversation.main().also { dao.save(it) }
+        dao.save(Message(conversationId = chat.id, role = "user", text = "kept"))
+        val file = File(context.cacheDir, "left-screen.zip").apply { delete(); createNewFile() }
+        vm.backup(Uri.fromFile(file))
+        vm.viewModelScope.cancel()
+        withTimeout(10_000) {
+            while (runCatching { java.util.zip.ZipFile(file).use { it.getEntry("data.json") } }.getOrNull() == null) kotlinx.coroutines.delay(50)
+        }
+        assertEquals(1, restore.restore(Uri.fromFile(file)))
+    }
+
+    /** A backup that failed is no backup: nothing is left under its name. */
+    @Test fun aFailedBackupLeavesNoFile() = runBlocking {
+        val file = File(context.cacheDir, "failed.zip").apply { delete(); createNewFile() }
+        database.openHelper.writableDatabase.execSQL("DROP TABLE AgentReference")
+        org.junit.Assert.assertThrows(Exception::class.java) { runBlocking { backup.export(Uri.fromFile(file)) } }
+        org.junit.Assert.assertFalse(file.exists())
     }
 }
