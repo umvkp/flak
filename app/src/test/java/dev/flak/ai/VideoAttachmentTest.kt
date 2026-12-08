@@ -129,6 +129,17 @@ class VideoAttachmentTest {
 
     private fun attach(file: File) = runBlocking { withTimeout(30_000) { vm.attach(Uri.fromFile(file)).join() } }
 
+    /** CVM-18 (audit 9.5.0): the camera's own file stayed beside FlaK's copy, also after a temporary chat was closed. */
+    @Test fun whatTheCameraTookIsKeptOnce() {
+        val taken = File(app.cacheDir, "camera/shot.mp4").apply { parentFile!!.mkdirs(); writeBytes(mp4()) }
+        val chosen = File(app.cacheDir, "chosen.mp4").apply { writeBytes(mp4()) }
+        attach(taken)
+        attach(chosen)
+        assertEquals(2, draft().size)
+        assertFalse("the camera's file is gone, the attachment is the copy", taken.exists())
+        assertTrue("a file the user chose is never deleted", chosen.exists())
+    }
+
     private fun draft(): List<JSONObject> = runBlocking {
         JSONArray(dao.conversation(chat.id)!!.draftAttachments.ifBlank { "[]" }).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
     }

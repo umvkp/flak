@@ -758,6 +758,36 @@ class AppUiTest {
         seen("Вийти без збереження?")
     }
 
+    /** SCR-04 (audit 9.5.0): «Новий чат» from the editor opened the chat with the old character, and everything typed was gone. */
+    @Test
+    fun openingAChatFromTheEditorAsksAboutUnsavedEditsToo() {
+        runBlocking {
+            Fixtures.seedProvider(dao, prefs)
+            characterDao.save(dev.flak.ai.data.Character(id = "mira", name = "Character 7"))
+        }
+        launch()
+        openDrawer()
+        compose.onNodeWithText("Персонажі").performClick()
+        seen("Character 7")
+        compose.onNodeWithText("Character 7").performClick()
+        waitFor { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Character 7 нова")
+        fun newChat() {
+            compose.onNodeWithContentDescription("Ще").performClick()
+            compose.onNodeWithText("Новий чат").performClick()
+        }
+        newChat()
+        seen("Вийти без збереження?")
+        compose.onNodeWithText("Скасувати").performClick()
+        waitFor { compose.onAllNodesWithText("Вийти без збереження?").fetchSemanticsNodes().isEmpty() }
+        seen("Character 7 нова")
+        newChat()
+        seen("Вийти без збереження?")
+        compose.onNodeWithText("Вийти без збереження").performClick()
+        waitFor { compose.onAllNodesWithContentDescription("Повідомлення").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("Character 7", characters().single { it.id == "mira" }.name)
+    }
+
     private fun characters() = runBlocking { characterDao.characters().first() }
 
     @Inject lateinit var characterDao: CharacterDao
