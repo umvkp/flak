@@ -27,6 +27,8 @@ concurrency:
 
 jobs:
   test:
+    # A run of chosen tests is no proof for a release: release.yml asks for the check named "test".
+    name: ${{ github.event.inputs.tests && 'test (filtered)' || 'test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -66,7 +68,7 @@ jobs:
           retention-days: 7
 
   release-r8:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true'
+    if: github.event_name == 'push' || github.event.inputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

@@ -1,0 +1,44 @@
+# Frozen: the character photo pipeline
+
+The text, the parameters and the face references FlaK sends for a character's photo were approved by the owner on a real phone.
+They change only with the owner's explicit permission for that specific change. This applies to every person and every AI agent.
+
+This file is public: record the decision and its scope, never private conversation text.
+
+## What is frozen
+
+Paths are under `app/src/main/java/dev/flak/ai/domain/`.
+
+| What | Where |
+| --- | --- |
+| The scene brief (`CHARACTER_SCENE_BRIEF`) and the cleaning of its answer (`PoseWords`) | `visual/Visual.kt` |
+| The «Alternative» rewrite after a refusal | `visual/Visual.kt`, `visual/Adaptation.kt` |
+| The generator prompt, skin, light and camera wording | `photo/` |
+| Scene values, parameters and the photo's shape | `character/Photos.kt` |
+| What the user's words fix in a frame | `visual/Fidelity.kt`, `visual/TurnConstraints.kt`, `visual/RequestedStyle.kt` |
+| Whose words belong to the character's scene | `visual/Speakers.kt` |
+| The face crop and the choice of references | `character/IdentityImage.kt`, `character/References.kt` |
+
+Routing, storage, retries and video may change in the same files while the tests below stay green.
+
+## What guards it
+
+- `MediaRecoveryTest#frozenPhotoPipelineSendsExactlyTheApprovedText` compares the exact text with `FROZEN_PHOTO_FINGERPRINT`.
+- `PhotoFreezeTest` pins the face crop and the photo's shape, and checks that the current fingerprint is recorded below.
+
+A green fingerprint covers three scenes only. A change in the files above needs permission even when the fingerprint stays the same.
+
+## How to change it
+
+1. Get the owner's permission for the specific change and name it by its ID.
+2. Make one change per commit, so each can be reverted alone.
+3. Compare photos of the same scenes, generators and references before and after. Revert the change if any scene is worse.
+4. Update the fingerprint and add a row below in the same commit.
+
+A failing fingerprint is never fixed by copying the new value without permission.
+
+## Approved states
+
+| Date | Version | Fingerprint | Scope |
+| --- | --- | --- | --- |
+| 2026-12-06 | 9.5.0 | `5339abfa4fa16ca1cce94317ed953752c53e5ceba1258fcbc0a8e2fcfc699ddd` | The state the 9.5.0 audit started from |

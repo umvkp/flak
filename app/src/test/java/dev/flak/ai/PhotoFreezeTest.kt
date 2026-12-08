@@ -54,4 +54,13 @@ class PhotoFreezeTest {
         assertEquals("4K", CharacterImagePromptCompiler.parameters("AUTO", "SELFIE", seedream).getString("resolution"))
         assertFalse(CharacterImagePromptCompiler.parameters("AUTO", "SELFIE", seedream).has("quality"))
     }
+
+    /** A new fingerprint comes with its row in the freeze document, so the approval and the hash never part again (ARC-04). */
+    @Test
+    fun theCurrentFingerprintIsRecordedInTheFreezeDocument() {
+        val source = java.io.File("src/test/java/dev/flak/ai/MediaRecoveryTest.kt").readText()
+        val fingerprint = Regex("FROZEN_PHOTO_FINGERPRINT = \"([0-9a-f]{64})\"").find(source)!!.groupValues[1]
+        val document = java.io.File("../docs/PHOTO_FREEZE.md").readText()
+        assertTrue("docs/PHOTO_FREEZE.md has no row for $fingerprint", document.lines().any { it.startsWith("|") && it.contains("`$fingerprint`") })
+    }
 }
