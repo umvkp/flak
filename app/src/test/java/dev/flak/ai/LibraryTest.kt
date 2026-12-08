@@ -285,4 +285,17 @@ class LibraryTest {
         jobs.forEach { it.join() }
         assertEquals("every addition is in the draft", 5, org.json.JSONArray(dao.conversation(c.id)!!.draftAttachments).length())
     }
+
+    /** SCR-03: a generated video is a LibraryItem; its file was deleted and its row stayed as a tile that opened nothing. */
+    @Test
+    fun deletingAGeneratedVideoRemovesItsRowAndFile() =
+        runBlocking {
+            val f = file("v1.mp4")
+            dao.save(LibraryItem(id = "v1", path = f.absolutePath, mime = "video/mp4", kind = LibraryKind.VIDEO, source = LibrarySource.GENERATED, displayName = "clip"))
+            vm.entries.first { it.isNotEmpty() }
+            vm.toggle("v1")
+            vm.deleteSelected().join()
+            assertTrue(dao.libraryItems().first().isEmpty())
+            assertFalse(f.exists())
+        }
 }

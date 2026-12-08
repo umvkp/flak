@@ -331,4 +331,21 @@ class OwnersTest {
         val parsedAlias = dev.flak.ai.domain.character.CharacterProfile.parse(owners.importCharacter(aliasSecretGoal).profile)
         assertEquals("Alias goal from older template", parsedAlias.hiddenGoal)
     }
+
+    /**
+     * DAT-03 (audit 9.5.0): Android reads a row through a 2 MB window. A text file of 2–4 MB was saved as one character's
+     * instructions, could never be read back, and FlaK crashed at every start on the list of characters.
+     */
+    @Test
+    fun aCharacterFileTooLargeToReadBackIsRefusedAndNothingIsSaved() = runBlocking {
+        val before = characters.characters().first().size
+        val huge = "слово ".repeat(200_000)
+        val text = assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importCharacterFile("chat.txt", huge.toByteArray()) { _, b -> b.decodeToString() } } }
+        assertTrue(text.message, text.message!!.startsWith("File exceeds"))
+        val json = org.json.JSONObject().put("format", "FlaK character").put("schemaVersion", 1).put("name", "Big").put("instructions", huge).toString()
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { owners.importCharacterFile("big.json", json.toByteArray()) { _, _ -> error("not parsed") } } }
+        assertEquals(before, characters.characters().first().size)
+        val long = "слово ".repeat(40_000).trim()
+        assertEquals("a long but readable text is kept whole", long, characters.character(owners.importCharacterFile("long.txt", long.toByteArray()) { _, b -> b.decodeToString() }.id)!!.instructions)
+    }
 }

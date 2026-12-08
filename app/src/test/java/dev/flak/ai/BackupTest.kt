@@ -46,6 +46,7 @@ class BackupTest {
     @Inject lateinit var restore: BackupRestore
     @Inject lateinit var db: LumaDatabase
     @Inject lateinit var visual: VisualDao
+    @Inject lateinit var projects: ProjectRepository
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
@@ -419,5 +420,125 @@ class BackupTest {
         assertEquals("A", dao.agent(agentChat.ownerId!!)!!.name)
         val message = dao.history(agentChat.id).single()
         assertEquals("Cancelled", message.status)
+    }
+
+    private fun mediaFile(name: String, text: String = name) = File(context.filesDir, "media/$name").apply { parentFile!!.mkdirs(); writeText(text) }
+
+    /**
+     * DAT-01 (audit 9.5.0): a photo, a document or a video deleted in the Library leaves its message behind. The export passed and
+     * the restore then refused the whole archive, so nothing at all came back.
+     */
+    @Test
+    fun aDeletedFileCostsOnlyItsOwnLinkWhenABackupIsRestored() = runBlocking {
+        characters.save(Character(id = "c", name = "Alice"))
+        val chat = Conversation.character(characters.character("c")!!)
+        dao.save(chat)
+        val kept = mediaFile("kept.png")
+        val gone = mediaFile("gone.png")
+        val text = mediaFile("doc.txt")
+        val original = mediaFile("doc.docx")
+        val lostText = mediaFile("lost.txt")
+        val voice = mediaFile("voice.wav")
+        val clip = mediaFile("clip.mp4")
+        dao.save(Message(conversationId = chat.id, role = "user", text = "words stay",
+            images = JSONArray(listOf("image/png|${gone.path}", "image/png|${kept.path}")).toString(),
+            audio = JSONObject().put("path", voice.path).toString(),
+            meta = JSONObject()
+                .put("files", JSONArray()
+                    .put(JSONObject().put("name", "doc.docx").put("path", text.path).put("originalPath", original.path))
+                    .put(JSONObject().put("name", "lost.txt").put("path", lostText.path)))
+                .put("videos", JSONArray().put(JSONObject().put("path", clip.path))).toString()))
+        dao.draftAttachments(chat.id, JSONArray()
+            .put(JSONObject().put("name", "gone.png").put("value", "image/png|${gone.path}"))
+            .put(JSONObject().put("name", "kept.png").put("value", "image/png|${kept.path}")).toString())
+        dao.save(GeneratedImage(id = "g", path = gone.path, prompt = "p", model = "m", metadata = "{}"))
+        characters.save(CharacterPhoto(imageId = "g", characterId = "c", photoType = "SELFIE", conversationId = chat.id))
+        dao.save(LibraryItem(path = clip.path, mime = "video/mp4", kind = LibraryKind.VIDEO, source = LibrarySource.GENERATED, conversationId = chat.id))
+        listOf(gone, original, lostText, voice, clip).forEach { assertTrue(it.delete()) }
+
+        val archive = File(context.cacheDir, "deleted-media.zip")
+        backup.export(Uri.fromFile(archive))
+        assertEquals(1, restore.restore(Uri.fromFile(archive)))
+
+        val restored = dao.conversations().first().single { it.id != chat.id }
+        val message = dao.history(restored.id).single()
+        assertEquals("words stay", message.text)
+        val images = JSONArray(message.images)
+        assertEquals(1, images.length())
+        assertEquals("kept.png", File(images.getString(0).substringAfter('|')).readText())
+        assertEquals("", JSONObject(message.audio).optString("path"))
+        val files = JSONObject(message.meta).getJSONArray("files")
+        assertEquals("only the document whose text is there", 1, files.length())
+        assertEquals("doc.txt", File(files.getJSONObject(0).getString("path")).readText())
+        assertFalse("its deleted original is not named", files.getJSONObject(0).has("originalPath"))
+        assertEquals(0, JSONObject(message.meta).getJSONArray("videos").length())
+        assertEquals(1, JSONArray(restored.draftAttachments).length())
+        // Rows that are nothing but a file go with it: the deleted ones were not added a second time.
+        assertEquals(1, count("GeneratedImage"))
+        assertEquals(1, count("CharacterPhoto"))
+        assertEquals(1, count("LibraryItem"))
+    }
+
+    /** DAT-02: FlaK itself accepts a 100 MB attachment and makes larger videos; the restore refused any file over 64 MB. */
+    @Test
+    fun aFileLargerThanSixtyFourMegabytesIsRestored() = runBlocking {
+        val chat = Conversation(title = "Large")
+        dao.save(chat)
+        val size = 65L * 1024 * 1024
+        val large = File(context.filesDir, "media/large.bin").apply { parentFile!!.mkdirs(); java.io.RandomAccessFile(this, "rw").use { it.setLength(size) } }
+        dao.save(LibraryItem(path = large.path, mime = "application/octet-stream", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, conversationId = chat.id))
+        val archive = File(context.cacheDir, "large.zip")
+        backup.export(Uri.fromFile(archive))
+        assertEquals(1, restore.restore(Uri.fromFile(archive)))
+        val copy = dao.libraryItems().first().single { it.path != large.path }
+        assertEquals(size, File(copy.path).length())
+        File(copy.path).delete(); large.delete(); archive.delete()
+        Unit
+    }
+
+    /** DAT-05: «notes.txt (1)» is stored with the extension «txt (1)», and an agent's files keep their Ukrainian names. */
+    @Test
+    fun mediaNamesWithSpacesBracketsAndCyrillicAreRestored() = runBlocking {
+        val chat = Conversation(title = "Names")
+        dao.save(chat)
+        val names = listOf("a.txt (1)", "x-Договір.pdf", "звіт..docx")
+        names.forEach { dao.save(LibraryItem(path = mediaFile(it).path, mime = "text/plain", kind = LibraryKind.FILE, source = LibrarySource.IMPORTED, displayName = it, conversationId = chat.id)) }
+        val originals = dao.libraryItems().first().map { it.path }.toSet()
+        val archive = File(context.cacheDir, "names.zip")
+        backup.export(Uri.fromFile(archive))
+        assertEquals(1, restore.restore(Uri.fromFile(archive)))
+        val copies = dao.libraryItems().first().filter { it.path !in originals }
+        assertEquals(names.toSet(), copies.map { File(it.path).readText() }.toSet())
+        copies.forEach { assertTrue(it.path, File(it.path).name.matches(Regex("[A-Za-z0-9._-]+"))) }
+    }
+
+    @Test
+    fun anArchiveNameThatLeavesTheMediaFolderIsStillRefused() = runBlocking {
+        val before = count("Conversation")
+        listOf("media/../evil", "media/..", "media/a/b", "media/a\\b", "other/x").forEach { name ->
+            val archive = File(context.cacheDir, "evil.zip")
+            ZipOutputStream(archive.outputStream()).use { z ->
+                z.putNextEntry(ZipEntry("data.json")); z.write("{}".toByteArray()); z.closeEntry()
+                z.putNextEntry(ZipEntry(name)); z.write(1); z.closeEntry()
+            }
+            assertThrows(name, IllegalArgumentException::class.java) { runBlocking { restore.restore(Uri.fromFile(archive)) } }
+        }
+        assertEquals(before, count("Conversation"))
+    }
+
+    /** The same deleted photo stopped the export of its project. */
+    @Test
+    fun aProjectWithADeletedPhotoIsStillExported() = runBlocking {
+        dao.save(Project(id = "p", name = "P"))
+        val chat = Conversation.project("p")
+        dao.save(chat)
+        val kept = mediaFile("project-kept.png")
+        val gone = File(context.filesDir, "media/project-gone.png")
+        dao.save(Message(conversationId = chat.id, role = "user", text = "hi", images = JSONArray(listOf("image/png|${gone.path}", "image/png|${kept.path}")).toString()))
+        val archive = File(context.cacheDir, "project.zip")
+        projects.export("p", Uri.fromFile(archive))
+        val data = ZipFile(archive).use { z -> JSONObject(z.getInputStream(z.getEntry("project.json")).bufferedReader().readText()) }
+        val images = JSONArray(data.getJSONArray("messages").getJSONObject(0).getString("images"))
+        assertEquals(listOf("image/png|media/project-kept.png"), (0 until images.length()).map { images.getString(it) })
     }
 }
