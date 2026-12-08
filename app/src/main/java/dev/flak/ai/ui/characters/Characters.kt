@@ -823,10 +823,13 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
     val dismissKeyboard = dev.flak.ai.ui.components.rememberDismissKeyboard()
     // Unsaved edits must never disappear silently: system/gesture back and the top-bar back arrow
     // both ask first when there is something Save would still apply.
-    androidx.activity.compose.BackHandler(dirty) { confirmDiscard = true }
-    val requestBack = { if (dirty) confirmDiscard = true else { vm.clearDraft(); onBack() } }
+    // Opening a chat from here leaves the editor as well (SCR-04).
+    var leaveTo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(to: () -> Unit) { if (dirty) { leaveTo = to; confirmDiscard = true } else { vm.clearDraft(); to() } }
+    androidx.activity.compose.BackHandler(dirty) { leave(onBack) }
+    val requestBack = { leave(onBack) }
     if (confirmDiscard)
-        ConfirmDialog(stringResource(R.string.e9_character_discard_title), stringResource(R.string.e9_character_discard_body), stringResource(R.string.e9_character_discard_confirm), dismiss = { confirmDiscard = false }) { vm.clearDraft(); onBack() }
+        ConfirmDialog(stringResource(R.string.e9_character_discard_title), stringResource(R.string.e9_character_discard_body), stringResource(R.string.e9_character_discard_confirm), dismiss = { confirmDiscard = false; leaveTo = null }) { vm.clearDraft(); (leaveTo ?: onBack)() }
     Scaffold(
         topBar = {
             Column {
@@ -847,7 +850,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.e9_character_more)) }
                         dev.flak.ai.ui.components.FlakDropdownMenu(menu, { menu = false }) {
-                            dev.flak.ai.ui.components.FlakMenuItem(newChatLabel, { menu = false; newChat(c0.id) }, Icons.Outlined.ChatBubbleOutline)
+                            dev.flak.ai.ui.components.FlakMenuItem(newChatLabel, { menu = false; leave { newChat(c0.id) } }, Icons.Outlined.ChatBubbleOutline)
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_export_no_memory), { menu = false; vm.export(false) { shareText(context, it, "${c0.name}.flak-character.json") } }, Icons.Outlined.IosShare)
                             dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_export_with_memory), { menu = false; vm.export(true) { shareText(context, it, "${c0.name}.flak-character.json") } }, Icons.Outlined.IosShare)
                             dev.flak.ai.ui.components.FlakMenuDivider()
@@ -872,7 +875,7 @@ fun CharacterDetailRoute(onBack: () -> Unit, openChat: (Conversation) -> Unit, n
                 6 -> PhotoTab(edit, vm, ::updateDraft)
                 7 -> VideoTab(edit, vm, ::updateDraft)
                 8 -> StateTab(vm)
-                9 -> ChatsTab(vm, openChat) { newChat(c0.id) }
+                9 -> ChatsTab(vm, { chat -> leave { openChat(chat) } }) { leave { newChat(c0.id) } }
                 else -> VoiceTab(edit, vm, ::updateDraft)
             }
         }
