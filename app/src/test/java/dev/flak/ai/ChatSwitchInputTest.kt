@@ -215,4 +215,16 @@ class ChatSwitchInputTest {
         assertEquals("", vm.draft.value)
         assertEquals("", dao.conversation(other.id)!!.draft)
     }
+
+    /** The chat to reopen may be gone (deleted elsewhere, an old session): the message starts a new one, it is never dropped. */
+    @Test fun aMessageInAChatThatNoLongerExistsStartsANewOne() = runBlocking {
+        recognized.complete(Unit)
+        session.open("a chat with no row")
+        until("the model is there") { vm.state.value.conversation == null && vm.state.value.model != null }
+        vm.updateDraft("Перше повідомлення")
+        withTimeout(20_000) { vm.send().join() }
+        val made = dao.conversation(session.current.value!!)
+        assertNotNull(made)
+        assertEquals(listOf("Перше повідомлення"), users(made!!))
+    }
 }
