@@ -1509,7 +1509,7 @@ constructor(
 
     /** The chat of [from], made now when it was a new one; null when it is gone: deleted, or a temporary chat that was left. */
     private suspend fun chatFor(from: Origin): Conversation? = storedChat(from) ?: when {
-        from.target is Session.Target.Current -> null
+        // Also when the open chat has no row any more (deleted elsewhere): the message starts a new one.
         stillOpen(from) -> ensureConversation()
         from.target is Session.Target.None && !from.pending.incognito -> pendingConversation(from.pending).also { dao.save(it) }
         else -> null

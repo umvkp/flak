@@ -71,6 +71,8 @@ class SessionConcurrencyTest {
             assertNull("iteration $i: a reader saw ${bad.get()} between the hold and the owner chat", bad.get())
             assertTrue("the waiting sender gets the owner chat", runBlocking { pending.await() } === owner)
         }
+        // The settings store is shared with the next test: this session's last write lands before it starts.
+        runBlocking { kotlinx.coroutines.withTimeout(5_000) { while (prefs.values.first()["currentConversation"] != "owner-999") kotlinx.coroutines.delay(5) } }
     }
 
     @Test
