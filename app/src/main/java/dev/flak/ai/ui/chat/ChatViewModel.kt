@@ -1593,7 +1593,7 @@ constructor(
     fun startVoice() {
         if (recorder != null) return
         // Asked before anything is said: after the recording it cost the user the recording (CVM-08).
-        if (state.value.conversation?.let { it.config.chooseModel && it.modelOverride.isBlank() } == true) {
+        if (state.value.conversation?.let { it.config.chooseModel == true && it.modelOverride.isBlank() } == true) {
             notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             _effects.tryEmit(ChatEffect.PickModel)
             return
