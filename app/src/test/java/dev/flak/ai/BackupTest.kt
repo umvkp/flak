@@ -52,6 +52,14 @@ class BackupTest {
 
     @Before fun setUp() = hilt.inject()
 
+    /** The settings store outlives a test: a restored «photo module off» switched photos off for every test after this class. */
+    @org.junit.After fun forgetRestoredSettings() = runBlocking {
+        val mine = listOf("theme", "streaming", "contextLimit", "aboutUser", "modulePhoto", "exp.proactive.", "textModel", "imageModel", "appLockEnabled", "androidConfirm",
+            "currentConversation", "searchBackend", "webResults", ImageRoutingMode.KEY, dev.flak.ai.domain.agent.AgentSchedules.KEY)
+        prefs.removeWithPrefix(*mine.toTypedArray())
+        Unit
+    }
+
     private fun count(table: String): Int =
         db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); it.getInt(0) }
 
