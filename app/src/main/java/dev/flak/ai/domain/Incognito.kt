@@ -38,12 +38,14 @@ constructor(
         if (!c.incognito) return
         cancel(c.id)
         cancel(ChatEngine.ownVideoKey(c.id))
+        // What its agents handed to others was written in temporary chats of their own.
+        delegatedFrom(c.id).forEach { purge(it, cancel) }
         withContext(Dispatchers.IO) {
             val owned = database.withTransaction {
                 val target = dao.conversation(conversationId)?.takeIf { it.incognito } ?: return@withTransaction emptyList()
                 val history = dao.history(target.id)
                 val libraryItems = dao.libraryItemsForConversation(target.id)
-                val files = (history.flatMap { filesOf(it) } + attachmentPaths(target.draftAttachments) + libraryItems.map { it.path }).distinct()
+                val files = (history.flatMap { filesOf(it) } + attachmentPaths(target.draftAttachments) + libraryItems.map { it.path } + temporaryImages(target.id)).distinct()
                 val otherProtected = otherConversationProtectedPaths(target.id)
                 // Never delete a character/agent reference, library item of another chat, or non-incognito generated image.
                 val protectedPaths = (
@@ -73,6 +75,21 @@ constructor(
                 runCatching { file.delete() }
             }
         }
+    }
+
+    private suspend fun delegatedFrom(conversationId: String): List<String> =
+        dao.incognitoConversations().filter { chat ->
+            chat.id != conversationId && dao.history(chat.id).any { m ->
+                m.role == "user" && runCatching { JSONObject(m.meta).optJSONObject(dev.flak.ai.domain.agent.AgentDelegation.META)?.optString("conversationId") }.getOrNull() == conversationId
+            }
+        }.map { it.id }
+
+    /** Every image made in the chat, also one whose message was regenerated or deleted: its snapshot still names it (DAT-07). */
+    private suspend fun temporaryImages(conversationId: String): List<String> {
+        val ids = database.openHelper.readableDatabase.query("SELECT images FROM VisualSnapshot WHERE conversationId = ?", arrayOf(conversationId)).use { c ->
+            buildList { while (c.moveToNext()) runCatching { JSONArray(c.getString(0)) }.getOrNull()?.let { a -> repeat(a.length()) { add(a.optString(it)) } } }
+        }
+        return ids.distinct().mapNotNull { dao.image(it) }.filter { runCatching { JSONObject(it.metadata).optBoolean("incognito") }.getOrDefault(false) }.map { it.path }
     }
 
     private suspend fun otherConversationProtectedPaths(excludingConversationId: String): Set<String> {

@@ -75,7 +75,8 @@ object HiddenBlocks {
                 var run = 0
                 while (i + run < text.length && text[i + run] == '`') run++
                 inlineTicks = when {
-                    inlineTicks == 0 -> run
+                    // Inline code ends within its paragraph; a lone backtick («п`ять») opens nothing (NET-08).
+                    inlineTicks == 0 -> if (closesInParagraph(text, i + run, run, complete)) run else 0
                     run == inlineTicks -> 0
                     else -> inlineTicks
                 }
@@ -119,6 +120,13 @@ object HiddenBlocks {
                 // A closing tag without its opening one (malformed output) is dropped too.
                 val stray = if (m == null) strayClose.matchAt(text, i) else null
                 if (stray != null && stray.groupValues[1].lowercase() in TAGS) {
+                    // A chat template that opens <think> itself leaves only the closing tag in the reply: all before it was the
+                    // reasoning (NET-02). With nothing after the tag, what was written is the reply.
+                    val reasoning = stray.groupValues[1].lowercase()
+                    if (reasoning in REASONING_TAGS && visible.isNotBlank() && text.substring(stray.range.last + 1).isNotBlank()) {
+                        hidden += Block(reasoning, visible.toString().trim())
+                        visible.clear()
+                    }
                     i = stray.range.last + 1
                     trimAfterBlock(visible)
                     strippedTail = true
@@ -163,6 +171,20 @@ object HiddenBlocks {
     }
 
     fun visible(text: String) = split(text).visible
+
+    /** Whether a run of [ticks] backticks closes before the paragraph of [from] ends, or still may while the text is being written. */
+    private fun closesInParagraph(text: String, from: Int, ticks: Int, complete: Boolean): Boolean {
+        val end = text.indexOf("\n\n", from).let { if (it < 0) text.length else it }
+        var i = from
+        while (i < end) {
+            if (text[i] != '`') { i++; continue }
+            var run = 0
+            while (i + run < end && text[i + run] == '`') run++
+            if (run == ticks) return true
+            i += run
+        }
+        return !complete && end == text.length
+    }
 
     private fun trimAfterBlock(visible: StringBuilder) {
         // A removed block leaves no stray blank lines where it was.

@@ -185,9 +185,15 @@ object CharacterIntentDecisionPolicy {
     /** Explicit generation command, not a general mention such as “what is video?”. */
     private val videoRequest = Regex("(?iu)(?<![\\p{L}])(зніми|зняти|зроби|створи|згенеруй|запиши|скинь|надішли|покажи|зніміть|зробіть|сделай|сними|пришли|create|make|generate|record|shoot|send|show)\\s+(?:(?:мені|мне|a|me)\\s+){0,2}(?:коротке\\s+|short\\s+)?(відео|відеоролик|ролик|кліп|видео|video|clip)(?![\\p{L}])")
     private val videoNoun = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|видео|video|clip)(?![\\p{L}])")
+    /** Words about a video, not a video: advice, a script, a question, somebody else's clip (RTE-08). */
+    private val videoTalk = Regex("(?iu)^\\s*(?:напиши|порадь|розкажи|поясни|придумай|підкажи|як|чому|чим|де|який|яка|яке|які|напиши|посоветуй|расскажи|объясни|придумай|как|почему|где|write|suggest|explain|tell|how|why|what|where|which)(?![\\p{L}])" +
+        "|(?<![\\p{L}])(?:сценарі\\p{L}*|сценари\\p{L}*|музик\\p{L}*|музык\\p{L}*|назв\\p{L}*|опис\\p{L}*|script|music|title|caption|description)\\s+(?:для|до|к|for|to)(?![\\p{L}])" +
+        "|(?<![\\p{L}])(?:скинь|надішли|покажи|пришли|send|show)\\s+(?:(?:мені|мне|a|me)\\s+){0,2}(?:відео|видео|ролик|кліп|video|clip)\\s+(?:про|about|з|from|на\\s+youtube|on\\s+youtube)(?![\\p{L}])")
+    private val videoWanted = Regex("(?iu)^\\s*(?:\\d|(?:[\\p{L}'’]+[\\s,]+){0,3}?(?:відео|відеоролик|ролик|кліп|видео|video|clip|зніми|зняти|зроби|створи|згенеруй|запиши|сделай|сними|хочу|треба|потрібн\\p{L}*|нужн\\p{L}*|create|make|generate|record|shoot|want|need)(?![\\p{L}]))")
     // "відео на 20 секунд" / "20-секундне відео": an explicit length makes the noun a request.
     fun requestsVideoGeneration(text: String): Boolean = text.trim().matches(Regex("(?iu)(відео|video|кліп|clip)[!. ]*")) ||
-        videoRequest.containsMatchIn(text) || videoNoun.containsMatchIn(text) && dev.flak.ai.domain.VideoDuration.requested(text) != null
+        !videoTalk.containsMatchIn(text) && (videoRequest.containsMatchIn(text) ||
+            videoNoun.containsMatchIn(text) && videoWanted.containsMatchIn(text) && dev.flak.ai.domain.VideoDuration.requested(text) != null)
 
     /**
      * Text routes the router reached by reading the turn as talk. They buy the paid decision only with a cue of their own

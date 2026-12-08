@@ -320,6 +320,9 @@ object MultimodalIntentRouter {
         )
     private val nonVisualObject =
         Regex("$F${B}(текст\\p{L}*|код\\p{L}*|відповід\\p{L}*|правил\\p{L}*|функці\\p{L}*|спис\\p{L}*|таблиц\\p{L}*|документ\\p{L}*|файл\\p{L}*|слов\\p{L}*|речен\\p{L}*|абзац\\p{L}*|answer|text|code|rule|function|list|table|document|file|word|sentence)${B}")
+    /** What is changed in a text or a program, never in a picture (a caption's «текст» may be in one). */
+    private val NOT_IN_A_PICTURE =
+        Regex("$F${B}(код\\p{L}*|помилк\\p{L}*|баг\\p{L}*|функці\\p{L}*|спис(?:ок|ку|ком|ки|ків)|таблиц\\p{L}*|документ\\p{L}*|файл\\p{L}*|речен\\p{L}*|абзац\\p{L}*|відповід\\p{L}*|ошибк\\p{L}*|ответ\\p{L}*|code|bugs?|errors?|function|list|table|document|file|sentence|paragraph|answer)${B}")
     private val negatedReplay =
         Regex("$F(^|[^\\p{L}])(не|ні|нет|no|not|don'?t)\\s+(роби|повтор\\p{L}*|зроби|генеруй|малюй|спробуй|треба|потрібно|try|do|make|repeat|generate)${B}")
     private val replayCommand =
@@ -590,14 +593,18 @@ object MultimodalIntentRouter {
         val n = count(t)
         val character = ctx.type == ConversationType.CHARACTER
         val hasImage = ctx.hasActiveImage || ctx.attachedImages > 0
-        val isEdit = hasImage && edit.containsMatchIn(t)
+        // In an ordinary chat a change is the image's when the words name a picture, or right after it unless they name something
+        // else: «Виправ помилку в коді» long after an image was a paid edit of it (RTE-02).
+        val aboutImage = character || ctx.forceImage || ctx.attachedImages > 0 || visualNoun.containsMatchIn(t) || ctx.lastTurnWasImage && !NOT_IN_A_PICTURE.containsMatchIn(t)
+        val isEdit = hasImage && edit.containsMatchIn(t) && aboutImage
+        val afterImage = ctx.lastTurnWasImage || ctx.photoInExchange
         val same = sameSubjectRx.containsMatchIn(t)
         val isReplay = ctx.attachedImages == 0 && !negatedReplay.containsMatchIn(t) && !nonVisualObject.containsMatchIn(t) && !textVerb.containsMatchIn(t) &&
             (replayCommand.containsMatchIn(t) || redoCommand.containsMatchIn(t))
         val isCorrectionRetry = ctx.attachedImages == 0 && !negatedReplay.containsMatchIn(t) && !textVerb.containsMatchIn(t) &&
             correctionRetry.containsMatchIn(t) && t.split(Regex("\\s+")).filter { it.isNotBlank() }.size <= 3
         val isContinue = (ctx.hasActiveImage || ctx.lastTurnWasImage) && (same || continuation.containsMatchIn(t))
-        val previousImage = (ctx.hasActiveImage || ctx.lastTurnWasImage) && Regex("(?iu)(попередн[\\p{L}]*|минул[\\p{L}]*|previous|prior)\\s*(фото|зображенн[\\p{L}]*|кадр|варіант)?").containsMatchIn(t) && Regex("(?iu)(поверни|візьми|використай|зроби|редагуй|редагувати|return|use|edit|back)").containsMatchIn(t)
+        val previousImage = aboutImage && (ctx.hasActiveImage || ctx.lastTurnWasImage) && Regex("(?iu)(попередн[\\p{L}]*|минул[\\p{L}]*|previous|prior)\\s*(фото|зображенн[\\p{L}]*|кадр|варіант)?").containsMatchIn(t) && Regex("(?iu)(поверни|візьми|використай|зроби|редагуй|редагувати|return|use|edit|back)").containsMatchIn(t)
         // «ти так само гарна, як учора» is a remark: «так само» without a command about the photo
         // (ShotCommands.commands) continues it only as a bare follow-up of a few words.
         val remark = ShotCommands.Kind.SAME in ShotCommands.of(t) && !ShotCommands.commands(t) && t.split(Regex("\\s+")).count { it.isNotBlank() } > 3
@@ -615,7 +622,7 @@ object MultimodalIntentRouter {
 
         // A read-only request for a specific successful artifact is resolved by FlaK's scoped
         // history, with no paid image call. Edit/generation language below remains separate.
-        if (ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) && showExisting.containsMatchIn(t) &&
+        if (ImageReferentResolver.pointsAtPicture(t, afterImage) && !ImageReferentResolver.isFreshDescription(t) && showExisting.containsMatchIn(t) &&
             !edit.containsMatchIn(t) && !drawVerb.containsMatchIn(t))
             return r(ImageIntent.IMAGE_LOOKUP, 1.0, "shows an existing successful image")
 
@@ -666,7 +673,7 @@ object MultimodalIntentRouter {
 
         // A targeted successful image is an edit base. The shared history resolver will verify the
         // target and fail explicitly if it cannot resolve it; routing never substitutes the latest.
-        if (ctx.hasActiveImage && ImageReferentResolver.hasTargetedReference(t) && !ImageReferentResolver.isFreshDescription(t) &&
+        if (ctx.hasActiveImage && ImageReferentResolver.pointsAtPicture(t, afterImage) && !ImageReferentResolver.isFreshDescription(t) &&
             !(ctx.attachedImages > 0 && composesFromAttachment(t)) &&
             Regex("(?iu)(візьми|використай|зміни|редагуй|перероби|поверни|зроби|як на|use|take|edit|change|make|back)").containsMatchIn(t))
             return r(if (character && !generic) ImageIntent.CHARACTER_IMAGE_EDIT else ImageIntent.EDIT_IMAGE, 0.95, "explicit successful-image reference")

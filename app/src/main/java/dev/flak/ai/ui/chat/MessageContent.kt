@@ -40,7 +40,14 @@ internal data class MessageContent(val blocks: List<MessageBlock>) {
     }
 }
 
-private val DEFINITION_LINE = Regex("^ {0,3}\\[(?!\\^)([^\\]\\[]+)]:\\s*\\S.*$")
+/** «[мітка]: адреса "назва"». The address has to look like one: «[Олена]: Привіт, як ти?» is a line of dialogue (UIR-02). */
+private val DEFINITION_LINE = Regex("^ {0,3}\\[(?!\\^)([^\\]\\[]+)]:\\s*(?:<[^<>\\s]*>|[A-Za-z][A-Za-z0-9+.-]*:\\S+|[#/.]\\S*|[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+(?:[/?#:]\\S*)?)(?:\\s+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?\\s*$")
+
+/** «[Марко]: Добре.»: one word after the colon is an address to Markdown itself, and the line would draw nothing. */
+private val DIALOGUE_LINE = Regex("(?m)^( {0,3})\\[(?!\\^)([^\\]\\[\\n]+]:[ \\t]*\\S+[ \\t]*)$")
+
+private fun withDialogueShown(text: String): String =
+    if ("]:" !in text) text else DIALOGUE_LINE.replace(text) { m -> if (DEFINITION_LINE.matches(m.value)) m.value else m.groupValues[1] + "&#91;" + m.groupValues[2] }
 
 /**
  * MD-05: a reply is drawn block by block, so «[текст][мітка]» and its line «[мітка]: адреса» below were in different
@@ -48,7 +55,8 @@ private val DEFINITION_LINE = Regex("^ {0,3}\\[(?!\\^)([^\\]\\[]+)]:\\s*\\S.*$")
  * and goes; every prose block gets the definitions of the labels it names, as one Markdown document would — ahead of its
  * text: after it, Markwon left two empty lines.
  */
-private fun withReferenceDefinitions(blocks: List<Segment>): List<Segment> {
+private fun withReferenceDefinitions(parsed: List<Segment>): List<Segment> {
+    val blocks = parsed.map { if (it is Segment.Prose) Segment.Prose(withDialogueShown(it.text)) else it }
     fun definitionsOnly(text: String) = text.lines().filter { it.isNotBlank() }.let { l -> l.isNotEmpty() && l.all { DEFINITION_LINE.matches(it) } }
     val definitions = blocks.filterIsInstance<Segment.Prose>().filter { definitionsOnly(it.text) }
         .flatMap { it.text.lines().filter(String::isNotBlank) }

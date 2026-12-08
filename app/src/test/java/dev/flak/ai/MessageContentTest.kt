@@ -121,7 +121,7 @@ val value = 1
 
     /** UIR-02: «[Олена]: Привіт» was taken for a link definition, which draws nothing; a dialogue written so was an empty reply. */
     @Test fun aLineOfDialogueInBracketsIsNoLinkDefinition() {
-        assertEquals("PARAGRAPH:[Олена]: Привіт, як ти?\nPARAGRAPH:[Марко]: Добре.", shown("[Олена]: Привіт, як ти?\n\n[Марко]: Добре."))
+        assertEquals("PARAGRAPH:[Олена]: Привіт, як ти?\nPARAGRAPH:&#91;Марко]: Добре.", shown("[Олена]: Привіт, як ти?\n\n[Марко]: Добре."))
         assertEquals("PARAGRAPH:[Note]: read this first", shown("[Note]: read this first"))
         // A definition still goes into the text that uses it and is not shown itself.
         val linked = MessageContent.parse("Дивись [сайт][s].\n\n[s]: https://example.org/page \"Назва\"").blocks

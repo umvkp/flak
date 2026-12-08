@@ -3203,7 +3203,7 @@ constructor(
             ?: return "Tool failed: there is no agent «${request.agent}». Agents: ${agents.filter { it.id != caller.id }.joinToString { it.name }.ifBlank { "none" }}."
         dev.flak.ai.domain.agent.AgentDelegation.refusal(caller.id, target, settings.delegationDepth, settings.delegationChain)?.let { return it }
         if (x.overBudget) return "Tool failed: agent run budget reached; cannot delegate."
-        val conversation = delegationChat(target)
+        val conversation = delegationChat(target, temporary = x.route.scopeNow.conversation.incognito)
         val owner = resolver.resolve(conversation)
         val modelTarget = models.text(owner) ?: return "Tool failed: «${target.name}» has no usable text model."
         // A busy delegation chat (an earlier task still running) finishes first; never two runs in one chat.
@@ -3320,7 +3320,9 @@ constructor(
     /** Two delegations to the same agent at once each found no chat and made one: lookup and creation are serialized. */
     private val delegationChats = kotlinx.coroutines.sync.Mutex()
 
-    private suspend fun delegationChat(target: Agent): Conversation = delegationChats.withLock {
+    private suspend fun delegationChat(target: Agent, temporary: Boolean): Conversation = delegationChats.withLock {
+        // A task of a temporary chat stays temporary: a chat of its own, never continued, deleted with the one it came from (ENG-02).
+        if (temporary) return@withLock Conversation.agent(target).copy(incognito = true).also { dao.save(it) }
         val key = dev.flak.ai.domain.agent.AgentDelegation.CHAT_KEY + target.id
         preferences.values.first()[key]?.let { id -> dao.conversation(id)?.takeIf { it.agentId == target.id }?.let { return@withLock it } }
         val created = Conversation.agent(target).copy(title = "${target.name} · ${ui(dev.flak.ai.R.string.agent_delegation_chat)}")

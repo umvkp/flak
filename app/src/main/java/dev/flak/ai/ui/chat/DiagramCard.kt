@@ -24,6 +24,14 @@ internal data class DiagramNode(val id: String, val title: String, val subtitle:
 internal data class DiagramEdge(val from: String, val to: String, val bidirectional: Boolean = false, val label: String = "")
 internal data class ParsedDiagram(val layers: List<List<DiagramNode>>, val edges: List<DiagramEdge>)
 
+/** A node with the label of any of Mermaid's shapes; quoted labels may hold brackets. */
+private val DIAGRAM_NODE = Regex("([\\p{L}\\p{N}_]+(?:[-.][\\p{L}\\p{N}_]+)*)" +
+    "(?:\\s*(?:\\[\"([^\"]*)\"]|\\(\"([^\"]*)\"\\)|\\{\"([^\"]*)\"\\}|\\[\\[(.+?)]]|\\[\\((.+?)\\)]|\\(\\[(.+?)]\\)|\\[(.+?)]|\\(\\((.+?)\\)\\)|\\((.+?)\\)|\\{\\{(.+?)\\}\\}|\\{(.+?)\\}))?(?::::[\\w-]+)?")
+
+/** An arrow: «-->», «==>», «-.->», «<-->», with its label inside («-- Ні -->») or after it («-->|Так|»). */
+private val DIAGRAM_LINK = Regex("\\s*(<)?(?:--\\s+([^|]+?)\\s+--+>|==\\s+([^|]+?)\\s+==+>|-\\.\\s+([^|]+?)\\s+\\.-+>|(?:--+|==+|-\\.+-)>)(?:\\|([^|]*)\\|)?\\s*")
+private val DIAGRAM_ANY_LINK = Regex("--|==|-\\.")
+
 /**
  * Parses Mermaid `flowchart` / `graph` blocks into layered cards for native Compose rendering.
  * Returns null for unsupported diagram types or incomplete streaming blocks so the caller falls back to [CodeBlock].
@@ -47,11 +55,9 @@ internal fun parseMermaidFlowchart(raw: String): ParsedDiagram? {
         }
     }
 
-    val nodePattern = Regex("^([A-Za-z0-9_.-]+)\\s*(?:\\[\\[(.+?)]]|\\[\\((.+?)\\)]|\\[(.+?)]|\\(\\((.+?)\\)\\)|\\((.+?)\\)|\\{(.+?)\\})?$")
-    fun ensureNode(token: String): String? {
-        val m = nodePattern.matchEntire(token.trim()) ?: return null
+    fun addNode(m: MatchResult): String {
         val id = m.groupValues[1]
-        val rawLabel = (2..7).firstNotNullOfOrNull { idx -> m.groupValues[idx].takeIf { it.isNotEmpty() } }
+        val rawLabel = (2 until m.groupValues.size).firstNotNullOfOrNull { idx -> m.groupValues[idx].takeIf { it.isNotEmpty() } }
         if (rawLabel != null) {
             val (title, sub) = cleanText(rawLabel)
             if (title.isNotBlank()) nodes[id] = DiagramNode(id, title, sub)
@@ -62,22 +68,25 @@ internal fun parseMermaidFlowchart(raw: String): ParsedDiagram? {
         return id
     }
 
-    val edgeLine = Regex("^(.+?)\\s*(<--+>|<==+>|--+>|<--+|==+>|-.+->|--\\s+(.+?)\\s+-->|-->\\|(.+?)\\|)\\s*(.+)$")
-    for (line in lines.drop(1)) {
+    for (raw in lines.drop(1)) {
+        val line = raw.trimEnd(';').trimEnd()
         if (line.startsWith("subgraph ", true) || line.equals("end", true) ||
             line.startsWith("style ", true) || line.startsWith("classDef ", true) || line.startsWith("class ", true)) continue
-        val em = edgeLine.matchEntire(line.trimEnd(';'))
-        if (em != null) {
-            val leftRaw = em.groupValues[1]
-            val op = em.groupValues[2]
-            val midLabel = em.groupValues[3].ifBlank { em.groupValues[4] }.trim()
-            val rightRaw = em.groupValues[5]
-            val from = ensureNode(leftRaw) ?: continue
-            val to = ensureNode(rightRaw) ?: continue
-            val bi = op.startsWith("<") && op.endsWith(">")
-            edges += DiagramEdge(from, to, bidirectional = bi, label = midLabel)
-        } else {
-            ensureNode(line.trimEnd(';'))
+        // «A --> B -->|Так| C»: a node, then a link and a node as often as they follow. A line with a link that cannot be read whole
+        // leaves the diagram to its code: drawn without it, the picture said something else (UIR-04).
+        val first = DIAGRAM_NODE.matchAt(line, 0)
+        if (first == null) { if (DIAGRAM_ANY_LINK.containsMatchIn(line)) return null else continue }
+        var at = first.range.last + 1
+        if (at < line.length && DIAGRAM_LINK.matchAt(line, at) == null) { if (DIAGRAM_ANY_LINK.containsMatchIn(line)) return null else continue }
+        var from = addNode(first)
+        while (at < line.length) {
+            val link = DIAGRAM_LINK.matchAt(line, at) ?: return null
+            val next = DIAGRAM_NODE.matchAt(line, link.range.last + 1) ?: return null
+            val to = addNode(next)
+            val label = (2..5).firstNotNullOfOrNull { link.groupValues[it].takeIf(String::isNotBlank) }.orEmpty()
+            edges += DiagramEdge(from, to, bidirectional = link.groupValues[1].isNotEmpty(), label = cleanText(label).first)
+            from = to
+            at = next.range.last + 1
         }
     }
     if (nodes.size < 2 || edges.isEmpty()) return null

@@ -410,7 +410,9 @@ sealed interface Segment {
     data class Table(val headers: List<String>, val rows: List<List<String>>) : Segment
 }
 
-private val FENCE_LINE = Regex("^\\s*(```+|~~~+)\\s*([\\w#+.-]*)\\s*$")
+/** A fence and its language; what some models add after it («title="Main.kt"», «:src/app.ts», «{1,2}») is no part of the code (UIR-03). */
+private val FENCE_LINE = Regex("^\\s*(```+|~~~+)\\s*([\\w#+.-]*)[^`~]*$")
+private val RULE_LINE = Regex("^ {0,3}(?:\\*{3,}|-{3,}|_{3,})\\s*$")
 private val LIST_LINE = Regex("^\\s*([-*+]|\\d{1,9}[.)])\\s")
 private val TOP_HEADING = Regex("^ {0,3}#{1,6}(\\s.*)?$")
 
@@ -510,6 +512,13 @@ fun proseBlocks(text: String): List<String> {
             // A quote that starts right after other text; lazy continuation lines stay in the quote.
             val newQuote = line.trimStart().startsWith('>') && !previous.trimStart().startsWith('>')
             if (heading || TOP_HEADING.matches(previous) || newList || newQuote) flush()
+        }
+        // A rule is a block of its own: the text right under it was drawn as part of the line, that is, not at all (UIR-01).
+        // «---» right under a paragraph makes that paragraph a heading, as Markdown has it.
+        if (!math && RULE_LINE.matches(line) && (current.isBlank() || !t.startsWith('-'))) {
+            flush()
+            blocks += line.trim()
+            continue
         }
         current.append(line).append('\n')
     }

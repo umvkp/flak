@@ -65,6 +65,18 @@ object ImageReferentResolver {
     private val words = Regex("[\\p{L}\\p{N}]+")
     private val noise = setOf("the", "a", "an", "one", "in", "with", "at", "from", "of", "to", "use", "make", "edit", "take", "that", "this", "photo", "image", "picture", "shot", "self", "selfie", "variant", "pose", "posture", "clothes", "clothing", "outfit", "latest", "previous", "and", "for", "show", "фото", "селфі", "той", "та", "те", "ту", "де", "цей", "цю", "це", "з", "із", "у", "в", "на", "від", "зроби", "поверни", "використай", "позу", "одяг", "варіант")
 
+    /** «останнє фото», "the previous shot", «кадр попередній»: the position stands by the picture's word. */
+    private val positionedPicture = listOf(latest, previous, penultimate).map { ordinalPicture(it) }
+
+    /**
+     * [hasTargetedReference] that is about a picture. «Останні», "latest" or «попередній» alone is said of news, prices and letters
+     * (RTE-01): without the picture's word it points at one only in a few words right after it ([afterImage]).
+     */
+    fun pointsAtPicture(text: String, afterImage: Boolean): Boolean =
+        fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) || ago.containsMatchIn(text) ||
+            deicticImage.containsMatchIn(text) || semanticCue.containsMatchIn(text) || positionedPicture.any { it.containsMatchIn(text) } ||
+            afterImage && hasTargetedReference(text) && text.trim().split(Regex("\\s+")).size <= 4
+
     fun hasTargetedReference(text: String): Boolean =
         fieldSource.containsMatchIn(text) || absoluteAfter.containsMatchIn(text) || absoluteBefore.containsMatchIn(text) || latest.containsMatchIn(text) || previous.containsMatchIn(text) || penultimate.containsMatchIn(text) || ago.containsMatchIn(text) || deicticImage.containsMatchIn(text) || semanticCue.containsMatchIn(text)
 

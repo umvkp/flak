@@ -656,7 +656,11 @@ constructor(
         // A slow Room lookup must not overwrite text entered after this chat was selected, or
         // apply an old chat's draft after the user has already switched to another chat.
         if (session.current.value != id) return
-        if (draftEditRevision == draftRevision) draft.value = c?.draft.orEmpty()
+        if (draftEditRevision == draftRevision) {
+            draft.value = c?.draft.orEmpty()
+            // Another chat's draft, not an echo of what was typed: the field takes it whatever it held before (CVM-01).
+            draftGeneration.update { it + 1 }
+        }
         if (attachmentEditRevision == attachmentRevision)
             attachments.value = c?.draftAttachments?.let(::decodeAttachments) ?: emptyList()
     }
@@ -1019,6 +1023,11 @@ constructor(
     private var tappedAt = 0L
 
     /** Global defaults with this chat's own settings on top (the chat wins). */
+    /** The settings of [c] itself when the user has opened another chat since. */
+    private suspend fun chatSettings(c: Conversation): ChatSettings =
+        if (c.id == session.current.value) chatSettings()
+        else ChatSettings.resolve(prefs.values.first(), c.config, canWeb = true, characterWeb = c.characterId?.let { characters.character(it)?.webSearch })
+
     private suspend fun chatSettings(): ChatSettings {
         val chat = session.current.value?.let { dao.conversation(it) }?.config ?: session.pending.value.config
         val requestedAt = tappedAt.takeIf { it > 0 && System.currentTimeMillis() - it < 60_000 } ?: System.currentTimeMillis()
@@ -1026,8 +1035,8 @@ constructor(
         return ChatSettings.resolve(prefs.values.first(), chat, state.value.canWeb, characterWeb = owner.first().takeIf { it.type == ConversationType.CHARACTER }?.webSearchAllowed).copy(requestedAt = requestedAt)
     }
 
-    private suspend fun textModel(): Pair<ProviderEntity, ModelEntity> {
-        model(ModelSlot.TEXT)?.let { return it }
+    private suspend fun textModel(chat: Conversation? = null): Pair<ProviderEntity, ModelEntity> {
+        model(ModelSlot.TEXT, chat)?.let { return it }
         // A provider is there, only no model is chosen (a new main chat with no default model, Pixel 10 rc.30): Send said «add a
         // provider», opened nothing and left the text in the field, and the main chat seemed not to work. The picker opens.
         if (dao.providers().first().isNotEmpty()) {
@@ -1049,11 +1058,11 @@ constructor(
     }
 
     /** Effective model via [dev.flak.ai.domain.context.ModelResolver]: conversation → owner → app default (MODEL-01: what the chat shows). */
-    private suspend fun model(slot: ModelSlot): Pair<ProviderEntity, ModelEntity>? {
+    private suspend fun model(slot: ModelSlot, chat: Conversation? = null): Pair<ProviderEntity, ModelEntity>? {
         // A chat not created yet: the model picked in it ([chooseModel] keeps it pending until the first message creates the chat).
         // Read only the global default, Send reopened the picker after every pick when no default was set (Pixel 10 6.0.0-rc.1,
         // 07:20: «вибираю модель і пишу текст але при відправці відкриває знову список моделей»).
-        val scope = scopeFor(session.current.value?.let { dao.conversation(it) })
+        val scope = scopeFor(chat ?: session.current.value?.let { dao.conversation(it) })
         // A scoped choice that is missing or unsupported fails at the call site: falling through sent a different model while
         // the UI showed the scoped one.
         val resolved =
@@ -1481,7 +1490,34 @@ constructor(
 
     private val sendMutex = Mutex()
 
-    fun send() = launch { sendMutex.withLock {
+    /**
+     * The chat the user acted in, fixed when they acted. The open chat was read again after each wait, and a voice message or a line
+     * went to whichever chat was open by then (CVM-02, CVM-03).
+     */
+    private class Origin(val target: Session.Target, val epoch: Long, val pending: Session.PendingChat)
+
+    private fun origin() = Origin(session.target(), session.selectionEpoch(), session.pending.value)
+
+    private fun stillOpen(from: Origin) = session.selectionEpoch() == from.epoch
+
+    /** The chat of [from] as it is stored; null while a new chat has no row yet. */
+    private suspend fun storedChat(from: Origin): Conversation? = when (val t = from.target) {
+        is Session.Target.Current -> dao.conversation(t.id)
+        is Session.Target.Pending -> t.chat.await()
+        else -> if (stillOpen(from)) session.current.value?.let { dao.conversation(it) } else null
+    }
+
+    /** The chat of [from], made now when it was a new one; null when it is gone: deleted, or a temporary chat that was left. */
+    private suspend fun chatFor(from: Origin): Conversation? = storedChat(from) ?: when {
+        from.target is Session.Target.Current -> null
+        stillOpen(from) -> ensureConversation()
+        from.target is Session.Target.None && !from.pending.incognito -> pendingConversation(from.pending).also { dao.save(it) }
+        else -> null
+    }
+
+    fun send() = origin().let { from -> launch { sendMutex.withLock {
+        // Another chat was opened while this tap waited its turn: its draft is not what was sent.
+        if (!stillOpen(from)) return@withLock
         tappedAt = System.currentTimeMillis()
         val text = draft.value
         val files = attachments.value
@@ -1521,26 +1557,36 @@ constructor(
         else null
         var saved = false
         try {
-            saved = sendNow(text, files, sent)
+            saved = sendNow(text, files, sent, from)
         } finally {
             // Not sent (no model chosen, a model without vision, an error): the text comes back to the
             // composer unless something was typed meanwhile, and the shown message goes.
             if (sent != null && !saved) {
                 pendingTurn.value?.takeIf { it.message.id == sent.id }?.let { pendingTurn.compareAndSet(it, null) }
-                if (draft.value.isEmpty() && attachments.value.isEmpty()) {
+                val home = storedChat(from)
+                if (!stillOpen(from)) {
+                    // The user is in another chat by now: the text waits where it was written.
+                    if (home != null && home.draft.let { it.isBlank() || it == text }) {
+                        dao.draft(home.id, text)
+                        if (files.isNotEmpty()) dao.draftAttachments(home.id, encodeAttachments(files))
+                    }
+                } else if (draft.value.isEmpty() && attachments.value.isEmpty()) {
                     draftEditRevision++
                     draft.value = text
                     draftGeneration.update { it + 1 }
                     attachmentEditRevision++
                     attachments.value = files
+                    // Kept like typed text, so closing FlaK does not lose it.
+                    home?.let { dao.draft(it.id, text) }
                 }
             }
         }
-    } }
+    } } }
 
     /** VOICE-01: how long the voice message being recorded has run, or null when none is. */
     val recordingMs = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
     private var recorder: dev.flak.ai.domain.voice.VoiceRecorder? = null
+    private var recordedIn: Origin? = null
     private var recordingTicker: kotlinx.coroutines.Job? = null
 
     /** Starts a voice message (RECORD_AUDIO is the screen's to ask for first). */
@@ -1549,6 +1595,7 @@ constructor(
         val r = dev.flak.ai.domain.voice.VoiceRecorder(context)
         if (!r.start()) { notices.post(str(R.string.chat_vm_voice_mic_unavailable)); return }
         recorder = r
+        recordedIn = origin()
         val started = android.os.SystemClock.elapsedRealtime()
         recordingMs.value = 0
         recordingTicker = viewModelScope.launch {
@@ -1573,12 +1620,13 @@ constructor(
     /** The recording ends and goes as a voice message. */
     fun finishVoice() = launch {
         val r = recorder ?: return@launch
+        val from = recordedIn ?: origin()
         recorder = null
         recordingTicker?.cancel()
         recordingMs.value = null
         val recording = withContext(kotlinx.coroutines.Dispatchers.IO) { r.stop() }
         if (recording == null) { notices.post(str(R.string.chat_vm_voice_too_short)); return@launch }
-        sendVoice(recording).join()
+        sendVoice(recording, from).join()
     }
 
     /**
@@ -1586,45 +1634,40 @@ constructor(
      * speech recognizer heard them. A model that hears audio gets the recording; any other gets the words (Context). With no words
      * and no model to hear it, nothing is sent and the user is told which model it is.
      */
-    fun sendVoice(recording: dev.flak.ai.domain.voice.VoiceRecording) = launch { sendMutex.withLock {
+    fun sendVoice(recording: dev.flak.ai.domain.voice.VoiceRecording) = sendVoice(recording, origin())
+
+    private fun sendVoice(recording: dev.flak.ai.domain.voice.VoiceRecording, from: Origin) = launch {
         var saved = false
         try {
-            val chat = when (val t = session.target()) {
-                is Session.Target.Current -> dao.conversation(t.id)
-                is Session.Target.Pending -> t.chat.await()
-                else -> null
-            }
+            val chat = storedChat(from)
             if (chat?.config?.chooseModel == true && chat.modelOverride.isBlank()) {
                 notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
                 _effects.tryEmit(ChatEffect.PickModel)
-                return@withLock
+                return@launch
             }
-            val target = textModel()
+            val target = textModel(chat)
             val hears = models.info(target.second).capabilities.audio
             val words = dev.flak.ai.domain.voice.VoiceTranscription.transcribe(context, recording)
             if (!hears && words == null) {
                 notices.post(str(R.string.chat_vm_voice_not_understood_named, target.second.name), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
-                return@withLock
+                return@launch
             }
-            saved = sendChat(words.orEmpty(), emptyList(), voice = recording)
+            // Only the sending waits its turn: while the words were being recognized, no other message could go.
+            saved = sendMutex.withLock { sendChat(words.orEmpty(), emptyList(), voice = recording, from = from) }
         } finally {
             withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
                 recording.pcm.delete()
                 if (!saved) recording.wav.delete()
             }
         }
-    } }
+    }
 
     /** True when [sent] (the message already shown) was saved. */
-    private suspend fun sendNow(text: String, files: List<Attachment>, sent: Message?): Boolean {
+    private suspend fun sendNow(text: String, files: List<Attachment>, sent: Message?, from: Origin): Boolean {
         // No model chosen in a chat that needs one: nothing is sent and nothing is saved; the draft stays.
         // The chat a message goes to, as ensureConversation finds it (a character's chat still opening
         // included): read before that, the global model stood in for the one the user had not chosen.
-        val target = when (val t = session.target()) {
-            is Session.Target.Current -> dao.conversation(t.id)
-            is Session.Target.Pending -> t.chat.await()
-            else -> null
-        }
+        val target = storedChat(from)
         if (target?.config?.chooseModel == true && target.modelOverride.isBlank()) {
             notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
             _effects.tryEmit(ChatEffect.PickModel)
@@ -1648,7 +1691,7 @@ constructor(
         if (videoAsked && characterChat && !characterVideoOff() && MediaModule.VIDEO.enabled(prefs.values.first()) && !videoModelUsable()) return false
         val requestedMode = if (videoAsked && !characterChat) ComposerMode.VIDEO else mode.value
         when (requestedMode) {
-            ComposerMode.CHAT -> return sendChat(text, files, sent)
+            ComposerMode.CHAT -> return sendChat(text, files, sent, from = from)
             ComposerMode.IMAGE -> sendImage(text, files)
             ComposerMode.VIDEO -> sendVideo(text, files)
             ComposerMode.AUDIO -> sendAudio(text)
@@ -1874,18 +1917,18 @@ constructor(
     }
 
     /** True when the message was saved. [sent]: the message shown at the tap (its id and time are kept). */
-    private suspend fun sendChat(text: String, files: List<Attachment>, sent: Message? = null, voice: dev.flak.ai.domain.voice.VoiceRecording? = null): Boolean {
+    private suspend fun sendChat(text: String, files: List<Attachment>, sent: Message? = null, voice: dev.flak.ai.domain.voice.VoiceRecording? = null, from: Origin): Boolean {
         if (files.isEmpty() && isClearCommand(text)) { clearContext(); return false }
         // «@агент» / «@персонаж»: kept on the user turn, so the engine and Retry see the same one.
         // The chat's own agent or character needs no mention (mentionCandidates leaves it out).
         val mention = dev.flak.ai.domain.Mentions.find(text, mentionCandidates.first())
         // In a shared chat each member speaks with her own model (RoomEngine); an agent named with «@» answers as anywhere.
-        val currentConv = session.current.value?.let { dao.conversation(it) }
+        val currentConv = storedChat(from)
         val roomChat = currentConv?.kind == ConversationType.ROOM
         val agentTarget = mention?.takeIf { it.type == dev.flak.ai.domain.Mention.AGENT }
             ?.let { m -> dao.agent(m.id)?.takeIf { dev.flak.ai.domain.Mentions.agentAllowedIn(it, currentConv?.projectId) }?.let { agentModel(it.id) } }
-        val target = agentTarget ?: if (roomChat) null else textModel()
-        val c = ensureConversation()
+        val target = agentTarget ?: if (roomChat) null else textModel(currentConv)
+        val c = chatFor(from) ?: return false
         // The shown message belongs to this chat from now on (it was shown before the chat existed).
         if (sent != null) pendingTurn.value?.takeIf { it.message.id == sent.id && it.chat != c.id }?.let { pendingTurn.compareAndSet(it, it.copy(chat = c.id)) }
         // In a shared chat the member typing finishes her line and the room answers the user after it (RoomEngine, ROOM-10).
@@ -1936,7 +1979,7 @@ constructor(
             pendingTurn.value?.takeIf { it.message.id == sent?.id }?.let {
                 pendingTurn.compareAndSet(it, it.copy(replyId = null, reply = null, pendingCharacterReply = false))
             }
-            rooms?.userSpoke(c.id, chatSettings())
+            rooms?.userSpoke(c.id, chatSettings(c))
         } else {
             // The reply is written under the «Пише…» row already shown (UI-23); the row goes when the turn ends without it.
             val turn = pendingTurn.value?.takeIf { sent != null && it.message.id == sent.id && agentTarget == null }
@@ -1949,7 +1992,7 @@ constructor(
                 pendingTurn.compareAndSet(turn, turn.copy(chat = c.id))
             }
             val job = engine.generate(dao.conversation(c.id) ?: c, target.first, target.second,
-                chatSettings().copy(answerId = replyId))
+                chatSettings(c).copy(answerId = replyId))
             val clearReply = {
                 pendingTurn.value?.takeIf { it.message.id == sent?.id }?.let {
                     pendingTurn.compareAndSet(it, it.copy(replyId = null, reply = null, pendingCharacterReply = false))
