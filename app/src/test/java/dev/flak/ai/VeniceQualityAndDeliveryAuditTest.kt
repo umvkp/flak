@@ -420,7 +420,7 @@ class VeniceQualityAndDeliveryAuditTest {
         val or = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
         val textModel = dao.catalog(or.id).first { it.id == "anthropic/claude-opus-5.5" }
         val chat = Conversation.main().also { dao.save(it) }
-        dao.save(Message(conversationId = chat.id, role = "user", text = "draw a mountain lake", created = 1_000L))
+        dao.save(Message(conversationId = chat.id, role = "user", text = "Порадь, чим прикрасити вітальню", created = 1_000L))
         val job = engine.generate(chat, or, textModel, ChatSettings.resolve(prefs.values.first(), ChatConfig(), canWeb = false))!!
         kotlinx.coroutines.withTimeout(20_000) {
             while (TestServer.requests.none { it.path.orEmpty().contains("/chat/completions") && it.body.clone().readUtf8().contains("\"role\":\"tool\"") }) kotlinx.coroutines.delay(20)

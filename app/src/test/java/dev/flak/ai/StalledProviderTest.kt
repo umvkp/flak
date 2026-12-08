@@ -182,9 +182,9 @@ class StalledProviderTest {
     @Test
     fun aFinishedReplyIsFinishedThoughTheConnectionStaysOpen() {
         serve {
-            val whole = TestServer.sse(Fixtures.chunk("Уся відповідь"), Fixtures.finish(), "[DONE]")
-            // More is announced than is ever sent: the stream has no end of its own.
-            whole.setHeader("Content-Length", whole.getBody()!!.size + 1_000)
+            val whole = listOf(Fixtures.chunk("Уся відповідь"), Fixtures.finish(), "[DONE]").joinToString("") { "data: $it\n\n" }
+            // After the end of the reply the server holds the connection with a tail it sends a minute later.
+            MockResponse().setHeader("Content-Type", "text/event-stream").setBody(whole + ": bye\n\n").throttleBody(whole.toByteArray().size.toLong(), 60, TimeUnit.SECONDS)
         }
         val (reply, _) = send(Conversation.main().also { runBlocking { dao.save(it) } }, "Привіт")
         assertEquals("Completed", reply.status)
