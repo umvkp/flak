@@ -774,7 +774,8 @@ class AppUiTest {
         compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("Character 7 нова")
         fun newChat() {
             compose.onNodeWithContentDescription("Ще").performClick()
-            compose.onNodeWithText("Новий чат").performClick()
+            // The drawer behind the screen has a «Новий чат» of its own.
+            compose.onAllNodesWithText("Новий чат").onLast().performClick()
         }
         newChat()
         seen("Вийти без збереження?")

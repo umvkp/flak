@@ -24,6 +24,9 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Where the camera writes a photo until it is attached (cache; `paths.xml`). */
+internal const val CAMERA_DIR = "camera"
+
 enum class ComposerMode(@StringRes val labelRes: Int) {
     CHAT(R.string.chat_mode_chat),
     IMAGE(R.string.chat_mode_image),
@@ -828,6 +831,15 @@ constructor(
      */
     fun attach(uri: Uri) = launch {
         attaching.value = attachesRunning.incrementAndGet() > 0
+        try { attachCopy(uri) } finally {
+            // The camera wrote its photo for this attachment alone; FlaK keeps its own copy (CVM-18).
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf { it.canonicalFile.parentFile == File(context.cacheDir, CAMERA_DIR).canonicalFile }?.delete()
+            }
+        }
+    }
+
+    private suspend fun attachCopy(uri: Uri) {
         try {
             val conversation = ensureConversation()
             var library: LibraryItem? = null
@@ -940,7 +952,7 @@ constructor(
                 notices.post(str(R.string.chat_vm_too_many_images, MAX_IMAGES, item.name))
                 withContext(Dispatchers.IO) { File(item.value.substringAfter('|')).delete() }
                 library?.let { dao.delete(it) }
-                return@launch
+                return
             }
             if (item.isImage && mode.value == ComposerMode.CHAT && state.value.model?.info?.capabilities?.vision == false)
                 notices.post(str(R.string.chat_vm_model_no_vision), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }

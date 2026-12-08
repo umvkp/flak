@@ -107,7 +107,10 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> uris.forEach(vm::attach) }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatViewModel.MAX_IMAGES)) { uris -> uris.forEach(vm::attach) }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let { vm.attach(it.toUri()) } }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val taken = cameraUri?.let { File(context.cacheDir, "$CAMERA_DIR/${it.toUri().lastPathSegment?.substringAfterLast('/')}") }
+        if (ok && taken != null) vm.attach(android.net.Uri.fromFile(taken)) else taken?.delete()
+    }
     val voice =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { spoken ->
@@ -131,7 +134,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
             onSend = vm::send,
             onStop = vm::stop,
             onAttachCamera = {
-                val file = File(context.filesDir, "media/${uid()}.jpg").apply { parentFile!!.mkdirs() }
+                val file = File(context.cacheDir, "$CAMERA_DIR/${uid()}.jpg").apply { parentFile!!.mkdirs() }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                 cameraUri = uri.toString()
                 runCatching { camera.launch(uri) }
