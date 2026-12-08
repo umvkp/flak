@@ -31,30 +31,34 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Singleton
 class ActivityBridge @Inject constructor(@ApplicationContext private val context: Context) {
-    private var activity = WeakReference<ComponentActivity>(null)
+    /** FlaK's windows in the order they opened: «Поділитися» opens a second one over the first (BGA-01). */
+    private val windows = java.util.concurrent.CopyOnWriteArrayList<WeakReference<ComponentActivity>>()
     private val keys = AtomicInteger()
 
+    /** The newest window still open. */
+    private val activity: ComponentActivity? get() = windows.lastOrNull { it.get()?.isFinishing == false }?.get()
+
     fun attach(a: ComponentActivity) {
-        activity = WeakReference(a)
+        windows.removeIf { it.get() == null || it.get() === a }
+        windows += WeakReference(a)
     }
 
     fun detach(a: ComponentActivity) {
-        if (activity.get() === a) activity = WeakReference(null)
-        // Results registered on a destroyed Activity never arrive; release the waiting tool calls.
+        windows.removeIf { it.get() == null || it.get() === a }
+        // Results registered on a destroyed Activity never arrive; release the tool calls waiting on it.
         synchronized(waiting) {
-            waiting.forEach { it.completeExceptionally(ActivityGone()) }
-            waiting.clear()
+            waiting.filterValues { it === a }.keys.forEach { it.completeExceptionally(ActivityGone()); waiting -= it }
         }
     }
 
     private class ActivityGone : Exception("Activity closed before the result arrived")
 
-    private val waiting = mutableSetOf<CompletableDeferred<*>>()
+    private val waiting = mutableMapOf<CompletableDeferred<*>, ComponentActivity>()
 
-    fun window(): android.view.Window? = activity.get()?.takeIf { !it.isFinishing }?.window
+    fun window(): android.view.Window? = activity?.window
 
     val hasActivity: Boolean
-        get() = activity.get()?.isFinishing == false
+        get() = activity != null
 
     /** Tests answer a launched contract here (a unit test has no Activity to launch the camera on); null launches as usual. */
     internal var answer: ((ActivityResultContract<*, *>, Any?) -> Any?)? = null
@@ -64,11 +68,11 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
         @Suppress("UNCHECKED_CAST")
         answer?.let { return it(contract, input) as O? }
         // No visible UI: nothing to launch (checked before touching the main thread).
-        if (activity.get()?.takeIf { !it.isFinishing } == null) return null
+        if (activity == null) return null
         return withContext(Dispatchers.Main) {
-            val a = activity.get()?.takeIf { !it.isFinishing } ?: return@withContext null
+            val a = activity ?: return@withContext null
             val result = CompletableDeferred<O>()
-            synchronized(waiting) { waiting += result }
+            synchronized(waiting) { waiting[result] = a }
             val launcher = a.activityResultRegistry.register("flak-action-${keys.incrementAndGet()}", contract) { result.complete(it) }
             try {
                 launcher.launch(input)
@@ -94,7 +98,7 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
 
     /** Starts an external screen (dialer, clock, maps…). Uses the Activity when visible. */
     fun start(intent: Intent) {
-        val a = activity.get()?.takeIf { !it.isFinishing }
+        val a = activity
         if (a != null) a.startActivity(intent) else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

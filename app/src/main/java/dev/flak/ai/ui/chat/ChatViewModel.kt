@@ -1592,6 +1592,12 @@ constructor(
     /** Starts a voice message (RECORD_AUDIO is the screen's to ask for first). */
     fun startVoice() {
         if (recorder != null) return
+        // Asked before anything is said: after the recording it cost the user the recording (CVM-08).
+        if (state.value.conversation?.let { it.config.chooseModel && it.modelOverride.isBlank() } == true) {
+            notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
+            _effects.tryEmit(ChatEffect.PickModel)
+            return
+        }
         val r = dev.flak.ai.domain.voice.VoiceRecorder(context)
         if (!r.start()) { notices.post(str(R.string.chat_vm_voice_mic_unavailable)); return }
         recorder = r
@@ -2239,8 +2245,7 @@ constructor(
             dev.flak.ai.domain.research.ResearchConfig.preset(depth).copy(
                 autoStart = s["researchAutoStart"] == "true",
                 useProjectFiles = scope.project != null && s["researchProjectFiles"] != "false",
-                parallelFetches = s["researchParallelism"]?.toIntOrNull()?.coerceIn(1, 12) ?: 4,
-            )
+            ).limitedBy(s)
         dao.save(Message(conversationId = c.id, role = "user", text = question, meta = JSONObject().put("mode", "research").toString()))
         consumeDraft(c, question)
         // Deep Research started from an Agent's own chat is driven by that Agent (its instructions,
@@ -2350,6 +2355,8 @@ constructor(
         val history = dao.history(c.id)
         val idx = history.indexOfFirst { it.id == message.id }
         val removed = if (idx >= 0) history.drop(idx) else history.filter { it.created >= message.created }
+        // Her video renders beside the chat: removed with the rest, it went on, was paid for and came back (ENG-01).
+        if (removed.any { runCatching { JSONObject(it.meta).optBoolean("ownVideo") }.getOrDefault(false) }) engine.cancelAndJoin(dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id))
         c.characterId?.let { id -> continuity.forgetReplies(id, removed) }
         if (idx >= 0) removed.forEach { dao.delete(it) } else dao.deleteFrom(c.id, message.created)
         removed.forEach { m ->

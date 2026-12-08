@@ -125,6 +125,7 @@
     <string name="e9_settings_research_timeout">Timeout, minutes</string>
     <string name="e9_settings_research_cost_estimate">Estimated maximum cost of one research run: ≈ $%1$s (token budget %2$d × %3$s prices). Actual cost is in the “Usage” section.</string>
     <string name="e9_settings_research_cost_unavailable">Cost estimate unavailable: the provider doesn’t publish prices for the selected model.</string>
+    <string name="e9_settings_research_no_limit">An empty field sets no limit: the chosen depth decides. Set a token budget to see the maximum cost.</string>
     <string name="e9_settings_search_key_saved_label">Search API key · saved %1$s</string>
     <string name="e9_settings_search_key_label">Search API key</string>
     <string name="e9_settings_save_key">Save key</string>

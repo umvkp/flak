@@ -116,7 +116,7 @@ constructor(
         act {
             val (provider, model) = models.selected(ModelSlot.RESEARCH) ?: models.selected(ModelSlot.TEXT) ?: error(dev.flak.ai.data.AppLanguageSettings.text(context, R.string.rs_choose_model))
             // Research started from this screen has no project, so only the web is searched.
-            val config = ResearchConfig.preset(depth).copy(autoStart = autoStart, useProjectFiles = false, instructions = instructions.trim())
+            val config = ResearchConfig.preset(depth).copy(autoStart = autoStart, useProjectFiles = false, instructions = instructions.trim()).limitedBy(prefs.values.first())
             open(service.create(question.trim(), provider, model, config, null).id)
         }
 

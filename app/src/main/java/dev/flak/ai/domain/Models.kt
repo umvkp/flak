@@ -464,16 +464,19 @@ enum class NetStage {
 /**
  * Reads server-sent events line by line and hands each event to [consume] as soon as its blank
  * line arrives (nothing is accumulated across events). [onLine] sees every raw line, including
- * keep-alive comments such as ": OPENROUTER PROCESSING".
+ * keep-alive comments such as ": OPENROUTER PROCESSING". Nothing is read after the event [isLast] names: a server may hold the
+ * connection open after the end of the reply (NET-06).
  */
-fun readSse(reader: BufferedReader, onLine: (String) -> Unit = {}, consume: (String) -> Unit) {
+fun readSse(reader: BufferedReader, onLine: (String) -> Unit = {}, isLast: (String) -> Boolean = { false }, consume: (String) -> Unit) {
     val data = mutableListOf<String>()
     while (true) {
         val line = reader.readLine() ?: break
         onLine(line)
         if (line.isEmpty()) {
             if (data.isNotEmpty()) {
-                consume(data.joinToString("\n"))
+                val event = data.joinToString("\n")
+                consume(event)
+                if (isLast(event)) return
                 data.clear()
             }
         } else if (line.startsWith("data:")) data += line.substring(5).removePrefix(" ")

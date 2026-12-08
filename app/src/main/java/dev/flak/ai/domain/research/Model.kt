@@ -87,6 +87,16 @@ data class ResearchConfig(
             .put("excludedDomains", JSONArray(excludedDomains)).put("instructions", instructions).put("plannerModel", plannerModel)
             .put("readerModel", readerModel).put("synthesisModel", synthesisModel).put("fallbackModel", fallbackModel)
 
+    /**
+     * The limits of Settings → Дослідження. They were shown with a «maximum cost» and read by nothing (SCR-06). A limit only lowers what the
+     * depth allows; one the user never set changes nothing.
+     */
+    fun limitedBy(settings: Map<String, String>): ResearchConfig {
+        fun limit(key: String, own: Int): Int = settings[key]?.toIntOrNull()?.takeIf { it > 0 }?.let { if (own > 0) minOf(own, it) else it } ?: own
+        return copy(maxWaves = limit("researchSteps", maxWaves), maxSources = limit("maxSources", maxSources), maxTokens = limit("researchBudget", maxTokens),
+            maxRuntimeMinutes = limit("researchTimeout", maxRuntimeMinutes), parallelFetches = limit("researchParallelism", parallelFetches).coerceIn(1, 12))
+    }
+
     companion object {
         fun preset(depth: ResearchDepth, base: ResearchConfig = ResearchConfig()): ResearchConfig =
             when (depth) {

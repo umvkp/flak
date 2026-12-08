@@ -401,7 +401,7 @@ class VeniceQualityAndDeliveryAuditTest {
         assertEquals(completed.images, afterStop.images)
     }
 
-    /** ENG-03 (audit 9.5.0): Stop while the model still wrote under a delivered picture added a «stopped» card whose Retry paid for another. */
+    /** Stop while the model still writes under a delivered picture keeps the picture and offers no paid Retry of it. */
     @Test
     fun stopUnderADeliveredPictureIsNoFailedPicture() = runBlocking {
         TestServer.handler = { r ->

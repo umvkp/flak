@@ -357,6 +357,7 @@ constructor(
             }
             rooms?.stop(c.id)
             engine.cancelAndJoin(c.id)
+            engine.cancelAndJoin(dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id))
             // Photo metadata and open topics have no foreign key to the chat: they go with it, in one
             // transaction (three separate writes left them behind when interrupted). The owner stays.
             dao.deleteChat(c.id)

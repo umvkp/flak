@@ -2717,7 +2717,7 @@ constructor(
         val stepUsage = JSONObject()
         try { client
             .chat(activeProvider, request)
-            .idleTimeout(streamIdleTimeout)
+            .idleTimeout(if (request.stream) streamIdleTimeout else dev.flak.ai.network.WHOLE_REPLY_TIMEOUT)
             .retryWhen { cause, attempt ->
                 // Only when the connection could not be opened and nothing arrived yet.
                 val retry = cause is ChatTransportFailure && !cause.requestMayHaveStarted && text.isEmpty() && calls.isEmpty() && connectPhase(cause) && attempt < networkRetryDelays.size
@@ -2798,7 +2798,7 @@ constructor(
                 answer = answer.copy(model = nextModel.id, provider = nextProvider.name)
                 dao.save(Message(conversationId = conversationId, role = "tool", text = toolRecord("fallback", "${nextProvider.name} / ${nextModel.id}", n.kind.title, "done")))
                 dev.flak.ai.domain.background.JobLog.event("MODEL_FALLBACK", jobId, "step=${step + 1} model=${nextModel.id} kind=${n.kind.name}")
-                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, options = options, info = activeInfo)).idleTimeout(streamIdleTimeout))
+                emitAll(client.chat(activeProvider, request.copy(model = activeModel.id, messages = messages, tools = tools, options = options, info = activeInfo)).idleTimeout(if (request.stream) streamIdleTimeout else dev.flak.ai.network.WHOLE_REPLY_TIMEOUT))
             }
             .collect { event ->
                 when (event) {

@@ -1,5 +1,6 @@
 package dev.flak.ai.domain.research
 
+import kotlinx.coroutines.flow.first
 import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.Research
 import dev.flak.ai.domain.ToolCall
@@ -24,6 +25,7 @@ constructor(
     private val dao: LumaDao,
     private val rdao: ResearchDao,
     private val models: ModelResolver,
+    private val prefs: dev.flak.ai.data.Preferences,
 ) {
     companion object {
         const val START = "start_research"
@@ -59,7 +61,7 @@ constructor(
                 val target = models.research(scope) ?: models.text(scope) ?: error("No research or text model configured")
                 val depth = runCatching { ResearchDepth.valueOf(a.optString("depth", "STANDARD").uppercase()) }.getOrDefault(ResearchDepth.STANDARD)
                 // The agent asked explicitly, so the plan starts without a separate approval step.
-                val config = ResearchConfig.preset(depth).copy(autoStart = true, useProjectFiles = scope.project != null, instructions = a.optString("instructions").trim())
+                val config = ResearchConfig.preset(depth).copy(autoStart = true, useProjectFiles = scope.project != null, instructions = a.optString("instructions").trim()).limitedBy(prefs.values.first())
                 val r = service.create(question, target.provider, target.model, config, scope.project?.id, conversationId = scope.conversation.id)
                 JSONObject().put("id", r.id).put("status", ResearchStatus.of(r.state).name).put("note", "Research runs in the background; call check_research_status later.").toString()
             }

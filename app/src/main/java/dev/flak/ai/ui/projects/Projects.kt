@@ -145,6 +145,7 @@ constructor(
     fun delete(done: () -> Unit) = launch {
         dao.projectConversations(id).forEach {
             engine.cancelAndJoin(it.id)
+            engine.cancelAndJoin(dev.flak.ai.domain.ChatEngine.ownVideoKey(it.id))
             if (session.current.value == it.id) session.open(null)
         }
         repository.delete(id)

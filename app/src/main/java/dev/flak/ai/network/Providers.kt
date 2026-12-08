@@ -134,6 +134,13 @@ data class ConnectionStep(val kind: Kind, val ok: Boolean?, val detail: String =
 
 fun dialect(p: ProviderEntity) = Dialect.of(p.protocol, p.baseUrl)
 
+/** The event after which a streamed reply has nothing more: OpenAI's `[DONE]`, Anthropic's `message_stop`. */
+private fun endsReply(event: String) = event.trim() == "[DONE]" || event.length < 200 && MESSAGE_STOP.containsMatchIn(event)
+private val MESSAGE_STOP = Regex("\"type\"\\s*:\\s*\"message_stop\"")
+
+/** How long a reply asked for whole (no streaming) may take: nothing arrives before its end (ENG-05). */
+internal val WHOLE_REPLY_TIMEOUT = kotlin.time.Duration.parse("10m")
+
 @Singleton
 class ProviderClient
 @Inject
@@ -861,6 +868,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                 // OkHttp's automatic reconnect can replay a POST without exposing whether the
                 // provider received it. The engine owns only the provably pre-send retry case.
                 val call = noRetryHttp.newBuilder()
+                    .apply { if (!request.stream) readTimeout(WHOLE_REPLY_TIMEOUT.inWholeMilliseconds, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     .eventListener(NetworkStages({ trySend(StreamEvent.Network(it)) }) { requestMayHaveStarted.set(true) })
                     .build().newCall(req)
                 val start = System.currentTimeMillis()
@@ -914,7 +922,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
                                         diagnostic.append(raw.take(20000))
                                         parser.accept(raw).forEach { trySend(it) }
                                     } else {
-                                        readSse(res.body!!.charStream().buffered(), onLine = { activity() }) { raw ->
+                                        readSse(res.body!!.charStream().buffered(), onLine = { activity() }, isLast = ::endsReply) { raw ->
                                             if (diagnostic.length < 30000) diagnostic.append(raw).append('\n')
                                             parser.accept(raw).forEach { trySend(it) }
                                         }

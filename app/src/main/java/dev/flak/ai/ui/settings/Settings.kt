@@ -876,11 +876,11 @@ private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsVi
     }
     item {
         SettingsGroup(stringResource(R.string.e9_settings_research_params), footer = researchCostEstimate(settings, vm)) {
-            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_steps), "researchSteps", settings, vm, "6", number = true) }
-            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_sources), "maxSources", settings, vm, "12", number = true) }
-            SettingsField { SettingText(stringResource(R.string.e9_settings_research_parallel), "researchParallelism", settings, vm, "2", number = true) }
-            SettingsField { SettingText(stringResource(R.string.e9_settings_research_budget), "researchBudget", settings, vm, "32000", number = true, hint = stringResource(R.string.e9_settings_research_budget_hint)) }
-            SettingsField { SettingText(stringResource(R.string.e9_settings_research_timeout), "researchTimeout", settings, vm, "15", number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_steps), "researchSteps", settings, vm, number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_max_sources), "maxSources", settings, vm, number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_parallel), "researchParallelism", settings, vm, number = true) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_budget), "researchBudget", settings, vm, number = true, hint = stringResource(R.string.e9_settings_research_budget_hint)) }
+            SettingsField { SettingText(stringResource(R.string.e9_settings_research_timeout), "researchTimeout", settings, vm, number = true) }
         }
     }
 }
@@ -889,7 +889,8 @@ private fun LazyListScope.research(settings: Map<String, String>, vm: SettingsVi
 private fun researchCostEstimate(settings: Map<String, String>, vm: SettingsViewModel): String {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val info = catalog.find { it.ref == (settings[ModelSlot.RESEARCH.key]?.takeIf { it.isNotBlank() } ?: settings[ModelSlot.TEXT.key]) }?.info
-    val budget = settings["researchBudget"]?.toIntOrNull() ?: 32000
+    // Without a budget nothing but the depth limits the research: no «maximum cost» is promised.
+    val budget = settings["researchBudget"]?.toIntOrNull()?.takeIf { it > 0 } ?: return stringResource(R.string.e9_settings_research_no_limit)
     val price = info?.pricing?.let { p -> if (p.prompt != null && p.completion != null) (p.prompt * 0.8 + p.completion * 0.2) * budget else null }
     return if (price != null) stringResource(R.string.e9_settings_research_cost_estimate, "%.3f".format(price), budget, info?.name.orEmpty())
         else stringResource(R.string.e9_settings_research_cost_unavailable)

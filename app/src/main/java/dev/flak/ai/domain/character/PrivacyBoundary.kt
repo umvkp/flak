@@ -48,8 +48,9 @@ object ToolPrivacyBoundary {
      * The texts of this turn by trust. [request]: the user's current message. [private]: what the
      * model saw of the character's context (system context, earlier turns). [trusted]: user-authored
      * turns — addresses named there are the user's. [untrusted]: tool results and fetched pages.
+     * [saved]: the character's own context alone (saved contacts), without her replies.
      */
-    data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>)
+    data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>, val saved: List<String> = private)
 
     /**
      * [Sources] from the request as the model received it. Tool results are untrusted whatever
@@ -77,7 +78,9 @@ object ToolPrivacyBoundary {
         val trusted = all.filter { it.optString("role") == "user" && authored(it) }.map(::text)
         val untrusted = all.filter { it.optString("role") == "tool" || shown(it) }.map { m -> m.opt("content")?.toString().orEmpty() } +
             all.filter { it.optString("role") == "user" }.flatMap { m -> parts(m).orEmpty().filter(::toolResult).mapNotNull { p -> p.opt("content")?.toString() } }
-        return Sources(request, private, trusted, untrusted)
+        // Her replies are no source of an address: she repeats one a page planted, and it was trusted from then on (Z3-02).
+        val saved = all.filter { it.optString("role") == "system" && authored(it) }.map(::text)
+        return Sources(request, private, trusted, untrusted, saved)
     }
 
     fun check(tool: String, arguments: String, sources: Sources): Decision {
@@ -148,7 +151,7 @@ object ToolPrivacyBoundary {
         val d = destination.lowercase().removePrefix("www.")
         val digits = d.filter(Char::isDigit)
         val pattern = if (d.isNotBlank()) Regex("(?<![\\p{L}\\p{N}._-])${Regex.escape(d)}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])", RegexOption.IGNORE_CASE) else null
-        return (sources.trusted + sources.private).any { t ->
+        return (sources.trusted + sources.saved).any { t ->
             (pattern != null && pattern.containsMatchIn(t)) || (digits.length >= 7 && t.filter(Char::isDigit).contains(digits))
         }
     }

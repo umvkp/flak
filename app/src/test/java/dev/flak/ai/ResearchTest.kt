@@ -43,4 +43,15 @@ class ResearchTest {
         )
         assertEquals(StreamEvent.Done, events.last())
     }
+
+    /** SCR-06 (audit 9.5.0): the limits of Settings → Дослідження were read by nothing. They only lower what the depth allows. */
+    @Test
+    fun theLimitsOfTheSettingsBindAResearch() {
+        val deep = dev.flak.ai.domain.research.ResearchConfig.preset(dev.flak.ai.domain.research.ResearchDepth.DEEP)
+        assertEquals("nothing set, nothing changed", deep, deep.limitedBy(emptyMap()))
+        val limited = deep.limitedBy(mapOf("researchSteps" to "2", "maxSources" to "10", "researchBudget" to "5000", "researchTimeout" to "5", "researchParallelism" to "1"))
+        assertEquals(listOf(2, 10, 5000, 5, 1), listOf(limited.maxWaves, limited.maxSources, limited.maxTokens, limited.maxRuntimeMinutes, limited.parallelFetches))
+        val quick = dev.flak.ai.domain.research.ResearchConfig.preset(dev.flak.ai.domain.research.ResearchDepth.QUICK)
+        assertEquals("a limit never widens a quick research", 1, quick.limitedBy(mapOf("researchSteps" to "6")).maxWaves)
+    }
 }

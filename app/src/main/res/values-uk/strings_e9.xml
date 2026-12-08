@@ -118,6 +118,7 @@
     <string name="e9_settings_research_timeout">Тайм-аут, хвилин</string>
     <string name="e9_settings_research_cost_estimate">Орієнтовна максимальна вартість одного дослідження: ≈ $%1$s (бюджет токенів %2$d × ціни %3$s). Фактична вартість — у розділі «Використання».</string>
     <string name="e9_settings_research_cost_unavailable">Оцінка вартості недоступна: провайдер не публікує ціни для вибраної моделі.</string>
+    <string name="e9_settings_research_no_limit">Порожнє поле не обмежує: вирішує обрана глибина. Задайте бюджет токенів, щоб побачити максимальну вартість.</string>
     <string name="e9_settings_search_key_saved_label">API-ключ пошуку · збережено %1$s</string>
     <string name="e9_settings_search_key_label">API-ключ пошуку</string>
     <string name="e9_settings_save_key">Зберегти ключ</string>
