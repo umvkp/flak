@@ -1,5 +1,9 @@
 package dev.flak.ai
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.*
 import dev.flak.ai.data.*
@@ -30,6 +34,18 @@ class CharacterVideoTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var models: ModelRepository
+    @Inject lateinit var session: Session
+    @Inject lateinit var notices: Notices
+    @Inject lateinit var images: dev.flak.ai.domain.ImageService
+    @Inject lateinit var memory: MemoryDao
+    @Inject lateinit var resolver: dev.flak.ai.domain.context.ConversationResolver
+    @Inject lateinit var modelResolver: dev.flak.ai.domain.context.ModelResolver
+    @Inject lateinit var research: dev.flak.ai.domain.research.ResearchService
+    @Inject lateinit var visualEngine: dev.flak.ai.domain.visual.VisualEngine
+    @Inject lateinit var deviceActions: dev.flak.ai.domain.android.AndroidActionExecutor
+    @Inject lateinit var continuity: dev.flak.ai.domain.character.ContinuityEngine
+    @Inject lateinit var speech: dev.flak.ai.domain.ChatSpeech
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var visual: VisualDao
     @Inject lateinit var prefs: Preferences
@@ -478,5 +494,32 @@ class CharacterVideoTest {
         val (_, c) = character()
         direct(c, "Зроби відео, де оголена школярка")
         assertTrue(posts().isEmpty())
+    }
+
+    /** ENG-01 (audit 9.5.0): editing the message before her video removed its row, the paid job went on, and the row came back. */
+    @Test fun editingTheMessageBeforeHerVideoStopsIt() = runBlocking {
+        val (_, c) = character(CharacterVideoSettings(autonomous = true), photoAutonomy = "NATURAL")
+        Fixtures.seedProvider(dao, prefs)
+        videoStatus = "in_progress"
+        val request = Message(conversationId = c.id, role = "user", text = "Зніми відео, як махаєш з даху").also { dao.save(it) }
+        engine.generateVideo(c, videoProvider, wan, request, own = true)!!
+        val own = dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id)
+        withTimeout(15_000) { while (own !in engine.active.value) delay(20) }
+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.test.UnconfinedTestDispatcher())
+        session.awaitRestored(); session.open(c.id)
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vm = dev.flak.ai.ui.chat.ChatViewModel(dao, prefs, models, engine, session, notices, images, credentials, characters, memory, resolver,
+            modelResolver, research, visualEngine, jobDao, deviceActions, continuity, app, speech, ConversationCreator(session, dao))
+        try {
+            withTimeout(15_000) { vm.edit(request, "Краще розкажи словами").join() }
+            withTimeout(15_000) { while (engine.active.value.isNotEmpty()) delay(20) }
+            assertTrue("no row of the video is left", dao.history(c.id).none { runCatching { JSONObject(it.meta).optBoolean("ownVideo") }.getOrDefault(false) })
+            assertEquals(listOf("Краще розкажи словами"), dao.history(c.id).filter { it.role == "user" }.map { it.text })
+        } finally {
+            videoStatus = "completed"
+            vm.viewModelScope.cancel()
+            session.open(null)
+            kotlinx.coroutines.Dispatchers.resetMain()
+        }
     }
 }

@@ -284,4 +284,17 @@ class DeviceActionConfirmationTest {
         gate.respond(b.id, false)
         assertEquals(ConfirmationDecision.DECLINED, second.await())
     }
+
+    /** BGA-01 (audit 9.5.0): a second FlaK window (opened by «Поділитися») closed, and the first one could show no confirmation any more. */
+    @Test fun theFirstWindowServesActionsAgainWhenASecondOneCloses() {
+        val first = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        val second = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        bridge.attach(first)
+        bridge.attach(second)
+        assertSame(second.window, bridge.window())
+        bridge.detach(second)
+        assertTrue(bridge.hasActivity)
+        assertSame(first.window, bridge.window())
+        bridge.detach(first)
+    }
 }

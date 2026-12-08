@@ -161,4 +161,34 @@ class StalledProviderTest {
     }
 
     private companion object { const val FALLBACK = "deepseek/deepseek-v4.1-flash" }
+
+    /** ENG-05 (audit 9.5.0): without streaming nothing arrives until the whole reply does, and every long one was ended as «stalled». */
+    @Test
+    fun aReplyWithoutStreamingMayTakeLongerThanTheSilenceOfAStream() = runBlocking {
+        serve {
+            MockResponse().setHeader("Content-Type", "application/json").setBodyDelay(1_500, TimeUnit.MILLISECONDS)
+                .setBody(JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("index", 0).put("finish_reason", "stop")
+                    .put("message", JSONObject().put("role", "assistant").put("content", "Довга відповідь")))).toString())
+        }
+        val c = Conversation.main().also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Подумай"))
+        withTimeout(20_000) { engine.generate(c, provider, model, ChatSettings(stream = false))!!.join() }
+        val reply = dao.history(c.id).last { it.role == "assistant" }
+        assertEquals("Completed", reply.status)
+        assertEquals("Довга відповідь", reply.text)
+    }
+
+    /** NET-06: the reply is whole at [DONE]; a connection the server leaves open after it made it a failed one. */
+    @Test
+    fun aFinishedReplyIsFinishedThoughTheConnectionStaysOpen() {
+        serve {
+            val whole = TestServer.sse(Fixtures.chunk("Уся відповідь"), Fixtures.finish(), "[DONE]")
+            // More is announced than is ever sent: the stream has no end of its own.
+            whole.setHeader("Content-Length", whole.getBody()!!.size + 1_000)
+        }
+        val (reply, _) = send(Conversation.main().also { runBlocking { dao.save(it) } }, "Привіт")
+        assertEquals("Completed", reply.status)
+        assertEquals("Уся відповідь", reply.text)
+        assertEquals(1, posts())
+    }
 }

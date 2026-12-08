@@ -400,4 +400,35 @@ class VeniceQualityAndDeliveryAuditTest {
         assertEquals(GenerationState.Completed.name, afterStop.status)
         assertEquals(completed.images, afterStop.images)
     }
+
+    /** ENG-03 (audit 9.5.0): Stop while the model still wrote under a delivered picture added a «stopped» card whose Retry paid for another. */
+    @Test
+    fun stopUnderADeliveredPictureIsNoFailedPicture() = runBlocking {
+        TestServer.handler = { r ->
+            val body = r.body.clone().readUtf8()
+            when {
+                r.path.orEmpty().contains("/chat/completions") && body.contains("\"role\":\"tool\"") ->
+                    TestServer.sse(Fixtures.chunk("Ось озеро"), Fixtures.chunk(" і гори."), Fixtures.finish(), "[DONE]").throttleBody(100, 60, java.util.concurrent.TimeUnit.SECONDS)
+                r.path.orEmpty().contains("/chat/completions") -> TestServer.sse(
+                    """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc1","function":{"name":"generate_image","arguments":"{\"prompt\":\"mountain lake\"}"}}]}}]}""",
+                    Fixtures.finish("tool_calls"), "[DONE]")
+                r.path.orEmpty().contains("/images") || r.path.orEmpty().contains("/image/generate") ->
+                    MockResponse().setBody(JSONObject().put("data", JSONArray().put(JSONObject().put("b64_json", Base64.getEncoder().encodeToString(png(64, 80, seed = 9))))).toString())
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val or = Fixtures.seedProvider(dao, prefs, TestServer.namedBaseUrl(TestServer.OPENROUTER_HOST))
+        val textModel = dao.catalog(or.id).first { it.id == "anthropic/claude-opus-5.5" }
+        val chat = Conversation.main().also { dao.save(it) }
+        dao.save(Message(conversationId = chat.id, role = "user", text = "draw a mountain lake", created = 1_000L))
+        val job = engine.generate(chat, or, textModel, ChatSettings.resolve(prefs.values.first(), ChatConfig(), canWeb = false))!!
+        kotlinx.coroutines.withTimeout(20_000) {
+            while (TestServer.requests.none { it.path.orEmpty().contains("/chat/completions") && it.body.clone().readUtf8().contains("\"role\":\"tool\"") }) kotlinx.coroutines.delay(20)
+        }
+        engine.cancel(chat.id)
+        kotlinx.coroutines.withTimeout(20_000) { job.join(); engine.background.first { it == 0 } }
+        val reply = dao.history(chat.id).last { it.role == "assistant" }
+        assertEquals("the picture stays", 1, JSONArray(reply.images).length())
+        assertFalse("and is no failure: ${reply.meta}", JSONObject(reply.meta).has("imageFailure"))
+    }
 }

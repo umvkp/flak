@@ -227,4 +227,15 @@ class ChatSwitchInputTest {
         assertNotNull(made)
         assertEquals(listOf("Перше повідомлення"), users(made!!))
     }
+
+    /** CVM-08: the model was asked for after the recording, and what had been said was deleted. */
+    @Test fun aChatThatNeedsAModelAsksForItBeforeRecording() = runBlocking {
+        recognized.complete(Unit)
+        dao.chatConfigAndModel(chat.id, ChatConfig(chooseModel = true).toJson(), "")
+        until("the chat asks for a model") { vm.state.value.conversation?.config?.chooseModel == true }
+        posted.clear()
+        vm.startVoice()
+        assertNull("nothing is recorded", vm.recordingMs.value)
+        until("the user is asked to choose a model: $posted") { posted.contains(app.getString(R.string.chat_vm_choose_model_first)) }
+    }
 }
