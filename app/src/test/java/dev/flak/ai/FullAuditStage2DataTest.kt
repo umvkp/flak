@@ -411,4 +411,27 @@ class FullAuditStage2DataTest {
         models.refresh(provider)
         assertEquals(setOf("chat/model", "seed/dream"), dao.catalog("or").map { it.id }.toSet())
     }
+
+    /** DAT-07 (audit 9.5.0): a photo regenerated or deleted inside a temporary chat stayed on the phone, with its prompt, after the chat was closed. */
+    @Test fun aClosedTemporaryChatLeavesNoPhotoItsMessagesNoLongerName() = runBlocking {
+        val chat = Conversation(title = "Private", incognito = true).also { dao.save(it) }
+        val ordinary = Conversation(title = "Ordinary").also { dao.save(it) }
+        fun image(id: String, incognito: Boolean) = GeneratedImage(id = id, path = mediaFile("$id-${System.nanoTime()}.png").absolutePath, prompt = "private prompt", model = "m",
+            metadata = JSONObject().apply { if (incognito) put("incognito", true) }.toString())
+        val replaced = image("replaced", true).also { dao.save(it) }
+        val shown = image("shown", true).also { dao.save(it) }
+        val kept = image("kept", false).also { dao.save(it) }
+        fun message(c: Conversation, i: GeneratedImage) = Message(conversationId = c.id, role = "assistant", text = "", images = JSONArray().put("image/png|${i.path}").toString())
+        val first = message(chat, replaced).also { dao.save(it) }
+        val second = message(chat, shown).also { dao.save(it) }
+        val other = message(ordinary, kept).also { dao.save(it) }
+        listOf(first to replaced, second to shown, other to kept).forEach { (m, i) ->
+            visualDao.save(VisualSnapshot(conversationId = m.conversationId, messageId = m.id, intent = "GENERATE_IMAGE", images = JSONArray().put(i.id).toString()))
+        }
+        dao.delete(first)
+        incognito.purge(chat.id)
+        listOf(replaced, shown).forEach { assertFalse(it.id, File(it.path).exists()); assertNull(it.id, dao.image(it.id)) }
+        assertTrue(File(kept.path).exists())
+        assertNotNull(dao.image(kept.id))
+    }
 }

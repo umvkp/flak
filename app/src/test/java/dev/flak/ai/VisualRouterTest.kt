@@ -537,4 +537,27 @@ class VisualRouterTest {
         assertFalse(reconciled.clothing.contains("panties"))
         assertTrue(reconciled.clothing.contains("oversized white t-shirt"))
     }
+
+    /** RTE-01 (audit 9.5.0): «останні», "latest" and «попередній» alone meant an earlier image, and the question never reached a model. */
+    @Test
+    fun theLatestOfSomethingElseIsNoImageLookup() {
+        listOf("Знайди останні новини про вибори", "Find the latest news about Tesla", "Show me the latest iPhone prices", "Покажи попередній варіант листа", "Покажи останні зміни в коді").forEach { text ->
+            listOf(main, RouterContext(ConversationType.MAIN, hasActiveImage = true), character).forEach { assertNotEquals(text, ImageIntent.IMAGE_LOOKUP, intent(text, it)) }
+            assertEquals(text, ImageIntent.TEXT_RESPONSE, intent(text, main))
+        }
+        listOf("Покажи останнє фото", "Знайди попереднє зображення", "show the latest photo").forEach { assertEquals(it, ImageIntent.IMAGE_LOOKUP, intent(it, mainAfterImage)) }
+        assertEquals("right after an image the noun may be left out", ImageIntent.IMAGE_LOOKUP, intent("Покажи попереднє", mainAfterImage))
+    }
+
+    /** RTE-02: in a chat that had an image once, every «виправ», «додай», "fix" and "change" was a paid edit of it. */
+    @Test
+    fun aChangeOfSomethingElseIsNoImageEditThoughTheChatHasOne() {
+        val imageEarlier = RouterContext(ConversationType.MAIN, hasActiveImage = true, lastTurnWasImage = false)
+        fun paid(text: String, ctx: RouterContext) = MultimodalIntentRouter.route(text, ctx).let { it.direct && it.intent.isImage }
+        listOf("Виправ помилку в коді", "Додай до списку молоко", "Fix this bug", "Change the tone to formal", "Use the latest Kotlin version and make it compile", "Зміни другий абзац")
+            .forEach { assertFalse(it, paid(it, imageEarlier)) }
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("Зміни фон на цьому фото", imageEarlier))
+        assertEquals(ImageIntent.EDIT_IMAGE, intent("Додай капелюх", mainAfterImage))
+        assertFalse("the code is named right after an image too", paid("Виправ помилку в коді", mainAfterImage))
+    }
 }

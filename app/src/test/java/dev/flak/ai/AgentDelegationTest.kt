@@ -42,6 +42,8 @@ class AgentDelegationTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var database: LumaDatabase
+    @Inject lateinit var incognito: dev.flak.ai.domain.IncognitoChats
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var engine: ChatEngine
     @Inject lateinit var runs: RunDao
@@ -205,5 +207,25 @@ class AgentDelegationTest {
         assertNotNull(AgentDelegation.refusal("b", target, 1, listOf("a")))
         assertNotNull(AgentDelegation.refusal("x", dao.agent("c")!!, AgentDelegation.MAX_DEPTH, emptyList()))
         assertNull(AgentDelegation.refusal("a", dao.agent("b")!!, 0, emptyList()))
+    }
+
+    /** ENG-02 (audit 9.5.0): a task delegated from a temporary chat stayed in an ordinary one after the temporary chat was closed. */
+    @Test fun aTaskDelegatedFromATemporaryChatIsDeletedWithIt(): Unit = runBlocking {
+        val lead = agent("lead", tools = AgentDelegation.TOOL)
+        agent("helper")
+        firstStep["lead"] = """{"agent":"Helper","task":"SECRET-TASK count."}"""
+        val c = Conversation.agent(lead).copy(incognito = true).also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Попроси помічника"))
+        val provider = dao.providers().first().first()
+        val model = dao.catalog(provider.id).first { it.id == "anthropic/claude-opus-5.5" }
+        withTimeout(60_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
+        assertTrue("the helper did the task", toolResult(c).getString("result").contains("Result of helper: 42"))
+        fun stored() = database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM Message WHERE text LIKE '%SECRET-TASK%' OR text LIKE '%Result of helper%'").use { it.moveToFirst(); it.getInt(0) }
+        assertTrue(stored() > 0)
+        val ordinary = database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM Conversation WHERE incognito = 0").use { it.moveToFirst(); it.getInt(0) }
+        assertEquals("no ordinary chat was made for it", 0, ordinary)
+        incognito.purge(c.id)
+        assertEquals(0, stored())
+        assertNull("an ordinary delegation never continues in it", prefs.values.first()[AgentDelegation.CHAT_KEY + "helper"])
     }
 }

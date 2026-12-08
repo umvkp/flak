@@ -106,4 +106,34 @@ val value = 1
         assertEquals(first.blocks.last().id, next.blocks.last().id)
         assertEquals(ProseKind.BLOCK_QUOTE, (next.blocks.last() as MessageBlock.Prose).kind)
     }
+
+    private fun shown(markdown: String) = MessageContent.parse(markdown).blocks.joinToString("\n") {
+        when (it) { is MessageBlock.Prose -> it.kind.name + ":" + it.markdown; is MessageBlock.Code -> "CODE(" + it.language + "):" + it.rawCode; is MessageBlock.Table -> "TABLE" }
+    }
+
+    /** UIR-01 (audit 9.5.0): a block that began with a rule was drawn as the rule alone, and the text right under it was gone. */
+    @Test fun textRightUnderARuleIsShown() {
+        listOf("---", "***", "___").forEach { rule ->
+            assertEquals("PARAGRAPH:Перше.\nHORIZONTAL_RULE:$rule\nPARAGRAPH:Друге.", shown("Перше.\n\n$rule\nДруге."))
+        }
+        assertEquals("HORIZONTAL_RULE:---\nHEADING:## Далі\nPARAGRAPH:Текст", shown("---\n## Далі\nТекст"))
+    }
+
+    /** UIR-02: «[Олена]: Привіт» was taken for a link definition, which draws nothing; a dialogue written so was an empty reply. */
+    @Test fun aLineOfDialogueInBracketsIsNoLinkDefinition() {
+        assertEquals("PARAGRAPH:[Олена]: Привіт, як ти?\nPARAGRAPH:[Марко]: Добре.", shown("[Олена]: Привіт, як ти?\n\n[Марко]: Добре."))
+        assertEquals("PARAGRAPH:[Note]: read this first", shown("[Note]: read this first"))
+        // A definition still goes into the text that uses it and is not shown itself.
+        val linked = MessageContent.parse("Дивись [сайт][s].\n\n[s]: https://example.org/page \"Назва\"").blocks
+        assertEquals(1, linked.size)
+        assertTrue((linked.single() as MessageBlock.Prose).markdown.contains("[s]: https://example.org/page"))
+    }
+
+    /** UIR-03: a fence with anything after its language was no fence: the code became prose and the explanation after it became code. */
+    @Test fun aFenceWithMoreThanItsLanguageIsStillCode() {
+        mapOf("```kotlin title=\"Main.kt\"" to "kotlin", "```ts:src/app.ts" to "ts", "```js {1,2}" to "js", "~~~python linenos" to "python").forEach { (fence, language) ->
+            assertEquals(fence, "CODE($language):val x = 1\nPARAGRAPH:Пояснення.", shown("$fence\nval x = 1\n${fence.take(3)}\n\nПояснення."))
+        }
+        assertEquals("inline code in three ticks stays in its line", "PARAGRAPH:```a``` і ```b```", shown("```a``` і ```b```"))
+    }
 }

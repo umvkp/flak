@@ -169,9 +169,11 @@ class CharacterVideoTest {
     }
 
     @Test fun directVideoWordingsAreRecognisedWithoutCatchingMentions() {
-        listOf("зроби відео", "скинь відео", "надішли відео", "відео на 20 секунд", "сделай видео", "send me a video", "20-секундне відео")
+        listOf("зроби відео", "скинь відео", "надішли відео", "відео на 20 секунд", "сделай видео", "send me a video", "20-секундне відео", "Зроби відео про кота на 10 секунд", "Make a 5 second video of a cat")
             .forEach { assertTrue(it, CharacterIntentDecisionPolicy.requestsVideoGeneration(it)) }
-        listOf("я вчора дивився відео", "що на тому відео?", "скинь фото")
+        // RTE-08 (audit 9.5.0): a script, advice or somebody else's video is words, never a paid generation.
+        listOf("я вчора дивився відео", "що на тому відео?", "скинь фото", "Напиши сценарій для відео на 30 секунд", "Як обрізати відео до 15 секунд?",
+            "Порадь музику до відео на 20 секунд", "Покажи відео про котів на YouTube", "Show me a video about black holes", "Write a script for a 30 second video")
             .forEach { assertFalse(it, CharacterIntentDecisionPolicy.requestsVideoGeneration(it)) }
     }
 

@@ -27,4 +27,15 @@ class DiagramCardTest {
         assertNull(parseMermaidFlowchart("sequenceDiagram\nA->>B: Hi"))
         assertNull(parseMermaidFlowchart("flowchart TD\nA"))
     }
+
+    /** UIR-04 (audit 9.5.0): lines with a labelled arrow or a chain were skipped, and the diagram was drawn without those branches. */
+    @Test fun labelledArrowsAndChainsKeepEveryBranch() {
+        val parsed = parseMermaidFlowchart("flowchart TD\nA[Запит] --> B{Є фото?}\nB -->|Так| C[Показати]\nB -- Ні --> D[Відповісти] --> E[Кінець]\nC ==> E")!!
+        assertEquals(listOf("A>B:", "B>C:Так", "B>D:Ні", "D>E:", "C>E:"), parsed.edges.map { "${it.from}>${it.to}:${it.label}" })
+        assertEquals(setOf("A", "B", "C", "D", "E"), parsed.layers.flatten().map { it.id }.toSet())
+    }
+
+    @Test fun aDiagramWithALineThatCannotBeReadIsShownAsItsCode() {
+        assertNull(parseMermaidFlowchart("flowchart TD\nA --> B\nB --> C & D"))
+    }
 }

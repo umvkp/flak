@@ -73,4 +73,20 @@ class HiddenBlocksTest {
         val fenced = "```text\n[No photo was sent with this reply.]\n```"
         assertEquals(fenced, HiddenBlocks.split(fenced).visible)
     }
+
+    /** NET-02 (audit 9.5.0): a server whose template opens <think> itself sends only the closing tag; the reasoning was shown as the reply. */
+    @Test
+    fun reasoningBeforeALoneClosingTagIsHidden() {
+        val split = HiddenBlocks.split("Okay, the user greets me. I should be warm.\n</think>\n\nПривіт!")
+        assertEquals("Привіт!", split.visible.trim())
+        assertTrue(split.hidden.any { it.text.contains("the user greets me") })
+        assertEquals("a tag shown in code is text", "Закрий `</think>` так.", HiddenBlocks.split("Закрий `</think>` так.").visible)
+        assertEquals("a stray service tag hides nothing before it", "Привіт!", HiddenBlocks.split("Привіт!</metadata>").visible.trim())
+    }
+
+    /** NET-08: one apostrophe typed as a backtick opened «code» to the end of the reply, and the service block after it was shown. */
+    @Test
+    fun aLoneBacktickEndsWithItsParagraph() {
+        assertEquals("Мені п`ять хвилин.", HiddenBlocks.split("Мені п`ять хвилин.\n\n<internal_state>mood: angry</internal_state>").visible.trim())
+    }
 }
