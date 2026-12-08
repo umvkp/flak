@@ -146,7 +146,7 @@
     <string name="e9_settings_clear_cache">Очистити кеш</string>
     <string name="e9_settings_export_backup">Експортувати резервну копію</string>
     <string name="e9_settings_import_backup">Імпортувати резервну копію</string>
-    <string name="e9_settings_backup_hint">Чати, проєкти, агенти, дослідження, налаштування та медіафайли. API-ключі не включаються. Імпорт додає копії й не замінює наявні дані.</string>
+    <string name="e9_settings_backup_hint">Чати, проєкти, агенти, дослідження, налаштування та медіафайли. API-ключі й вибір моделей не переносяться. Імпорт додає копії й не замінює наявні дані.</string>
     <string name="e9_settings_cleanup_chats">Видалити всі чати</string>
     <string name="e9_settings_cleanup_projects">Видалити всі проєкти</string>
     <string name="e9_settings_cleanup_agents">Видалити всіх агентів</string>

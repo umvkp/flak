@@ -153,7 +153,7 @@
     <string name="e9_settings_clear_cache">Clear cache</string>
     <string name="e9_settings_export_backup">Export backup</string>
     <string name="e9_settings_import_backup">Import backup</string>
-    <string name="e9_settings_backup_hint">Chats, projects, agents, research, settings and media files. API keys are not included. Import adds copies and doesn’t replace existing data.</string>
+    <string name="e9_settings_backup_hint">Chats, projects, agents, research, settings and media files. API keys and model choices are not carried over. Import adds copies and doesn’t replace existing data.</string>
     <string name="e9_settings_cleanup_chats">Delete all chats</string>
     <string name="e9_settings_cleanup_projects">Delete all projects</string>
     <string name="e9_settings_cleanup_agents">Delete all agents</string>

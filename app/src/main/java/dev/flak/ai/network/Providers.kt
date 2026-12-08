@@ -647,13 +647,22 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         }
     }
 
-    override suspend fun models(config: ProviderEntity): List<CatalogModel> {
+    /**
+     * A provider's models. [missing]: the kinds (`_api`) whose own list could not be read this time — an empty list would say
+     * the provider has none, and the stored ones were deleted for it (NET-01).
+     */
+    data class Catalog(val models: List<CatalogModel>, val missing: Set<String> = emptySet())
+
+    override suspend fun models(config: ProviderEntity): List<CatalogModel> = catalog(config).models
+
+    suspend fun catalog(config: ProviderEntity): Catalog {
+        val missing = mutableSetOf<String>()
         // Cloudflare Workers AI speaks OpenAI only for chat/completions, embeddings and responses:
         // `…/ai/v1/models` does not exist, its 404 read as «Unsupported endpoint», and with no
         // catalog no model could be chosen although chat itself answered 200. Its models are
         // listed by the account's own search API. A path the user set explicitly is respected.
         CloudflareWorkersAi.accountBase(config.baseUrl)?.takeIf { config.modelsPath == "models" }?.let { account ->
-            return CloudflareWorkersAi.catalog { page -> get(config, CloudflareWorkersAi.searchUrl(account, page)) }.map { normalizeModel(it) }
+            return Catalog(CloudflareWorkersAi.catalog { page -> get(config, CloudflareWorkersAi.searchUrl(account, page)) }.map { normalizeModel(it) })
         }
         // VEN-01: every Venice model with its spec in one listing (`?type=all`), read by VeniceCatalog. Should that listing fail,
         // the per-type listings of before (text, image, inpaint) still give a catalog; a path the user set explicitly is respected.
@@ -675,12 +684,14 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             val listed = if (all != null && all.length() > 0) VeniceCatalog.entries(all, mostUncensored = most) else {
                 // The text listing is required (its failure is the catalog's); image, edit and video models add to it.
                 val text = get(config, "models").optJSONArray("data") ?: JSONArray()
+                // Not asked for here: what is stored of them stays.
+                missing += "embeddings"
                 VeniceCatalog.entries(text, mostUncensored = most) + listOf("image", "inpaint", "video").flatMap { type ->
                     runCatching { get(config, "models?type=$type").optJSONArray("data") ?: JSONArray() }
-                        .getOrElse { if (it is CancellationException) throw it else JSONArray() }.let { VeniceCatalog.entries(it, mostUncensored = most) }
+                        .getOrElse { if (it is CancellationException) throw it; missing += if (type == "video") "videos" else "images"; JSONArray() }.let { VeniceCatalog.entries(it, mostUncensored = most) }
                 }
             }
-            return listed.map { normalizeModel(it, it.optString("_api") == "images") }.distinctBy { it.id }
+            return Catalog(listed.map { normalizeModel(it, it.optString("_api") == "images") }.distinctBy { it.id }, missing)
         }
         val openRouter = config.baseUrl.contains("openrouter.ai")
         // OpenRouter lists models without a key; /key proves the key itself is valid.
@@ -697,7 +708,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
         if (openRouter) {
             suspend fun extra(path: String, api: String) =
                 runCatching { get(config, path).optJSONArray("data") ?: JSONArray() }
-                    .getOrElse { if (it is CancellationException) throw it else JSONArray() }
+                    .getOrElse { if (it is CancellationException) throw it; missing += api; JSONArray() }
                     .let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).put("_api", api) } }
             val images = extra("images/models", "images").map { normalizeModel(it, true) }
             val embeddings = extra("embeddings/models", "embeddings").map { normalizeModel(it) }
@@ -717,7 +728,7 @@ constructor(private val credentials: Credentials, private val http: OkHttpClient
             models.removeAll { existing -> videos.any { it.id == existing.id } }
             models += videos
         }
-        return models.distinctBy { it.id }
+        return Catalog(models.distinctBy { it.id }, missing)
     }
 
     suspend fun testConnection(config: ProviderEntity, probeModel: String? = null): ConnectionResult {

@@ -4,6 +4,7 @@ import dev.flak.ai.data.CatalogEntry
 import dev.flak.ai.data.Credentials
 import dev.flak.ai.data.LumaDao
 import dev.flak.ai.data.ProviderEntity
+import dev.flak.ai.data.api
 import dev.flak.ai.network.ProviderClient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -118,8 +119,10 @@ constructor(private val client: ProviderClient, private val dao: LumaDao, privat
                 else
                     gate.withPermit {
                         try {
-                            val models = withTimeout(timeoutMs) { client.models(p) }
-                            ProviderHealth(ModelAvailability.Available, models.map { it.id }.toSet(), now())
+                            val read = withTimeout(timeoutMs) { client.catalog(p) }
+                            // A list that could not be read says nothing against the models it would have named.
+                            val unread = if (read.missing.isEmpty()) emptyList() else dao.catalog(p.id).filter { it.api() in read.missing }.map { it.id }
+                            ProviderHealth(ModelAvailability.Available, read.models.map { it.id }.toSet() + unread, now())
                         } catch (e: TimeoutCancellationException) {
                             ProviderHealth(ModelAvailability.Unavailable(AvailabilityReasons.UNREACHABLE), checkedAt = now())
                         } catch (e: CancellationException) {

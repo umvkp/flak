@@ -128,7 +128,7 @@ object AgentSchedules {
         (0 until a.length()).mapNotNull { i -> runCatching { AgentSchedule.of(a.getJSONObject(i)) }.getOrNull() }
     }.getOrDefault(emptyList())
 
-    private fun encode(list: List<AgentSchedule>) = JSONArray(list.map { it.toJson() }).toString()
+    internal fun encode(list: List<AgentSchedule>) = JSONArray(list.map { it.toJson() }).toString()
 
     suspend fun all(prefs: Preferences): List<AgentSchedule> = parse(prefs.values.first()[KEY])
 

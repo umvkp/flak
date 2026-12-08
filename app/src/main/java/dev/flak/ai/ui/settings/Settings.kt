@@ -1191,6 +1191,7 @@ private fun ManualModelSheet(vm: SettingsViewModel, close: () -> Unit) {
 @Composable
 private fun StorageSection(vm: SettingsViewModel) {
     val stats by vm.storage.collectAsStateWithLifecycle()
+    val transferring by vm.transferring.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadStorage() }
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(vm::backup) }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::restore) }
@@ -1205,12 +1206,13 @@ private fun StorageSection(vm: SettingsViewModel) {
             SettingsAction(stringResource(R.string.e9_settings_clear_cache), FlakIcons.trash, onClick = vm::clearCache)
         }
         SettingsGroup(stringResource(R.string.settings_backup), footer = stringResource(R.string.e9_settings_backup_hint)) {
-            SettingsAction(stringResource(R.string.e9_settings_export_backup), FlakIcons.upload) {
+            SettingsAction(stringResource(R.string.e9_settings_export_backup), FlakIcons.upload, enabled = !transferring) {
                 // A name of its own for every copy: Android's picker numbers a repeated name up to «(32)» and then fails to save, and
                 // the export silently did nothing (Pixel 10, 2026-10-19: «FlaK-backup (1…32).zip» in Download).
                 backup.launch("FlaK-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss", java.util.Locale.ROOT).format(java.util.Date()) + ".zip")
             }
-            SettingsAction(stringResource(R.string.e9_settings_import_backup), FlakIcons.download) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+            SettingsAction(stringResource(R.string.e9_settings_import_backup), FlakIcons.download, enabled = !transferring) { restore.launch(arrayOf("application/zip", "application/octet-stream")) }
+            if (transferring) SettingsField { LinearProgressIndicator(Modifier.fillMaxWidth().testTag("backup-progress")) }
         }
     }
 }

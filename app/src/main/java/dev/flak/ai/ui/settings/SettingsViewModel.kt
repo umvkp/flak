@@ -384,17 +384,39 @@ constructor(
         notices.post(AppLanguageSettings.text(this@SettingsViewModel.context, R.string.e9_settings_model_added, id))
     }
 
-    fun backup(uri: Uri) = launch {
+    val transferring: StateFlow<Boolean> = backup.busy
+
+    /** An export or an import, one at a time, finished and reported even when the user leaves the screen. */
+    private fun transfer(block: suspend () -> Unit) = viewModelScope.launch {
+        if (!backup.busy.compareAndSet(false, true)) return@launch
+        withContext(NonCancellable) {
+            try {
+                block()
+            } catch (e: Exception) {
+                val n = e.normalized()
+                notices.post(n.message, n.raw)
+            } finally {
+                backup.busy.value = false
+            }
+        }
+    }
+
+    fun backup(uri: Uri) = transfer {
         backup.export(uri)
         notices.post(AppLanguageSettings.text(context, R.string.e9_settings_backup_saved))
     }
 
-    fun restore(uri: Uri) = launch {
+    fun restore(uri: Uri) = transfer {
         val restored = restore.restoreAll(uri)
         val missing = if (restored.missingFiles > 0) " " + AppLanguageSettings.text(context, R.string.e9_settings_restore_missing, restored.missingFiles) else ""
         notices.post(AppLanguageSettings.text(context, R.string.e9_settings_restore_done, restored.chats) + missing)
         // The Storage screen stays open over the picker: its figures said «messages: 0» after 302 were restored.
         loadStorage()
+        // What came back with the settings is planned now; should that fail, the next start plans it.
+        runCatching {
+            dev.flak.ai.domain.agent.AgentTaskScheduler.sync(context, dev.flak.ai.domain.agent.AgentSchedules.all(prefs))
+            dev.flak.ai.domain.proactive.ProactiveScheduler.sync(context, dev.flak.ai.domain.proactive.ProactiveSettings.of(prefs.values.first()))
+        }
     }
 
     fun loadStorage() = launch {

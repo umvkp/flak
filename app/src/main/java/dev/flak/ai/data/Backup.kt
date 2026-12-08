@@ -7,12 +7,16 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** [busy]: an export or an import is running, whichever screen started it. */
+@Singleton
 class Backup
 @Inject
 constructor(
@@ -20,7 +24,28 @@ constructor(
     private val database: LumaDatabase,
     private val preferences: Preferences,
 ) {
+    val busy = MutableStateFlow(false)
+
     suspend fun export(uri: Uri) =
+        withContext(Dispatchers.IO) {
+            var opened = false
+            try {
+                write(uri) { opened = true }
+            } catch (e: Throwable) {
+                // The document was made before the export began: an empty or a cut one must not pass for a backup.
+                if (opened || isEmpty(uri)) runCatching { delete(uri) }
+                throw e
+            }
+        }
+
+    private fun isEmpty(uri: Uri) = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize == 0L } }.getOrNull() == true
+
+    private fun delete(uri: Uri) {
+        if (uri.scheme == "file") File(requireNotNull(uri.path)).delete()
+        else if (android.provider.DocumentsContract.isDocumentUri(context, uri)) android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+    }
+
+    private suspend fun write(uri: Uri, opened: () -> Unit) =
         withContext(Dispatchers.IO) {
             val tables = BackupRestore.TABLES
             val bundle =
@@ -125,6 +150,7 @@ constructor(
             val stream =
                 context.contentResolver.openOutputStream(uri)
                     ?: error("Cannot open backup destination")
+            opened()
             ZipOutputStream(stream).use { zip ->
                 zip.putNextEntry(ZipEntry("data.json"))
                 zip.bufferedWriter().let { BackupJson.write(bundle, it); it.flush() }

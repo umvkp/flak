@@ -116,7 +116,8 @@ constructor(
 
     /** Refreshes one provider's catalog, keeping favorites, recents and user-declared models. */
     suspend fun refresh(p: ProviderEntity): Int {
-        val catalog = client.models(p)
+        val read = client.catalog(p)
+        val catalog = read.models
         var syncedCount = 0
         val written = dao.updateCatalogIfProviderExists(p.id) { previous ->
             syncedCount = catalog.size
@@ -135,7 +136,7 @@ constructor(
                     )
             } +
                 previous.values.filter { old ->
-                    runCatching { JSONObject(old.raw).optBoolean("_userConfigured") }.getOrDefault(false) &&
+                    (runCatching { JSONObject(old.raw).optBoolean("_userConfigured") }.getOrDefault(false) || old.api() in read.missing) &&
                         catalog.none { it.id == old.id }
                 }
         }
@@ -155,3 +156,6 @@ constructor(
         return result
     }
 }
+
+/** The kind of list a stored model came from (`_api`), "" when its provider has only one. */
+internal fun ModelEntity.api(): String = runCatching { JSONObject(raw).optString("_api") }.getOrDefault("")

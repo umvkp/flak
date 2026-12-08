@@ -17,28 +17,15 @@ import javax.inject.Singleton
 open class Credentials @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("credential_ciphertexts", Context.MODE_PRIVATE)
     @Synchronized
-    private fun secretKey(allowReset: Boolean): SecretKey {
+    private fun secretKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = try {
-            store.getKey("luma.credentials.v1", null) as? SecretKey
-        } catch (e: java.security.GeneralSecurityException) {
-            if (!allowReset) throw e
-            runCatching { store.deleteEntry("luma.credentials.v1") }
-            null
-        } catch (e: java.security.ProviderException) {
-            if (!allowReset) throw e
-            runCatching { store.deleteEntry("luma.credentials.v1") }
-            null
-        }
-        if (existing != null) return existing
-        if (!allowReset && store.containsAlias("luma.credentials.v1")) {
-            throw java.security.KeyStoreException("Unreadable credential key")
-        }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        if (store.containsAlias(ALIAS)) throw java.security.UnrecoverableKeyException("Unreadable credential key")
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             .apply {
                 init(
                     KeyGenParameterSpec.Builder(
-                            "luma.credentials.v1",
+                            ALIAS,
                             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                         )
                         .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -52,31 +39,50 @@ open class Credentials @Inject constructor(@ApplicationContext context: Context)
     private fun resetKey() {
         runCatching {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            store.deleteEntry("luma.credentials.v1")
+            store.deleteEntry(ALIAS)
         }
     }
 
     @android.annotation.SuppressLint("UseKtx")
     @Synchronized
     open fun put(id: String, secret: String) {
-        val encoded = try {
-            encrypt(id, secret, allowReset = true)
-        } catch (e: java.security.GeneralSecurityException) {
-            android.util.Log.w("Credentials", "Resetting invalidated KeyStore key on put($id)", e)
-            resetKey()
-            encrypt(id, secret, allowReset = true)
-        } catch (e: java.security.ProviderException) {
-            android.util.Log.w("Credentials", "Resetting KeyStore key on provider error during put($id)", e)
-            resetKey()
-            encrypt(id, secret, allowReset = true)
-        }
+        val encoded = encryptKeepingTheKey(id, secret)
         check(prefs.edit().putString(id, encoded).commit()) { "Credential storage failed" }
     }
 
-    private fun encrypt(id: String, secret: String, allowReset: Boolean): String {
+    /**
+     * One key encrypts every stored secret, so replacing it loses them all. The Keystore fails for a moment now and then: it is asked
+     * again, and the key is replaced only when Android says it is gone for good, or when there is no other secret to lose (DAT-04).
+     */
+    private fun encryptKeepingTheKey(id: String, secret: String): String {
+        var failure: Exception? = null
+        for (pause in RETRY_PAUSES_MS) {
+            if (pause > 0) Thread.sleep(pause)
+            try {
+                return encrypt(id, secret)
+            } catch (e: java.security.GeneralSecurityException) {
+                failure = e
+            } catch (e: java.security.ProviderException) {
+                failure = e
+            }
+        }
+        if (!isGone(failure) && prefs.all.keys.any { it != id }) throw IllegalStateException("Android Keystore is unavailable, try again", failure)
+        android.util.Log.w("Credentials", "Replacing the lost KeyStore key on put($id)", failure)
+        resetKey()
+        return encrypt(id, secret)
+    }
+
+    private fun isGone(e: Exception?): Boolean =
+        e is android.security.keystore.KeyPermanentlyInvalidatedException ||
+            e is java.security.UnrecoverableKeyException && !isTransient(e.cause)
+
+    private fun isTransient(cause: Throwable?): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException && cause.isTransientFailure
+
+    private fun encrypt(id: String, secret: String): String {
         val c =
             Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.ENCRYPT_MODE, secretKey(allowReset))
+                init(Cipher.ENCRYPT_MODE, secretKey())
                 updateAAD(id.toByteArray())
             }
         return Base64.encodeToString(c.iv + c.doFinal(secret.toByteArray()), Base64.NO_WRAP)
@@ -96,7 +102,7 @@ open class Credentials @Inject constructor(@ApplicationContext context: Context)
             require(bytes.size > 12) { "Truncated credential payload" }
             val c =
                 Cipher.getInstance("AES/GCM/NoPadding").apply {
-                    init(Cipher.DECRYPT_MODE, secretKey(allowReset = false), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+                    init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
                     updateAAD(id.toByteArray())
                 }
             String(c.doFinal(bytes.copyOfRange(12, bytes.size)))
@@ -110,5 +116,10 @@ open class Credentials @Inject constructor(@ApplicationContext context: Context)
             android.util.Log.w("Credentials", "Malformed credential encoding for $id", e)
             ""
         }
+    }
+
+    private companion object {
+        const val ALIAS = "luma.credentials.v1"
+        val RETRY_PAUSES_MS = longArrayOf(0, 50, 200)
     }
 }

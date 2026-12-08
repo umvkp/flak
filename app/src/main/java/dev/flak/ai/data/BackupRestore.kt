@@ -541,6 +541,11 @@ constructor(
                     runCatching { database.invalidationTracker.refreshVersionsAsync() }
                     val settingsJson = bundle.optJSONObject("settings")
                     if (preferences != null && settingsJson != null) {
+                        // What the user has already set on this phone stays; a second import changes and doubles nothing.
+                        runCatching {
+                            val carried = BackupSettings.carried(settingsJson, System.currentTimeMillis(), ::ref)
+                            preferences.edit { current -> carried.filterKeys { current[it].isNullOrBlank() } }
+                        }
                         runCatching {
                             val summaryPrefs = LinkedHashMap<String, String>()
                             settingsJson.keys().forEach { key ->
