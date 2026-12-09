@@ -203,6 +203,7 @@ class TextTimePlaceContinuityTest {
         assertEquals("", moved.characterActivity)
 
         replyText = "Я вже прийшла додому, скидаю куртку."
+        visual.save(dev.flak.ai.data.VisualState(conversationId = chat.id, characterId = character.id, world = base.toJson()))
         dao.save(Message(conversationId = chat.id, role = "user", text = "Ти вже вдома?", created = now - 1_000L))
         withTimeout(20_000L) {
             engine.generate(dao.conversation(chat.id)!!, provider, model, ChatSettings())!!.join()
@@ -210,6 +211,11 @@ class TextTimePlaceContinuityTest {
         }
         val world = CharacterWorld.parse(visual.state(chat.id)?.world)
         assertEquals("вдома", world.characterLocation)
+        // KON-04 (audit 9.5.0): «Згенерувати знову» takes the reply away, and the place it set goes with it.
+        val reply = dao.history(chat.id).last { it.role == "assistant" }
+        continuity.forgetReplies(character.id, listOf(reply))
+        dao.delete(reply)
+        assertEquals("the place before the deleted reply", "в аптеці", CharacterWorld.parse(visual.state(chat.id)?.world).characterLocation)
     }
 
     @Test

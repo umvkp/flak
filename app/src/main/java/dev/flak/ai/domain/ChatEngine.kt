@@ -1980,7 +1980,11 @@ constructor(
                 // IMG-151: a refused rewrite keeps the chain's first refused prompt, so the next «Альтернатива» starts from it.
                 t.snapshot?.let { put("request", JSONObject(it.toString()).put(dev.flak.ai.domain.visual.ReplaySnapshot.DELIVERY, t.remoteRequestState)
                     .put(dev.flak.ai.domain.visual.ReplaySnapshot.FAILURE, FailurePresenter.imageKind(err)?.name.orEmpty())
-                    .apply { t.refusedOrigin?.let { o -> put(dev.flak.ai.domain.visual.ReplaySnapshot.REFUSED_ORIGIN, o) } }) }
+                    .apply { t.refusedOrigin?.let { o -> put(dev.flak.ai.domain.visual.ReplaySnapshot.REFUSED_ORIGIN, o) } }
+                    // PHO-12 (audit 9.5.0): an «Альтернатива» that failed too is still a rewrite after a refusal. Without the mark a change of
+                    // generator took the first, refused scene, and «Повторити» lost «the closest variant».
+                    .apply { if (t.afterRefusal) put(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL, true) }
+                    .apply { if (t.lastRefusedPrompt.isNotBlank()) put(dev.flak.ai.domain.visual.ReplaySnapshot.LAST_REFUSED_PROMPT, t.lastRefusedPrompt) }) }
                 if (dev.flak.ai.BuildConfig.DEBUG) put("trace", t.toJson())
             }
         }
@@ -2947,7 +2951,8 @@ constructor(
                 // fires when the triggering message itself contains one of the image
                 // command's own trigger words AND is otherwise asking about the topic in
                 // words, with no visual noun/self-reference/look-cue anywhere.
-                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
+                else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && route.routed?.intent?.isCharacter != true &&
+                    dev.flak.ai.domain.visual.MultimodalIntentRouter.looksLikeAnImageCommandButAsksAboutTheTopicInstead(lastUserText))
                     "Tool failed: the user's latest message is asking about the topic in words, not asking for a picture. No image was generated. Do not call an image tool again in this turn; answer the question in your own words instead."
                 else if ((call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image") && dev.flak.ai.domain.visual.MultimodalIntentRouter.asksWhetherToShareImage(lastUserText))
                     "Tool failed: the user asked whether a picture can be shared. Answer in words; wait for an image request before generating one."
@@ -3406,7 +3411,9 @@ constructor(
             }
         }
         // Messenger texting has no *actions* in asterisks (the user, 2026-12-03): they go, her spoken words stay.
-        if (route.guardCharacterProse && raw.isNotBlank()) {
+        // PSY-11: a story, or a character whose saved style writes actions, keeps them.
+        val keepsActions = (route.scopeNow as? ConversationScope.CharacterChat)?.character?.let { c -> c.fictionMode == "story" || dev.flak.ai.domain.character.StageDirections.styleWritesActions(c) } == true
+        if (route.guardCharacterProse && raw.isNotBlank() && !keepsActions) {
             val spoken = dev.flak.ai.domain.character.StageDirections.strip(raw.toString())
             if (spoken != raw.toString() && spoken.isNotBlank()) { raw.clear(); raw.append(spoken) }
         }

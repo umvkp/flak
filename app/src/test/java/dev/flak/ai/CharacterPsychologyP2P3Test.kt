@@ -197,6 +197,23 @@ class CharacterPsychologyP2P3Test {
         assertTrue("tension must stay decayed on Turn 2 instead of resurrecting 0.50: ${projectedRel.tension}", projectedRel.tension < 0.35)
     }
 
+    /**
+     * PSY-02, PSY-05 (audit 9.5.0): «запізнення» made up as «примирення» is repaired; a real quarrel (HEATED, not intimate) is a hurt
+     * she carries; an unrepaired one is carried 3–4 days, not forever (the owner, 2026-12-08).
+     */
+    @Test fun reconciliationInOtherWordsClosesTheHurtAndAQuarrelIsNoScene() {
+        val now = 1_000_000_000L
+        val late = EmotionalEpisode.merge(emptyList(), listOf(EmotionalEpisode(kind = "RUPTURE", topic = "запізнення", summary = "запізнився на годину")), now, "chat-1", heightened = false)
+        val madeUp = EmotionalEpisode.merge(late, listOf(EmotionalEpisode(kind = "REPAIR", topic = "примирення", summary = "вибачився, помирились")), now + 60_000L, "chat-1", heightened = false)
+        assertTrue("made up: $madeUp", madeUp.first { it.kind == "RUPTURE" }.repaired)
+        val otherWords = EmotionalEpisode.merge(late, listOf(EmotionalEpisode(kind = "REPAIR", topic = "квіти", summary = "приніс квіти")), now + 60_000L, "chat-1", heightened = false)
+        assertTrue("a repair in this chat closes its open hurt", otherWords.first { it.kind == "RUPTURE" }.repaired)
+        val quarrel = EmotionalEpisode.merge(emptyList(), listOf(EmotionalEpisode(kind = "RUPTURE", topic = "грубість", summary = "накричав")), now, "chat-1", heightened = true, intimate = false)
+        assertFalse("a real quarrel is not set aside as a scene", quarrel.single().heightened)
+        assertTrue(quarrel.single().openHurt(now + 3L * 24 * 3_600_000L))
+        assertFalse("not carried past four days", quarrel.single().openHurt(now + 5L * 24 * 3_600_000L))
+    }
+
     @Test fun emotionalEpisodeRuptureRepairRetainsHalfStrainAndQuarantinesHeightened() = runBlocking {
         val now = 1_000_000_000L
         val r1 = EmotionalEpisode(kind = "RUPTURE", topic = "грубість", summary = "різко обірвав розмову")

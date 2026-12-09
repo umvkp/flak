@@ -499,6 +499,9 @@ data class EmotionalEpisode(
     val conversationId: String = "",
     val heightened: Boolean = false,
 ) {
+    /** A hurt she still carries at [now]: not repaired, not an intimate scene's, at most [HURT_TOLD_MS] old (PSY-02). */
+    fun openHurt(now: Long): Boolean = kind == "RUPTURE" && !repaired && !heightened && (updated <= 0L || now - updated <= HURT_TOLD_MS)
+
     fun toJson(): JSONObject =
         JSONObject()
             .put("id", id)
@@ -514,7 +517,13 @@ data class EmotionalEpisode(
 
     companion object {
         val KINDS = setOf("RUPTURE", "REPAIR", "TENDERNESS", "BOUNDARY", "DESIRE_NOTE")
-        private val GENERIC_REPAIR_TOPICS = setOf("", "general", "quarrel", "fight", "argument", "conflict", "hurt", "apology", "repair", "us")
+        private val GENERIC_REPAIR_TOPICS = setOf("", "general", "quarrel", "fight", "argument", "conflict", "hurt", "apology", "repair", "us",
+            // The extraction writes its topics in the user's language (PSY-02): «примирення» never met the English list.
+            "сварка", "конфлікт", "образа", "вибачення", "примирення", "перепрошення", "помирились", "ми", "мир",
+            "ссора", "конфликт", "обида", "извинение", "извинения", "примирение", "помирились", "мы")
+
+        /** How long an unrepaired hurt is told (the owner, 2026-12-08: 3–4 days; reconciliation closes it at once). */
+        const val HURT_TOLD_MS = 4L * 24 * 3_600_000L
 
         fun parse(o: JSONObject?): EmotionalEpisode? {
             o ?: return null
@@ -546,6 +555,8 @@ data class EmotionalEpisode(
             conversationId: String,
             heightened: Boolean,
             maxItems: Int = 12,
+            /** PSY-05: a hurt or its repair is set aside only in an intimate scene, never in a real quarrel (HEATED). */
+            intimate: Boolean = heightened,
         ): List<EmotionalEpisode> {
             if (incoming.isEmpty()) return existing
             val out = existing.toMutableList()
@@ -555,7 +566,7 @@ data class EmotionalEpisode(
                     created = raw.created.takeIf { it > 0L } ?: now,
                     updated = now,
                     conversationId = raw.conversationId.ifBlank { conversationId },
-                    heightened = raw.heightened || heightened,
+                    heightened = raw.heightened || (if (raw.kind == "RUPTURE" || raw.kind == "REPAIR") intimate else heightened),
                 )
                 val tNorm = norm(item.topic)
                 when (item.kind) {
@@ -574,9 +585,14 @@ data class EmotionalEpisode(
                         }
                     }
                     "REPAIR" -> {
-                        val matchIdx = out.indexOfLast { it.kind == "RUPTURE" && !it.repaired && norm(it.topic) == tNorm }
-                            .takeIf { it >= 0 }
-                            ?: if (tNorm in GENERIC_REPAIR_TOPICS) out.indexOfLast { it.kind == "RUPTURE" && !it.repaired } else -1
+                        // PSY-02: a repair whose words are not the hurt's («запізнення» … «примирення») closes the latest open hurt of
+                        // this chat, or the only one there is: the topics almost never met, and a made-up quarrel stayed forever.
+                        val open = out.withIndex().filter { it.value.kind == "RUPTURE" && !it.value.repaired }
+                        val matchIdx = open.lastOrNull { norm(it.value.topic) == tNorm }?.index
+                            ?: (if (tNorm in GENERIC_REPAIR_TOPICS) open.lastOrNull()?.index else null)
+                            ?: open.lastOrNull { it.value.conversationId == item.conversationId }?.index
+                            ?: open.singleOrNull()?.index
+                            ?: -1
                         if (matchIdx >= 0) {
                             out[matchIdx] = out[matchIdx].copy(repaired = true, updated = now)
                         } else if (out.none { it.kind == "RUPTURE" && !it.repaired }) {
@@ -1033,7 +1049,18 @@ object CharacterTemplateText {
      * text before the reply, after everything else of the turn, so the policy prose above does not set the register. Her own examples
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
-    fun textingVoice(name: String, hasExamples: Boolean, gender: String = ""): String = buildString {
+    fun textingVoice(name: String, hasExamples: Boolean, gender: String = "", ownStyle: Boolean = false): String = buildString {
+        // PSY-11 (the owner, 2026-12-08: her own saved style and story mode come first): the length, narration and actions are hers then;
+        // only the grammar and who said what are FlaK's.
+        if (ownStyle) {
+            append("Keep ").append(name).append("'s own style above for length, narration and actions. Use clean natural grammar")
+            when (gender.trim().lowercase()) {
+                "female" -> append(" (consistent female first-person verb forms)")
+                "male" -> append(" (consistent male first-person verb forms)")
+            }
+            append(" and never mix up who said or did what (you vs user).")
+            return@buildString
+        }
         append(name).append("'s next message reads like a real person's text, not an assistant or story: usually one or two short lines, ")
         append("or a word/emoji/«))», longer only when there is really something to tell. React straight; ")
         append("feelings show in tempo and «!!!»/«…», never explained. No summaries, clichés, lecturing or preaching, ")
@@ -1044,7 +1071,8 @@ object CharacterTemplateText {
             "male" -> append(" (consistent male first-person verb forms)")
         }
         append(" and never mix up who said or did what (you vs user). ")
-        append("When together physically, keep it real in ").append(name).append("'s own voice; when she wants it, breathless short lines and «!!»/«!!!». ")
+        // PSY-14: no «she» for a man — the name says it whatever the gender.
+        append("When together physically, keep it real in ").append(name).append("'s own voice; when ").append(name).append(" wants it, breathless short lines and «!!»/«!!!». ")
         append("In flirting, role-play or sexting, play along and match the heat without bringing up distance.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
@@ -1168,11 +1196,14 @@ data class Relationship(
     val strain: Double? = null,
     /** When tension was last elevated/modified so decay survives bookkeeping afterAnswer ticks. */
     val tensionAt: Long = 0L,
+    /** The stored [label] came from the profile: when the user clears it there, it is cleared here too (PSY-04). */
+    val labelFromProfile: Boolean = false,
 ) {
     fun toJson(): JSONObject =
         JSONObject().put("label", label).put("familiarity", familiarity).put("trust", trust).put("tension", tension).put("closeness", closeness)
             .apply { strain?.let { put("strain", it) } }
             .apply { if (tensionAt > 0L) put("tensionAt", tensionAt) }
+            .apply { if (labelFromProfile) put("labelFromProfile", true) }
 
     private fun strainNow(): Double = strain ?: if (tension > BASE_TENSION) (BASE_TRUST - trust).coerceAtLeast(0.0) else 0.0
 
@@ -1281,17 +1312,27 @@ data class Relationship(
         /** Less than this is no move of the conversation's: one exchange nudges a dimension by up to 0.1. */
         const val MOVED = 0.05
 
-        fun parse(raw: String, label: String = ""): Relationship {
+        /**
+         * [label]: the profile's, when the caller knows it ("" — the user chose none); null — not known here. The profile is the
+         * user's own setting. A stored label that came from it goes when the user clears it there: before, the old one was read back
+         * and written again, and she went on as a couple (PSY-04). A stored label of a row from before (no mark) still fills in.
+         */
+        fun parse(raw: String, label: String? = null): Relationship {
             val o = runCatching { JSONObject(raw.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            val fromProfile = !label.isNullOrBlank() || o.optBoolean("labelFromProfile")
             return Relationship(
-                // The profile's label is the user's own setting; the stored one only fills in when it is empty.
-                label.ifBlank { o.optString("label") },
+                when {
+                    !label.isNullOrBlank() -> label
+                    label != null && o.optBoolean("labelFromProfile") -> ""
+                    else -> o.optString("label")
+                },
                 o.optDouble("familiarity", 0.1),
                 o.optDouble("trust", 0.4),
                 o.optDouble("tension", 0.1),
                 o.optDouble("closeness", 0.2),
                 if (o.has("strain")) o.optDouble("strain", 0.0).takeUnless { it.isNaN() } else null,
                 o.optLong("tensionAt", 0L),
+                fromProfile,
             )
         }
     }
@@ -1421,8 +1462,10 @@ object CharacterPsychology {
     private val SEXUAL_OR_INTIMATE_CUE = Regex(
         "(?iu)(?<![\\p{L}])(" +
             "секс\\p{L}*|трах\\p{L}*|потрах\\p{L}*|пересп\\p{L}*|збудж\\p{L}*|возбужд\\p{L}*|хочу\\s+теб\\p{L}*|хочу\\s+тво\\p{L}*|іди\\s+до\\s+мене|" +
-            "роздяг\\p{L}*|разден\\p{L}*|гол(а|ий|у|і|им)|піс\\p{L}*|пізд\\p{L}*|пизд\\p{L}*|член\\p{L}*|ху[йяюї]\\p{L}*|мін[еі]т\\p{L}*|лиж\\p{L}*|лиз\\p{L}*|" +
-            "цілу\\p{L}*|поцілу\\p{L}*|целу\\p{L}*|обійм\\p{L}*|обним\\p{L}*|груд[иейь]\\p{L}*|циць\\p{L}*|сись\\p{L}*|поп[аиуео]\\p{L}*|дуп[аиуео]\\p{L}*|" +
+            "роздяг\\p{L}*|разден\\p{L}*|гол(а|ий|у|і|им)|пісь\\p{L}*|пісю\\p{L}*|писю\\p{L}*|письк\\p{L}*|пізд\\p{L}*|пизд\\p{L}*|член\\p{L}*|ху[йяюї]\\p{L}*|мін[еі]т\\p{L}*|" +
+            // PSY-10 (audit 9.5.0): «після», «пісня», «на лижах», «грудень», «попередь», «будь ласка» are not intimacy.
+            "лижу|лижеш|лиже|лижи|лизн\\p{L}*|лизат\\p{L}*|лизал\\p{L}*|лизав|" +
+            "цілу\\p{L}*|поцілу\\p{L}*|целу\\p{L}*|обійм\\p{L}*|обним\\p{L}*|груд(?:и|ей|ям|ях|ьми|ь|ку|ки|ці|очк\\p{L}*)|циць\\p{L}*|сись\\p{L}*|поп(?:а|и|у|ою|ці|ку|ка|ки|очк\\p{L}*|оньк\\p{L}*)|дуп[аиуео]\\p{L}*|" +
             "клітор\\p{L}*|вагін\\p{L}*|кінч\\p{L}*|конч\\p{L}*|оргазм\\p{L}*|пест\\p{L}*|ласк\\p{L}*|стогн\\p{L}*|інтив\\p{L}*|інтим\\p{L}*|ліжк\\p{L}*|постел\\p{L}*|" +
             "sex\\p{L}*|fuck\\p{L}*|horny|arous\\p{L}*|want\\s+you|naked|nude|undress\\p{L}*|kiss\\p{L}*|touch\\p{L}*|cock|dick|pussy|clit|boobs?|breasts?|butt|cum\\p{L}*|orgasm\\p{L}*|blowjob\\p{L}*" +
             ")(?![\\p{L}])"
@@ -1438,7 +1481,8 @@ object CharacterPsychology {
             ")[\\s*_\"«»().,!?…:;~-]*$"
     )
 
-    fun hasPhysicalIntimacyCue(text: String): Boolean = text.isNotBlank() && SEXUAL_OR_INTIMATE_CUE.containsMatchIn(text)
+    private val NOT_A_CARESS = Regex("(?iu)(?<![\\p{L}])(?:будь[\\s-]+ласк\\p{L}*|ласкаво)(?![\\p{L}])")
+    fun hasPhysicalIntimacyCue(text: String): Boolean = text.isNotBlank() && SEXUAL_OR_INTIMATE_CUE.containsMatchIn(NOT_A_CARESS.replace(text, " "))
 
     fun isClearlyNonSexualTurn(text: String): Boolean {
         val trimmed = text.trim()
@@ -1515,7 +1559,7 @@ object CharacterPsychology {
         val rel = if (relationshipEnabled) {
             val rawRel = Relationship.parse(stateRow?.relationship ?: "{}", profile.relationshipLabel)
             val tensionAge = if (rawRel.tensionAt > 0L) (now - rawRel.tensionAt).coerceAtLeast(0L) else elapsed
-            val hasUnrepairedRupture = isolatedSnap.episodes.any { it.kind == "RUPTURE" && !it.repaired && !it.heightened }
+            val hasUnrepairedRupture = isolatedSnap.episodes.any { it.openHurt(now) }
             rawRel.decay(tensionAge, hasUnrepairedRupture = hasUnrepairedRupture)
         } else {
             Relationship(label = profile.relationshipLabel)

@@ -26,7 +26,9 @@ class ImageReferentMissing(
 object ImageReferentResolver {
     private val imageWord = "(?:image|photo|picture|shot|фото|зображенн[\\p{L}]*|світлин[\\p{L}]*|кадр[\\p{L}]*|знім[\\p{L}]*)"
     private val absoluteAfter = Regex("(?iu)$imageWord\\s*(?:№|#)?\\s*(\\d+)")
-    private val absoluteBefore = Regex("(?iu)(?<![\\p{L}\\d])(\\d+)(?:st|nd|rd|th|-?(?:й|ий|а|е|ге|те))?\\s*$imageWord")
+    // Z4-01: a bare number before the word is a count («скинь 2 фото», "send me 2 photos"), never a picture's number: only an
+    // ordinal («2-ге фото», "2nd photo") or «№2 фото» points at one.
+    private val absoluteBefore = Regex("(?iu)(?:(?:№|#)\\s*(\\d+)|(?<![\\p{L}\\d])(\\d+)(?:st|nd|rd|th|-?(?:й|ий|ій|а|е|є|ге|те|тє)))\\s*$imageWord")
     private val wordOrdinal = listOf(
         Regex("(?iu)(?<![\\p{L}\\p{N}])(перш[\\p{L}]*|first)(?![\\p{L}\\p{N}])") to 1,
         Regex("(?iu)(?<![\\p{L}\\p{N}])(друг[\\p{L}]*|second)(?![\\p{L}\\p{N}])") to 2,
@@ -164,7 +166,7 @@ object ImageReferentResolver {
         fun resolve(part: String): Pair<VisualCandidate, String>? {
             val t = part.trim()
             val list = if (selfie.containsMatchIn(t)) history.filter { selfie.containsMatchIn(it.tags) } else history
-            val absolute = absoluteAfter.find(t)?.groupValues?.get(1)?.toIntOrNull() ?: absoluteBefore.find(t)?.groupValues?.get(1)?.toIntOrNull()
+            val absolute = absoluteAfter.find(t)?.groupValues?.get(1)?.toIntOrNull() ?: absoluteBefore.find(t)?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }?.toIntOrNull()
             if (absolute != null) return (list.getOrNull(absolute - 1) ?: throw ImageReferentMissing("Зображення №$absolute не знайдено серед успішних зображень цього чату")) to "ABSOLUTE_ORDINAL"
             val word = wordOrdinal.firstOrNull { it.first.containsMatchIn(t) }
             if (word != null && Regex("(?iu)(варіант|variant|з них|of them|оцей|оця|цей)").containsMatchIn(t) && lastBatch.size > 1)

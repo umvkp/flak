@@ -275,6 +275,13 @@ class BackupAuditFixesTest {
             neutralVoice,
             Regex("(?i)(love|romant|tender|moral|ethic|dignit|boundar|consent)").containsMatchIn(neutralVoice),
         )
+        // PSY-14 (audit 9.5.0): a man is never «she».
+        val maleVoice = CharacterTemplateText.textingVoice("Олег", hasExamples = false, gender = "male")
+        assertFalse(maleVoice, Regex("(?i)(?<![a-z])(she|her)(?![a-z])").containsMatchIn(maleVoice))
+        // PSY-11 (the owner, 2026-12-08): her own style or a story comes first — no «one or two short lines», no ban on actions.
+        val ownStyle = CharacterTemplateText.textingVoice("Даша", hasExamples = false, gender = "female", ownStyle = true)
+        assertFalse(ownStyle, ownStyle.contains("one or two short lines") || ownStyle.contains("no *actions*"))
+        assertTrue(ownStyle.contains("never mix up who said or did what"))
     }
 
     @Test fun userLocationCorrectionUpdatesCharacterWorldAndIgnoresQuestions() {

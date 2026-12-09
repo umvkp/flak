@@ -76,20 +76,20 @@ data class WorkSchedule(
             val time = now.toLocalTime()
             b.append("; it is ").append(clock).append(", ")
             when {
-                stillYesterdays -> b.append("during her shift (").append(range(f, t)).append("), which began on ")
+                stillYesterdays -> b.append("during the shift (").append(range(f, t)).append("), which began on ")
                     .append(yesterday.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
-                overnight && !time.isBefore(f) -> b.append("during her shift (").append(range(f, t)).append(")")
-                overnight -> b.append("before her shift, which starts at ").append(f.format(HM))
-                time.isBefore(f) -> b.append("before her shift, which starts at ").append(f.format(HM))
-                time.isBefore(t) -> b.append("during her shift (").append(range(f, t)).append(")")
-                else -> b.append("after her shift, which ended at ").append(t.format(HM))
+                overnight && !time.isBefore(f) -> b.append("during the shift (").append(range(f, t)).append(")")
+                overnight -> b.append("before the shift, which starts at ").append(f.format(HM))
+                time.isBefore(f) -> b.append("before the shift, which starts at ").append(f.format(HM))
+                time.isBefore(t) -> b.append("during the shift (").append(range(f, t)).append(")")
+                else -> b.append("after the shift, which ended at ").append(t.format(HM))
             }
             return b.append('.').toString()
         }
         b.append("a day off for ").append(name)
         if (stillYesterdays) {
             val (f, t) = hours!!
-            b.append("; it is ").append(clock).append(", during her shift (").append(range(f, t)).append("), which began on ")
+            b.append("; it is ").append(clock).append(", during the shift (").append(range(f, t)).append("), which began on ")
                 .append(yesterday.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
         }
         nextWorkday(today)?.let { b.append("; the next workday is ").append(day(it)) }

@@ -146,5 +146,17 @@ class CharacterStateEditTest {
         assertFalse(text.contains("кава зранку"))
     }
 
+    /** SCR-22 (audit 9.5.0): a value the user did not touch stays as the screen showed it, eased by the time since — not the old anger. */
+    @Test fun editingOneValueDoesNotBringBackFadedAnger() {
+        character("beloved", tracked = true)
+        runBlocking {
+            characters.save(CharacterState(CH, state = StateSnapshot(mood = "angry", irritation = 0.8).toJson().toString(),
+                lastInteractionAt = System.currentTimeMillis() - 48L * 3_600_000L))
+            continuity.editState(CH, "angry", emptyMap(), mapOf("trust" to 0.7))
+        }
+        val irritation = runBlocking { characters.state(CH)!! }.snapshot().irritation
+        assertTrue("two days eased it (about 0.1), was $irritation", irritation < 0.2)
+    }
+
     private companion object { const val CH = "edit-ks" }
 }

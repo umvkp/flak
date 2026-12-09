@@ -747,14 +747,21 @@ constructor(
         if (base.intent == ImageIntent.IMAGE_LOOKUP || base.reason == "edits the attached image") return true
         if (base.reason == "explicit successful-image reference" && MultimodalIntentRouter.plainEditCommand(userText, ctx.characterName)) return true
         if (base.intent == ImageIntent.TEXT_RESPONSE && base.reason == "cancels current image action" && base.confidence >= RoutedIntent.DIRECT) return true
+        // RTE-05 (audit 9.5.0): a turn read as talk because it opens with a question is final only when nothing makes it the decision's:
+        // «Що на тобі зараз? Покажи», «Де обличчя?» after her photo, «Як хочеш» after her offer went to words before the decision saw them.
         if (base.intent == ImageIntent.TEXT_RESPONSE && base.confidence >= RoutedIntent.DIRECT &&
             (ctx.attachedImages == 0 || base.reason == "identity statement about the attached photo") &&
-            (!CharacterIntentDecisionPolicy.namesPhoto(userText) && !CharacterIntentDecisionPolicy.namesVideo(userText) && !ShotCommands.commands(userText))
+            (!CharacterIntentDecisionPolicy.namesPhoto(userText) && !CharacterIntentDecisionPolicy.namesVideo(userText) && !ShotCommands.commands(userText)) &&
+            offered == null && failedImage == null &&
+            !(base.reason in DECIDED_TALK && CharacterIntentDecisionPolicy.needsModel(base, ctx, userText, pendingClarification = false, unresolvedFailedModification = false))
         ) return true
         // FREE-01 (the user, 2026-11-20: «флак не має обмежувати нічого»): her earlier «ні» or her mood never stops a plain command
         // for her photo; she answers it in her own words in the turns around it, the provider alone may refuse it.
         return explicit && offered == null && failedImage == null
     }
+
+    /** Talk the router read from a question's first words; [CharacterIntentDecisionPolicy.needsModel] says when the decision reads it (RTE-05). */
+    private val DECIDED_TALK = setOf("no image request", "question about the topic", "asks for text", "how-to / definition question")
 
     private suspend fun routeTurn(scope: ConversationScope, user: Message?, force: Boolean, textTarget: Pair<ProviderEntity, ModelEntity>?, imageRoute: ModelResolver.ImageResolution?,
         characterCalledMedia: Boolean = false): Pair<RoutedIntent, RouterContext> {
@@ -1240,6 +1247,7 @@ constructor(
         val effectiveReplay = replay ?: revised ?: recoveredReplay
         // The user, 2026-10-16: a photo made from a prompt rewritten after a refusal carries a short note saying so.
         trace.afterRefusal = effectiveReplay?.optBoolean(ReplaySnapshot.AFTER_REFUSAL) == true
+        trace.lastRefusedPrompt = effectiveReplay?.optString(ReplaySnapshot.LAST_REFUSED_PROMPT).orEmpty()
         trace.refusedOrigin = effectiveReplay?.optString(ReplaySnapshot.REFUSED_ORIGIN)?.ifBlank { null }
         // One rule for every replay: the earlier wire payload goes out unchanged only when that attempt never left the device and
         // this one goes to the same generator; otherwise the request is built again for the generator of THIS turn.

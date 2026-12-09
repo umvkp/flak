@@ -190,7 +190,8 @@ constructor(
 
     private suspend fun look(now: Long, localHour: Int, random: kotlin.random.Random, force: Boolean): Outcome {
         val due = statuses(now, localHour = localHour).filter { s ->
-            s.conversation != null && s.conversation.id !in engine.active.value &&
+            // PSY-08: never «where did you go?» into the chat the user has open right now (a manual «write now» still may).
+            s.conversation != null && s.conversation.id !in engine.active.value && (force || !userIsIn(s.conversation.id)) &&
                 (s.verdict == ProactivePolicy.Verdict.CONSIDER || force && s.verdict in ProactivePolicy.FORCE_PASSES)
         }
         if (due.isEmpty()) return Outcome.NobodyDue
@@ -245,6 +246,7 @@ constructor(
         )
         val turns = assembled.turns + Turn("user", note)
         val raw = StringBuilder()
+        var finish = ""
         // The message this look may become: its usage row names it ONLY when a message is actually posted,
         // so «[SKIP]» or cancelled looks stay billed under the chat with purpose «proactive» without creating phantom messages.
         val messageId = dev.flak.ai.data.uid()
@@ -259,6 +261,7 @@ constructor(
                 withTimeoutOrNull(90_000) { kotlinx.coroutines.withContext(dev.flak.ai.domain.CallCost(conversation.id, "", dev.flak.ai.domain.CallCost.PROACTIVE, deferredTurnId = decidedTurnId)) {
                     client.chat(provider, ChatRequest(model.id, turnsJson(dev.flak.ai.domain.cacheLayout(turns, dialect(provider), model.id), dialect(provider) == dev.flak.ai.domain.Dialect.ANTHROPIC), rawParameters = requestParams, info = dev.flak.ai.domain.ModelInfo.parse(model.raw, model.image), options = settingsNow.options.copy(reasoningEffort = settingsNow.reasoningFor(scope.character)))).collect { event ->
                         if (event is StreamEvent.Text) raw.append(event.value)
+                        if (event is StreamEvent.Finish && finish !in dev.flak.ai.domain.OUT_OF_ROLE_FINISHES) finish = event.reason
                     }
                 } }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -268,7 +271,16 @@ constructor(
                 return Outcome.Failed(character.id, "${e.javaClass.simpleName}: ${e.message.orEmpty().take(120)}")
             }
             if (finished == null) return Outcome.Failed(character.id, "timeout")
-            val text = HiddenBlocks.split(raw.toString()).visible.trim()
+            // PSY-07: what an ordinary reply goes through — her actions in asterisks go (unless her style or a story keeps them), and a
+            // refusal or a safety stop is never sent in her name.
+            val visible = HiddenBlocks.split(raw.toString()).visible.trim()
+            val keepsActions = character.fictionMode == "story" || dev.flak.ai.domain.character.StageDirections.styleWritesActions(character)
+            val text = if (keepsActions) visible else dev.flak.ai.domain.character.StageDirections.strip(visible)
+            val selfIsAi = !dev.flak.ai.domain.OutOfRoleText.toldAsPerson(character)
+            if (finish in dev.flak.ai.domain.OUT_OF_ROLE_FINISHES || dev.flak.ai.domain.OutOfRoleText.matches(text, selfIsAi)) {
+                JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=out_of_role")
+                return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
+            }
             if (text.isBlank() || text.contains("[SKIP]", ignoreCase = true)) {
                 JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=character")
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
@@ -282,7 +294,7 @@ constructor(
             val latest = dao.recentHistory(conversation.id, 80).filter { it.role != "tool" }
             val liveConv = dao.conversation(conversation.id)
             if (liveConv == null || liveConv.kind != ConversationType.CHARACTER || characters.character(character.id) == null ||
-                conversation.id in engine.active.value ||
+                conversation.id in engine.active.value || (!force && userIsIn(conversation.id)) ||
                 (latest.lastOrNull { it.role == "user" }?.created ?: 0L) != pulse.lastUserAt || (latest.lastOrNull()?.created ?: 0L) != pulse.lastMessageAt) {
                 JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=chat_changed")
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHAT_CHANGED)
@@ -314,6 +326,9 @@ constructor(
             if (!sentTurn && !decidedTurnId.isCompleted) decidedTurnId.complete(null)
         }
     }
+
+    /** The user has FlaK open on this very chat now. */
+    private fun userIsIn(conversationId: String): Boolean = visibility.visible.value && visibility.visibleChat.value == conversationId
 
     companion object {
         /** Message meta flag of a message the character wrote first. */

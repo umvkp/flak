@@ -31,6 +31,10 @@ class ShotCommandsTest {
         assertFalse(ShotCommands.commands("ти так само гарна, як учора"))
         assertTrue(ShotCommands.commands("зроби так само"))
         assertTrue(ShotCommands.commands("повтори позу"))
+        // RTE-04 (audit 9.5.0): a remark, a question or a negation right after her photo is no command.
+        listOf("З іншого боку, я розумію чому ти втомилась", "Чому знову та сама поза?", "Не треба та сама поза", "Мені так само подобаються твої фото",
+            "Повтори що ти сказала", "Давай так само ввечері поговоримо", "He came up from behind and scared me").forEach { assertFalse(it, ShotCommands.commands(it)) }
+        listOf("Зроби з іншого ракурсу", "інший ракурс", "залиш позу, зміни одяг на червону сукню", "не змінюй позу", "Повтори зйомку").forEach { assertTrue(it, ShotCommands.commands(it)) }
     }
 
     @Test fun anAttachedPhotoToRecreateIsRoutedAsANewCharacterPhoto() {

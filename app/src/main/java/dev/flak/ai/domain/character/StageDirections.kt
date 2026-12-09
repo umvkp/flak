@@ -27,9 +27,38 @@ object StageDirections {
         return !NON_STAGE_PARTICIPLE.containsMatchIn(match.value)
     }
 
+    /**
+     * PSY-01 (audit 9.5.0): single asterisks are also Markdown's italics — a stress or a title. «Я *не* прийду» became «Я прийду»,
+     * «дивилась *Один вдома* і ржала» lost the film. An action goes: one that starts with an action word, or that stands as a
+     * sentence of its own («*підходить ближче*» at a line's start or after a sentence, followed by the end or a new sentence).
+     * Anything else keeps its words and loses only the asterisks.
+     */
+    private fun isStageStar(text: String, m: MatchResult): Boolean {
+        val inner = m.value.removePrefix("*").removeSuffix("*").trim()
+        if (STAGE_ACTION_START.containsMatchIn(inner) && !FIRST_PERSON_SUBJECT.containsMatchIn(inner.substringBefore(' '))) return true
+        val before = text.substring(0, m.range.first).trimEnd(' ', '\t')
+        val after = text.substring(m.range.last + 1).trimStart(' ', '\t')
+        val startsSentence = before.isEmpty() || before.last() in ".!?…\n)"
+        val endsSentence = after.isEmpty() || after.first() == '\n' || after.first() in ".!?…" && (after.length == 1 || after[1].isWhitespace()) ||
+            after.first().isUpperCase()
+        return startsSentence && endsSentence && inner.split(Regex("\\s+")).size >= 2
+    }
+
+    private val ACTIONS_IN_STYLE = Regex("(?iu)(?<![\\p{L}])(?:ремарк\\p{L}*|дії\\s+в\\s+зірочках|опис\\p{L}*\\s+ді\\p{L}*|оповід\\p{L}*|від\\s+третьої\\s+особи|ремарк|действи\\p{L}*\\s+в\\s+звёздочках|описани\\p{L}*\\s+действ\\p{L}*|roleplay\\s+actions|actions\\s+in\\s+asterisks|narrat\\p{L}*|third[\\s-]person|describ\\p{L}*\\s+actions|\\*[^*]{2,40}\\*)")
+
+    /** PSY-11: the character's saved style or instructions ask for actions or narration: then they stay in the reply. */
+    fun styleWritesActions(c: dev.flak.ai.data.Character): Boolean {
+        val profile = CharacterProfile.parse(c.profile)
+        // «без ремарок», «не пиши дії в зірочках», "no narration" ask the opposite.
+        val negated = Regex("(?iu)(?<![\\p{L}])(?:без|не|ні|ніяких|жодних|никаких|no|not|never|without|don.t)(?![\\p{L}])")
+        return listOf(profile.communicationStyle, c.instructions).any { text ->
+            ACTIONS_IN_STYLE.findAll(text).any { m -> !negated.containsMatchIn(text.substring(maxOf(0, m.range.first - 30), m.range.first)) }
+        }
+    }
+
     fun strip(text: String): String {
         if (!text.contains('*') && !text.contains('(')) return text
-        var out = if (text.contains('*')) text.replace(ACTION, "") else text
+        var out = if (text.contains('*')) ACTION.replace(text) { m -> if (isStageStar(text, m)) "" else m.value.removePrefix("*").removeSuffix("*") } else text
         if (out.contains('(')) {
             out = LEADING_PAREN.replace(out) { m -> if (isStageParen(m.groupValues[1])) "" else m.value }
         }

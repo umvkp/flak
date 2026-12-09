@@ -388,6 +388,17 @@ class VisualRouterTest {
             "Не треба фото, просто розкажи").forEach { assertTrue(it, MultimodalIntentRouter.negatesPhoto(it)) }
     }
 
+    /** RTE-03 (audit 9.5.0): «Ні,» answers her line; «why not» and «без твого фото» ask or miss — none of them is a cancel. */
+    @Test
+    fun anAnswerNoBeforeARequestIsNoCancel() {
+        listOf("Ні, скинь фото", "Ні, зроби фото на кухні", "Ні, хочу фото", "No, send me a photo", "Why not send me a selfie?", "Сумно без твого фото",
+            "Чому б не скинути фото?").forEach {
+            assertFalse(it, MultimodalIntentRouter.negatesPhoto(it))
+            assertFalse(it, MultimodalIntentRouter.cancelsImageAction(it, hasPendingAction = true))
+        }
+        listOf("Ні, фото не треба", "ні, не треба фото", "No, don't send a photo", "Ні. Не скидай фото").forEach { assertTrue(it, MultimodalIntentRouter.negatesPhoto(it)) }
+    }
+
     @Test
     fun positivePhotoRequestsStillRouteNormallyAlongsideNegation() {
         // The negation check must not become a blanket ban on the word "фото": genuine positive asks

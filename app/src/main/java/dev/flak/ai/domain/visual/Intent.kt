@@ -202,11 +202,39 @@ object MultimodalIntentRouter {
      * request, not a cancel.
      */
     fun negatesPhoto(text: String): Boolean {
-        val negated = negation.findAll(text).filter(::negatesAction).map { it.range }.toList() +
+        val negated = negations(text) + postNegation.findAll(text).map { it.range }.toList() +
             abandon.findAll(text).map { it.range }.toList()
         if (negated.isEmpty()) return false
         val rest = StringBuilder(text).also { s -> negated.sortedByDescending { it.first }.forEach { r -> s.replace(r.first, r.last + 1, " ") } }.toString()
         return !(drawVerb.containsMatchIn(rest) || create.containsMatchIn(rest) && visualNoun.containsMatchIn(rest))
+    }
+
+    /** «фото не треба» wherever it stands, also after an answer «Ні, …» that [negations] passes over. */
+    private val postNegation = Regex("$F$PHOTO_WORD$SEP*(не$SEP*(треба|потрібно|роби|генеруй)|непотрібн\\p{L}*|no$SEP*(photo|picture)|not$SEP*(needed|wanted))")
+    private val ANSWER_NO = setOf("ні", "no", "нет", "nope")
+    private val WHY = Regex("(?iu)(?:^|[^\\p{L}])(?:why|чому\\s+б|чого\\s+б|почему\\s+бы|чом\\s+би)\\s*$")
+
+    /**
+     * RTE-03 (audit 9.5.0): the negated photo actions of [text]. «Ні,» / «No,» set off by a comma is an answer to her last line, not a
+     * negation of what follows: «Ні, скинь фото», «No, send me a photo» were a cancel, final, and the tool call was refused. «Why not
+     * send me a selfie?» asks for one; «без твого фото» says something is missing. The search goes on past an answer word.
+     */
+    private fun negations(text: String): List<IntRange> {
+        val out = mutableListOf<IntRange>()
+        var from = 0
+        while (from < text.length) {
+            val m = negation.find(text, from) ?: break
+            val words = gapWord.findAll(m.value.lowercase()).map { it.value }.toList()
+            val first = words.firstOrNull().orEmpty()
+            val afterFirst = m.value.lowercase().substringAfter(first, "").trimStart()
+            val answer = first in ANSWER_NO && afterFirst.firstOrNull()?.let { it in ",.!—–-:;" } == true
+            val why = first in setOf("not", "не") && WHY.containsMatchIn(text.substring(0, m.range.first))
+            val missing = first == "без" && words.drop(1).dropLast(1).any { it !in setOf("жодних", "ніяких", "більше", "никаких") }
+            if (answer || why || missing) { from = m.range.first + maxOf(1, m.value.indexOf(first, ignoreCase = true) + first.length); continue }
+            if (negatesAction(m)) out += m.range
+            from = m.range.last + 1
+        }
+        return out
     }
 
     private val gapWord = Regex("[\\p{L}\\p{N}'’]+")

@@ -1129,6 +1129,20 @@ class VisualEngineTest {
         assertFalse(JSONArray(snapshot.references).toString().contains("previous_shot"))
     }
 
+    /** RTE-05 (audit 9.5.0): a question first, then «Покажи» — the decision reads it; before, the question made it words, final. */
+    @Test
+    fun aQuestionWithAShowRequestReachesTheDecision() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        for (turn in listOf("Що на тобі зараз? Покажи", "what are you wearing? show me")) {
+            val asked = bodies.count { it.second.contains("CHARACTER_TURN_DECISION") }
+            send(a, turn)
+            assertEquals("the decision is asked: $turn", asked + 1, bodies.count { it.second.contains("CHARACTER_TURN_DECISION") })
+        }
+        val asked = bodies.count { it.second.contains("CHARACTER_TURN_DECISION") }
+        send(a, "Як минув день?")
+        assertEquals("ordinary talk buys no decision", asked, bodies.count { it.second.contains("CHARACTER_TURN_DECISION") })
+    }
+
     @Test
     fun semanticCharacterContinuationsExecuteImagesInsteadOfFictionalProse() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))

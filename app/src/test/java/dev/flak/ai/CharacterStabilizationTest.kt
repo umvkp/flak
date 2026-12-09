@@ -104,7 +104,11 @@ class CharacterStabilizationTest {
     // ---- S3: relationship label --------------------------------------------------------------
     @Test fun theProfilesRelationshipLabelWinsOverTheStoredOne() {
         assertEquals("rival", Relationship.parse(Relationship(label = "friend").toJson().toString(), "rival").label)
-        assertEquals("a stored label still serves when the profile has none", "friend", Relationship.parse(Relationship(label = "friend").toJson().toString(), "").label)
+        assertEquals("a stored label of an old row still serves when the profile has none", "friend", Relationship.parse(Relationship(label = "friend").toJson().toString(), "").label)
+        // PSY-04 (audit 9.5.0): the user cleared «кохана» in the profile; the label the profile gave goes with it.
+        val fromProfile = Relationship.parse("{}", "partner").toJson().toString()
+        assertEquals("", Relationship.parse(fromProfile, "").label)
+        assertEquals("not known here: the stored one", "partner", Relationship.parse(fromProfile).label)
     }
 
     // ---- S4: open topics deduplicated within one extraction -----------------------------------

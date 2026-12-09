@@ -171,6 +171,25 @@ class CharacterContinuityStateTest {
 
     // --- CTX-04: memories are updated, not only added ---
 
+    /** KON-05 (audit 9.5.0): a new fact that shares most words with the one it replaces is no duplicate of it. */
+    @Test fun aChangedJobIsNotADuplicateOfTheOldOne() {
+        val ch = character("job")
+        val c = Conversation.character(ch)
+        val old = MemoryRecord(ownerType = "CHARACTER", ownerId = ch.id, content = "Олег працює менеджером у Києві", importance = 4, subject = "USER", created = 1_000, updated = 1_000)
+        runBlocking {
+            characters.save(ch); dao.save(c); memory.save(old)
+            dao.save(Message(conversationId = c.id, role = "user", text = "Я тепер працюю менеджером у Львові.", created = 5_000))
+            dao.save(Message(conversationId = c.id, role = "assistant", text = "Ого, Львів!", status = "Completed", created = 5_001))
+        }
+        extraction = JSONObject().put("memories", JSONArray().put(JSONObject().put("content", "Олег працює менеджером у Львові").put("subject", "USER")
+            .put("type", "PERSONAL_FACT").put("certainty", "CONFIRMED").put("importance", 4).put("source_quote", "Я тепер працюю менеджером у Львові")
+            .put("supersedes", JSONArray().put("M1"))))
+        extract(c, ch)
+        val all = runBlocking { memory.active("CHARACTER", ch.id) }.map { it.content }
+        assertTrue("the new job is stored: $all", all.contains("Олег працює менеджером у Львові"))
+        assertFalse("the old one is no longer current: $all", all.contains("Олег працює менеджером у Києві"))
+    }
+
     @Test fun aNewFactReplacesTheOldOneAndWhatTheUserEnteredStays() {
         val ch = character("mem")
         val c = Conversation.character(ch)

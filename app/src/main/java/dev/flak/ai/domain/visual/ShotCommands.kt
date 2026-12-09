@@ -33,7 +33,25 @@ object ShotCommands {
     /** The words are a command about the photo, not a remark that happens to say «так само». */
     fun commands(text: String): Boolean {
         val kinds = of(text)
-        return Kind.KEEP_POSE in kinds || Kind.ANGLE in kinds || Kind.SAME in kinds && command.containsMatchIn(text)
+        return (Kind.KEEP_POSE in kinds || Kind.ANGLE in kinds || Kind.SAME in kinds && command.containsMatchIn(text)) && wholeTurn(text)
+    }
+
+    private val photoVerbFirst = setOf("зроби", "повтори", "повторити", "сфоткай", "сфотографуй", "зніми", "скинь", "залиш", "залиши", "збережи",
+        "сделай", "сними", "оставь", "сохрани", "make", "take", "shoot", "repeat", "redo", "keep")
+    private val ownNegation = Regex("$F$B(?:не\\s+змінюй|не\\s+міняй|не\\s+меняй)$E")
+    private val negated = Regex("$F$B(?:не|ні|нет|not|never|don.t|без)$E")
+    private val repeatTalk = Regex("$F${B}повтори(?:ти)?\\s+(?:що|як|те\\s+що|what|how)$E")
+
+    /**
+     * RTE-04 (audit 9.5.0): a command is the whole turn — a short phrase, or one that starts with the photo verb — never a question, a
+     * negation or a sentence that goes on. «З іншого боку, я розумію…», «Чому знову та сама поза?», «Мені так само подобаються твої
+     * фото», «Повтори що ти сказала» were each a paid photo with no decision. They go to the decision now.
+     */
+    private fun wholeTurn(text: String): Boolean {
+        if (text.contains('?') || repeatTalk.containsMatchIn(text)) return false
+        if (negated.containsMatchIn(ownNegation.replace(text, " "))) return false
+        val words = Regex("[\\p{L}\\p{N}'’]+").findAll(text.lowercase()).map { it.value }.toList()
+        return words.size <= 4 || words.firstOrNull() in photoVerbFirst
     }
 
     /** True when the turn also names a change, so the previous photo is edited rather than repeated. */

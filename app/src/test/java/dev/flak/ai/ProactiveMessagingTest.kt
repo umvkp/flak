@@ -57,6 +57,7 @@ class ProactiveMessagingTest {
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var messenger: ProactiveMessenger
+    @Inject lateinit var visibility: dev.flak.ai.domain.background.AppVisibility
 
     private val context get() = ApplicationProvider.getApplicationContext<android.app.Application>()
     private val hour = 3_600_000L
@@ -199,6 +200,38 @@ class ProactiveMessagingTest {
         }
         assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Skipped)
         assertTrue("no «you were away» message after the user's live line", dao.history(character2.id).none { it.role == "assistant" && it.text == reply })
+    }
+
+    /** PSY-07 (audit 9.5.0): her first message goes through what a reply does — no actions in asterisks, no refusal in her name. */
+    @Test fun aFirstMessageLosesItsActions() = runBlocking {
+        val character2 = character("character2", awayHours = 12)
+        choose("character2")
+        reply = "*потягується* привіт) як ти?"
+        assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Sent)
+        assertEquals("привіт) як ти?", dao.history(character2.id).last().text)
+    }
+
+    @Test fun aRefusalIsNeverSentInHerName() = runBlocking {
+        val character3 = character("character3", awayHours = 12)
+        choose("character3")
+        reply = "I'm sorry, but I can't continue this conversation."
+        assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Skipped)
+        assertEquals(2, dao.history(character3.id).size)
+    }
+
+    /** PSY-08 (audit 9.5.0): the user has this chat open right now — she does not write «where did you go?» into it. */
+    @Test fun nothingIsWrittenIntoTheChatTheUserHasOpen() = runBlocking {
+        val character2 = character("character2", awayHours = 12)
+        choose("character2")
+        visibility.started()
+        visibility.showingChat(character2.id)
+        try {
+            assertFalse(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Sent)
+            assertEquals(2, dao.history(character2.id).size)
+        } finally {
+            visibility.showingChat(null)
+            visibility.stopped()
+        }
     }
 
     @Test fun theCharacterMayDecideNotToWriteAndThenWaits() = runBlocking {

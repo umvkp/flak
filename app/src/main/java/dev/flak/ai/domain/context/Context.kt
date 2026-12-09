@@ -696,7 +696,9 @@ class CharacterContextProvider @Inject constructor(
                     if (episodesEnabled && scope.conversation.kind != ConversationType.ROOM && shownSnapshot.episodes.isNotEmpty()) {
                         val ruptures = shownSnapshot.episodes.filter { e ->
                             e.kind == "RUPTURE" && !e.repaired && !e.heightened &&
-                                (e.conversationId != scope.conversation.id || request.clearedAt <= 0L || e.updated > request.clearedAt)
+                                (e.conversationId != scope.conversation.id || request.clearedAt <= 0L || e.updated > request.clearedAt) &&
+                                // PSY-02: told for 3–4 days, not forever (the owner, 2026-12-08).
+                                (e.updated <= 0L || request.now - e.updated <= dev.flak.ai.domain.character.EmotionalEpisode.HURT_TOLD_MS)
                         }.takeLast(2)
                         val notable = shownSnapshot.episodes.filter { e ->
                             e.kind != "RUPTURE" && e.kind != "DESIRE_NOTE" && e.kind != "BOUNDARY" && !e.heightened &&
@@ -788,7 +790,8 @@ class CharacterContextProvider @Inject constructor(
             // chat must not silently reset that back to a blank persona.
             add(ContextPart(PartKind.CHARACTER_STATE, stateText, 2, required = true, subjectName = "character «${c.name}»"))
             // T1/T3: how her next message looks, the last per-turn text before it (PartKind.TEXTING_VOICE).
-            if (person) add(ContextPart(PartKind.TEXTING_VOICE, dev.flak.ai.domain.character.CharacterTemplateText.textingVoice(c.name, savedProfile.dialogueExamples.isNotBlank(), savedProfile.gender), 2,
+            if (person) add(ContextPart(PartKind.TEXTING_VOICE, dev.flak.ai.domain.character.CharacterTemplateText.textingVoice(c.name, savedProfile.dialogueExamples.isNotBlank(), savedProfile.gender,
+                ownStyle = c.fictionMode == "story" || (style.isNotBlank() && style != dev.flak.ai.domain.character.CharacterTemplateText.STYLE)), 2,
                 required = true, perTurn = true, origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER))
             // Her own notes on the aim and what she already told of her cover story, per turn (GOAL-01, GOAL-07): what she knows so
             // far, never a step or a pace. Never in a room: there she speaks among several, and her notes are read from her own chats.
@@ -915,7 +918,8 @@ class CharacterContextProvider @Inject constructor(
                 .takeLast(count)
             val heightenedIdx = if (room) emptySet() else rawLines.indices.filter { idx ->
                 val m = rawLines[idx]
-                m.role == "assistant" && dev.flak.ai.domain.character.isHeightenedMoment(dev.flak.ai.domain.character.recordedSpeechMoment(m.meta))
+                // PSY-03: only intimacy is condensed; a quarrel (HEATED) was retold as «an intimate moment» and its cause was lost.
+                m.role == "assistant" && dev.flak.ai.domain.character.recordedSpeechMoment(m.meta) == dev.flak.ai.domain.character.AdultWordsSection.Moment.AROUSED
             }.toSet()
             val omittedUserIdx = heightenedIdx.mapNotNull { idx -> (idx - 1).takeIf { it >= 0 && rawLines[it].role == "user" } }.toSet()
             val lines = if (heightenedIdx.isNotEmpty()) {

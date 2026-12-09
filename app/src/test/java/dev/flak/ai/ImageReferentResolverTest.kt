@@ -40,6 +40,16 @@ class ImageReferentResolverTest {
         }
     }
 
+    /** Z4-01 (audit 9.5.0): «скинь 2 фото» is a count of new pictures, not picture №2; an ordinal or «№» still points at one. */
+    @Test
+    fun aCountBeforeThePictureWordIsNoPictureNumber() {
+        for (count in listOf("Скинь 2 фото", "Send me 2 photos", "зроби 3 фото"))
+            assertFalse(count, ImageReferentResolver.hasTargetedReference(count))
+        listOf("2-ге фото" to "two", "№2 фото" to "two", "2nd photo" to "two", "3-тє фото" to "three").forEach { (phrase, expected) ->
+            assertEquals(phrase, expected, selected(phrase).primary?.image)
+        }
+    }
+
     @Test
     fun semanticReferencesUseSuccessfulSceneTags() {
         assertEquals("one", selected("the kitchen photo").primary?.image)

@@ -469,6 +469,8 @@ class ImageTrace(@Volatile var requestId: String = dev.flak.ai.data.uid(),
     var derivedFromMessageId = ""
     /** The prompt was rewritten after the generator refused it (Alternative or a reworked retry): the delivered photo says so. */
     var afterRefusal = false
+    /** The prompt the provider refused before this rewrite ([ReplaySnapshot.LAST_REFUSED_PROMPT]), kept when the rewrite fails too (PHO-12). */
+    var lastRefusedPrompt = ""
     /** IMG-151: the prompt first refused in this chain of rewrites, carried into the attempt's stored snapshot when it fails too. */
     var refusedOrigin: String? = null
     /**

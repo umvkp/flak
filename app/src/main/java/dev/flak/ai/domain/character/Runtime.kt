@@ -388,6 +388,8 @@ internal const val PROCESSED_CHARS = 400
 
 /** Message meta key: what one extraction applied from that reply, so it can be taken back. */
 const val CONTINUITY_UNDO = "continuityUndo"
+/** The world before a reply's own move ([CharacterRuntime.recordTurnTransitions]), so «Згенерувати знову» takes the move back (KON-04). */
+const val TRANSITION_UNDO = "transitionUndo"
 
 /** A Character memory needs an exact user-message source, not merely a plausible model summary. */
 object CharacterMemoryAuthority {
@@ -723,13 +725,18 @@ object ExtractionParser {
         existing: List<String>,
         minImportance: Int = 2,
         existingSubjects: List<Pair<MemorySubject, String>> = emptyList(),
+        /** What each candidate replaces (its «supersedes»): never its duplicate (KON-05). */
+        replaces: (MemoryCandidate) -> Set<String> = { emptySet() },
     ): List<MemoryCandidate> {
         val kept = mutableListOf<MemoryCandidate>()
         candidates.forEach { c ->
             if (c.importance < minImportance) return@forEach
             if (c.certainty == "TEMPORARY") return@forEach
-            val sameSubject = existingSubjects.filter { it.first == c.subject }.map { it.second }
-            val ambiguousLegacy = existingSubjects.filter { it.first == MemorySubject.UNKNOWN }.map { it.second }
+            // «Олег працює менеджером у Львові» over «…у Києві» shares 60% of its words: it was dropped as a duplicate of the fact it
+            // replaces, and the old one stayed true (KON-05, audit 9.5.0).
+            val old = replaces(c)
+            val sameSubject = existingSubjects.filter { it.first == c.subject && it.second !in old }.map { it.second }
+            val ambiguousLegacy = existingSubjects.filter { it.first == MemorySubject.UNKNOWN && it.second !in old }.map { it.second }
             val sameSubjectKept = kept.filter { it.subject == c.subject }.map { it.content }
             if (isDuplicateMemory(c.content, existing + sameSubject + sameSubjectKept)) return@forEach
             // A legacy/ambiguous row can suppress a near-exact duplicate, but cannot establish or
@@ -931,11 +938,17 @@ constructor(
             it.role == "assistant" && it.text.isNotBlank() && !dev.flak.ai.domain.outOfRole(it) &&
                 !dev.flak.ai.domain.context.CharacterWorld.isEvasivePhotoExcuse(it.text)
         }
+        val beforeReply = world
         if (completedReply != null) {
             world = world.applyTransitionFromText(completedReply.text, completedReply.id, "CHARACTER", completedReply.created)
         }
         if (world != started) {
             visual.upsertWorld(scope.conversation.id, scope.character.id, world.toJson())
+            // KON-04: the reply's move is kept on it with the world before, so a Retry or a deleted reply takes it back.
+            if (completedReply != null && world != beforeReply) dao.message(completedReply.id)?.let { r ->
+                dao.messageMeta(r.id, runCatching { JSONObject(r.meta) }.getOrDefault(JSONObject())
+                    .put(TRANSITION_UNDO, JSONObject().put("conversationId", scope.conversation.id).put("world", beforeReply.toJson())).toString())
+            }
         }
     }
 
@@ -1424,6 +1437,7 @@ constructor(
             parsed.memories,
             existing = emptyList(),
             existingSubjects = (existing + disabled).map { MemorySubject.of(it.subject) to it.content },
+            replaces = { c -> MemoryUpdates.targets(c.supersedes, knownMemories).let { ids -> knownMemories.filter { it.id in ids }.map { it.content }.toSet() } },
         ).map { candidate ->
             // A reading of the user's words (motives, tone, what they «really» meant) is not what they said: a guess, decided here
             // once, before what a guess may be. Read again only at saving, a lasting fact read into a line was stored as INFERENCE
@@ -1481,7 +1495,8 @@ constructor(
                 val label = scene.optString("source").trim().removePrefix("[").removeSuffix("]")
                 val source = if (label.equals("user", ignoreCase = true)) material.lastOrNull { it.role == "user" }
                     else labels.entries.firstOrNull { it.value == label }?.key?.takeIf { it !in outOfRoleIds + additionIds + declinedIds }?.let { id -> material.firstOrNull { it.id == id } }
-                if (source != null) {
+                // KON-04: a reply deleted during the provider call sets no scene; there would be no reply left to take it back with.
+                if (source != null && dao.message(source.id) != null) {
                     val current = visual.state(conversation.id)
                     val world = dev.flak.ai.domain.context.CharacterWorld.parse(current?.world).sinceClear(dao.lastContextResetAt(conversation.id) ?: 0L)
                     val next = world.applyScene(scene, source.id, if (source.role == "user") "USER" else "CHARACTER", source.created)
@@ -1583,7 +1598,7 @@ constructor(
                             it.copy(stances = nextStances)
                         }
                         .let {
-                            val nextEpisodes = if (isolateChat) it.episodes else EmotionalEpisode.merge(it.episodes, incomingEpisodes, now, conversation.id, latestHeightened)
+                            val nextEpisodes = if (isolateChat) it.episodes else EmotionalEpisode.merge(it.episodes, incomingEpisodes, now, conversation.id, latestHeightened, intimate = latestIntimate)
                             it.copy(episodes = nextEpisodes, extractAt = now)
                         }
                     val nextRelJson = if (isolateChat) {
@@ -1592,7 +1607,7 @@ constructor(
                         val rawRel = Relationship.parse(state.relationship)
                         val relElapsed = if (rawRel.tensionAt > 0L) (now - rawRel.tensionAt).coerceAtLeast(0L)
                             else (state.lastInteractionAt.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
-                        val hasRupture = snap.episodes.any { it.kind == "RUPTURE" && !it.repaired && !it.heightened }
+                        val hasRupture = snap.episodes.any { it.openHurt(now) }
                         val baseRel = rawRel.decay(relElapsed, hasUnrepairedRupture = hasRupture).let { d ->
                             val moved = d.tension < rawRel.tension - 1e-6 || (d.strain ?: 0.0) < (rawRel.strain ?: 0.0) - 1e-6 || d.trust > rawRel.trust + 1e-6
                             if (moved) {
@@ -1630,17 +1645,24 @@ constructor(
      */
     suspend fun forgetReplies(characterId: String, replies: List<Message>) {
         val undos = replies.filter { it.role == "assistant" }.mapNotNull { runCatching { JSONObject(it.meta).optJSONObject(CONTINUITY_UNDO) }.getOrNull() }
-        if (undos.isEmpty()) return
+        // KON-04: the world before the first of these replies that changed it — its own move first (written before its extraction).
+        val worldBack = replies.filter { it.role == "assistant" }.sortedBy { it.created }.firstNotNullOfOrNull { r ->
+            val meta = runCatching { JSONObject(r.meta) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            (meta.optJSONObject(TRANSITION_UNDO) ?: meta.optJSONObject(CONTINUITY_UNDO)?.takeIf { it.has("world") })
+                ?.takeIf { it.optString("conversationId").isNotBlank() }
+        }
+        val deleted = replies.map { it.id }.toSet()
+        if (undos.isEmpty() && worldBack == null) return
         val lock = extractionLocks.getOrPut("CHARACTER/$characterId") { kotlinx.coroutines.sync.Mutex() }
         lock.lock()
         try {
             val state = characters.state(characterId)
-            val maxUndoAt = undos.maxOf { it.optLong("at") }
-            val stateMatches = state != null && (state.updated == maxUndoAt || (state.snapshot().extractAt > 0L && state.snapshot().extractAt == maxUndoAt))
-            val first = undos.minBy { it.optLong("at") }
+            val maxUndoAt = undos.maxOfOrNull { it.optLong("at") } ?: 0L
+            val stateMatches = undos.isNotEmpty() && state != null && (state.updated == maxUndoAt || (state.snapshot().extractAt > 0L && state.snapshot().extractAt == maxUndoAt))
+            val first = undos.minByOrNull { it.optLong("at") }
             fun ids(key: String) = undos.flatMap { u -> u.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty() }
             database.withTransaction {
-                if (stateMatches) {
+                if (stateMatches && first != null) {
                     if (first.has("state")) characters.save(state.copy(state = first.getString("state"), relationship = first.getString("relationship")))
                     if (first.has("world")) {
                         val cid = first.optString("conversationId")
@@ -1651,6 +1673,12 @@ constructor(
                 }
                 characters.deleteLoops(ids("loops"))
                 characters.loopsById(ids("resolved")).forEach { characters.save(it.copy(status = "OPEN")) }
+                // A place a deleted reply set goes with it, whatever else changed since: only while that reply is still what set it.
+                worldBack?.let { back ->
+                    val cid = back.getString("conversationId")
+                    val now = dev.flak.ai.domain.context.CharacterWorld.parse(visual.state(cid)?.world)
+                    if (now.sceneMessageId in deleted) visual.upsertWorld(cid, characterId, back.getString("world"))
+                }
             }
         } finally { lock.unlock() }
     }
@@ -1675,14 +1703,22 @@ constructor(
                     val now = System.currentTimeMillis()
                     val old = characters.state(characterId) ?: CharacterState(characterId)
                     fun l(key: String, v: Double) = (levels[key] ?: v).coerceIn(0.0, 1.0)
-                    val snapshot = old.snapshot().let {
+                    // SCR-22: what the user did not move stays as the screen showed it — eased by the time since. The stored values,
+                    // read without it, brought back the anger of two days ago with the clock restarted.
+                    val profile = characters.character(characterId)?.let { CharacterProfile.parse(it.profile) } ?: CharacterProfile()
+                    val elapsed = old.lastInteractionAt.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+                    val eased = old.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood)
+                    val snapshot = eased.let {
                         it.copy(mood = mood.trim().ifBlank { it.mood }, energy = l("energy", it.energy), stress = l("stress", it.stress),
                             irritation = l("irritation", it.irritation), enthusiasm = l("enthusiasm", it.enthusiasm), openness = l("openness", it.openness),
                             desire = desire?.let(CharacterPsychology::normalizeDesire) ?: "",
                             willingness = willingness?.let(CharacterPsychology::normalizeWillingness) ?: "",
                             readChat = null, readAt = 0, extractAt = now)
                     }
-                    val rel = Relationship.parse(old.relationship).let {
+                    val storedRel = Relationship.parse(old.relationship)
+                    val tensionAge = if (storedRel.tensionAt > 0L) (now - storedRel.tensionAt).coerceAtLeast(0L) else elapsed
+                    val rel = storedRel.decay(tensionAge, hasUnrepairedRupture = eased.episodes.any { it.openHurt(now) })
+                        .let { d -> d.copy(tensionAt = if (d.tension > Relationship.BASE_TENSION + 1e-6) now else 0L) }.let {
                         fun r(key: String, v: Double) = (relationship[key] ?: v).coerceIn(0.0, 1.0)
                         val nextTension = r("tension", it.tension)
                         val nextTensionAt = if ("tension" in relationship) (if (nextTension > Relationship.BASE_TENSION) now else 0L) else it.tensionAt

@@ -227,6 +227,11 @@ class AlternativeFlowTest {
         val again = dao.history(c.id).last { it.role == "assistant" }
         val view = dev.flak.ai.domain.FailurePresenter.present(NormalizedError.from(JSONObject(again.meta).getJSONObject("imageFailure"))!!, dev.flak.ai.domain.FailureOperation.IMAGE)
         assertTrue(dev.flak.ai.ui.chat.alternativeOffered(view, imageFailure = true))
+        // PHO-12 (audit 9.5.0): the failed «Альтернатива» stays a rewrite after a refusal in its record, so a change of generator or a
+        // Retry starts from the agreed words, not from the first refused scene.
+        val request = JSONObject(again.meta).getJSONObject("imageFailure").getJSONObject("request")
+        assertTrue("marked as after a refusal: $request", request.optBoolean(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL))
+        assertTrue("keeps the refused prompt", request.optString(dev.flak.ai.domain.visual.ReplaySnapshot.LAST_REFUSED_PROMPT).isNotBlank())
     }
 
     /**

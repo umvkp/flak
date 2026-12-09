@@ -33,13 +33,13 @@ class WorkScheduleTest {
     @Test fun beforeHerShiftSheIsNotAtWork() {
         val line = twoOnTwoOff.describe("Персонаж 3", at("2026-11-21", "07:47"))!!
         assertTrue(line, line.contains("Today, Saturday 21 November, is a workday for Персонаж 3 (day 2 of 2)"))
-        assertTrue(line, line.contains("it is 07:47, before her shift, which starts at 09:00"))
+        assertTrue(line, line.contains("it is 07:47, before the shift, which starts at 09:00"))
         assertFalse(line, line.contains("during"))
     }
 
     @Test fun duringAndAfterHerShift() {
-        assertTrue(twoOnTwoOff.describe("Персонаж 3", at("2026-11-20", "12:10"))!!.contains("it is 12:10, during her shift (09:00–19:00)"))
-        assertTrue(twoOnTwoOff.describe("Персонаж 3", at("2026-11-20", "19:30"))!!.contains("it is 19:30, after her shift, which ended at 19:00"))
+        assertTrue(twoOnTwoOff.describe("Персонаж 3", at("2026-11-20", "12:10"))!!.contains("it is 12:10, during the shift (09:00–19:00)"))
+        assertTrue(twoOnTwoOff.describe("Персонаж 3", at("2026-11-20", "19:30"))!!.contains("it is 19:30, after the shift, which ended at 19:00"))
     }
 
     @Test fun aDayOffNamesTheNextWorkday() {
@@ -50,11 +50,11 @@ class WorkScheduleTest {
     @Test fun weekdaysAndAShiftAcrossMidnight() {
         val nights = WorkSchedule(WorkSchedule.Kind.WEEKLY, days = setOf(1, 2, 3, 4, 5), from = LocalTime.of(22, 0), to = LocalTime.of(6, 0))
         // Friday 22:30: her Friday night shift; Saturday 03:00: still Friday's shift though Saturday is no workday.
-        assertTrue(nights.describe("Character 3", at("2026-11-20", "22:30"))!!.contains("during her shift (22:00–06:00)"))
+        assertTrue(nights.describe("Character 3", at("2026-11-20", "22:30"))!!.contains("during the shift (22:00–06:00)"))
         val saturday = nights.describe("Character 3", at("2026-11-21", "03:00"))!!
-        assertTrue(saturday, saturday.contains("during her shift (22:00–06:00), which began on Friday"))
+        assertTrue(saturday, saturday.contains("during the shift (22:00–06:00), which began on Friday"))
         assertTrue(nights.describe("Character 3", at("2026-11-21", "12:00"))!!.contains("is a day off for Character 3; the next workday is Monday 23 November"))
-        assertTrue(nights.describe("Character 3", at("2026-11-23", "20:00"))!!.contains("before her shift, which starts at 22:00"))
+        assertTrue(nights.describe("Character 3", at("2026-11-23", "20:00"))!!.contains("before the shift, which starts at 22:00"))
     }
 
     @Test fun withoutHoursOnlyTheDayIsSaid() {
