@@ -3155,7 +3155,7 @@ constructor(
      * where a watched one asks.
      */
     private suspend fun Turn.agentPrivacyGate(x: TextTurn, call: ToolCall, scope: ConversationScope): String? {
-        val reads = synchronized(privateReads) { privateReads.toList() }
+        val reads = synchronized(x.privateReads) { x.privateReads.toList() }
         if (reads.isEmpty()) return null
         val action = ActionCatalog.find(call.name)
         val outbound = call.name in dev.flak.ai.domain.character.ToolPrivacyBoundary.OUTBOUND_TOOLS ||

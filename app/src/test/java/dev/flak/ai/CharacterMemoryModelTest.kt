@@ -176,6 +176,27 @@ class CharacterMemoryModelTest {
     }
 
     /**
+     * The owner, 2026-12-09: «вчора я сказав що йду спати … сьогодні я написав привіт і вона побажала надобраніч». The scene the
+     * evening wrote a minute after its last line (the extraction runs after the reply) counted as newer than the pause and was
+     * told as now; and from the morning's second line on no pause was seen at all (KON-01). Neither message may get last night.
+     */
+    @Test fun lastNightsSceneIsNotNowInTheMorningOnTheFirstOrTheSecondLine() {
+        val c = character1()
+        val chat = chat(c)
+        val evening = System.currentTimeMillis() - 10 * hour
+        lines(chat, evening, "user" to "Все, я йду спати", "assistant" to "Солодких снів")
+        runBlocking {
+            visual.save(VisualState(conversationId = chat.id, characterId = c.id, world = CharacterWorld(characterLocation = "вдома ZXQ-HOME",
+                characterActivity = "лягає спати ZXQ-SLEEP", present = "Олег лягає спати ZXQ-PRESENT", updated = evening + 60_000).toJson()))
+        }
+        val first = send(chat, "Привіт")
+        assertFalse("the first morning line does not get last night's scene: ${first.takeLast(1500)}", first.contains("ZXQ-SLEEP") || first.contains("ZXQ-PRESENT"))
+        assertTrue("the place is told as before the pause", first.contains("set before a pause of about"))
+        val second = send(chat, "Як ти?")
+        assertFalse("nor does the second: ${second.takeLast(1500)}", second.contains("ZXQ-SLEEP") || second.contains("ZXQ-PRESENT"))
+    }
+
+    /**
      * «Now» after a pause (CTX-10): a scene set before 7 quiet hours is told as where they were, not what is happening; the
      * extraction's focus, a second store of the scene, is not told at all. Without a pause the scene stands.
      */

@@ -125,8 +125,18 @@ data class CharacterWorld(
     /** «Now» after the last clear, next to her photo delivered at [photoAt] and after a pause since [lastMessageAt]. */
     fun now(photoAt: Long, lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).since(photoAt).afterPause(lastMessageAt, now)
 
+    /**
+     * The world after the latest pause of this chat, from [pauseStart] to [pauseEnd] (the line that ended it), for the text chat. A scene
+     * written before that line is from before the pause — also one the extraction wrote a minute after the evening's last line, which
+     * [afterPause] took for newer than the pause, and on every line after the first of the morning, where [afterPause] saw no pause at
+     * all (KON-01; the owner, 2026-12-09: «йду спати» in the evening, «привіт» in the morning, and she said good night).
+     */
+    fun afterLatestPause(pauseStart: Long, pauseEnd: Long): CharacterWorld =
+        if (pauseStart <= 0 || pauseEnd - pauseStart < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated !in 1 until pauseEnd) this
+        else copy(characterClothing = "", characterClothingAt = 0L, characterActivity = "", present = "", pausedHours = ((pauseEnd - pauseStart) / 3_600_000L).toInt())
+
     /** Text-chat «now»: preserves location, clothing and activity across delivered photos until a pause or transition changes them. */
-    fun forChat(lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).afterPause(lastMessageAt, now)
+    fun forChat(pauseStart: Long, pauseEnd: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).afterLatestPause(pauseStart, pauseEnd)
 
     /** Immediately updates world location when an explicit non-hypothetical movement transition appears in chat text. */
     fun applyTransitionFromText(text: String, messageId: String, speaker: String, at: Long): CharacterWorld {
@@ -134,9 +144,13 @@ data class CharacterWorld(
         if (CONDITIONAL_TRANSITION_RX.containsMatchIn(text)) return this
         val allowSpeaker = speaker == "CHARACTER" || (speaker == "USER" && SECOND_PERSON_TRANSITION_RX.containsMatchIn(text))
         if (!allowSpeaker) return this
+        // KON-03: only a statement about HER moving moves her — «Ти вже вдома?», «Мама пішла в магазин», «Пішов на роботу. Люблю
+        // тебе» moved her before. Her line: a sentence that is no question, where nobody but «я» comes before the verb. The user's: a
+        // statement with «ти» before the verb. The rest is the extraction's to read.
+        val moves = ownMoves(text, speaker)
         val target = when {
-            speaker == "USER" -> extractTransitionLocation(text) ?: extractUserLocationCorrection(text)
-            else -> extractTransitionLocation(text)
+            speaker == "USER" -> moves ?: extractUserLocationCorrection(text)
+            else -> moves
         } ?: return this
         if (target.equals(characterLocation, ignoreCase = true)) return this
         return applyScene(JSONObject().put("location", target), messageId, speaker, at)
@@ -204,8 +218,15 @@ data class CharacterWorld(
         scene ?: return this
         fun v(k: String) = known(scene.optString(k)).take(160)
         val location = v("location"); val clothing = v("clothing"); val activity = v("activity"); val company = v("present")
-        if (location.isBlank() && clothing.isBlank() && activity.isBlank() && company.isBlank()) return this
+        // KON-02: the user went away. An empty «present» means «not said» and kept him there, so «я пішов на роботу» left
+        // «together in person right now — do not act as if you are apart» in every request after it.
+        val userLeft = scene.optBoolean("user_left") && !mentionsUserInPresent(company)
+        if (location.isBlank() && clothing.isBlank() && activity.isBlank() && company.isBlank() && !userLeft) return this
         if (at < updated) return this
+        if (userLeft) return applyScene(JSONObject(scene.toString()).apply { remove("user_left") }, sourceMessageId, speaker, at)
+            .copy(userLocation = "", sharedLocation = "", sharedPlaceOwner = "",
+                present = (company.ifBlank { present }).split(',', ';').map(String::trim).filterNot { it.isBlank() || mentionsUserInPresent(it) }.joinToString(", "),
+                sceneSource = speaker, sceneMessageId = sourceMessageId, updated = at)
         val moved = location.isNotBlank() && !location.equals(characterLocation, ignoreCase = true)
         val nextCharacterLocation = location.ifBlank { characterLocation }
         val userHere = mentionsUserInPresent(company)
@@ -311,6 +332,25 @@ data class CharacterWorld(
             "справі", "деле", "ролі", "роли", "настрої", "настроении", "образі", "образе",
             "right", "luck", "trouble", "mind", "time", "point",
         )
+
+        /** Words that may stand before her verb without being someone else who moves. */
+        private val OWN_MOVE_LEAD = setOf("я", "ми", "мы", "i", "we", "вже", "уже", "ось", "от", "ну", "ой", "ах", "ох", "так", "нарешті", "наконец",
+            "щойно", "тільки", "только", "що", "что", "і", "й", "и", "а", "та", "все", "всё", "зараз", "сейчас", "тепер", "теперь", "потім", "потом",
+            "just", "finally", "already", "now", "then", "so", "and", "ok", "окей", "ага", "ну", "вот", "оце", "ще", "еще", "ещё", "сама", "сам")
+        private val YOU = setOf("ти", "ты", "you")
+
+        /** Where she moved, from a sentence of [text] that says she did ([applyTransitionFromText]); null when none does. */
+        private fun ownMoves(text: String, speaker: String): String? {
+            for (sentence in Regex("[^.!?…\\n]+[.!?…]*").findAll(text).map { it.value }) {
+                if (sentence.contains('?')) continue
+                val at = (HOME_ARRIVAL_RX.find(sentence) ?: MOVE_TO_RX.find(sentence))?.range?.first ?: continue
+                val lead = Regex("[\\p{L}'’ʼ]+").findAll(sentence.substring(0, at).substringAfterLast(',').lowercase()).map { it.value }.toList()
+                val own = if (speaker == "USER") lead.any { it in YOU } && lead.all { it in YOU || it in OWN_MOVE_LEAD || it in setOf("ж", "же") }
+                    else lead.isEmpty() || "я" in lead || "i" in lead || "ми" in lead || "мы" in lead || lead.all { it in OWN_MOVE_LEAD }
+                if (own) extractTransitionLocation(sentence)?.let { return it }
+            }
+            return null
+        }
 
         private fun extractTransitionLocation(text: String): String? {
             if (HOME_ARRIVAL_RX.containsMatchIn(text)) return "вдома"

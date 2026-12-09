@@ -266,6 +266,9 @@ data class ContextRequest(
     val clearedAt: Long = 0,
     /** Time of this chat's message before the one being answered (0: none): the pause in THIS chat. */
     val previousAt: Long = 0,
+    /** The latest pause of [dev.flak.ai.domain.character.HISTORY_GAP_MS] or more in this chat up to the line answered: its last line before, and the line that ended it (0: none). */
+    val pauseStartedAt: Long = 0,
+    val pauseEndedAt: Long = 0,
     /** SPEAK-03: what this turn is for her adult words, as the service model read it (NONE: nothing said). */
     val speechMoment: dev.flak.ai.domain.character.AdultWordsSection.Moment = dev.flak.ai.domain.character.AdultWordsSection.Moment.NONE,
     val speechMomentAsync: (suspend () -> dev.flak.ai.domain.character.AdultWordsSection.Moment)? = null,
@@ -281,6 +284,10 @@ data class ContextRequest(
  * as for positions ([dev.flak.ai.domain.character.StanceBook.carried]) and memories ([withoutEchoedMemories]): what the
  * history says in the participants' own words is never said again in another interpreter's words.
  */
+/** The latest two neighbouring [times] (in order) at least [dev.flak.ai.domain.character.HISTORY_GAP_MS] apart, or null. */
+fun latestPause(times: List<Long>): Pair<Long, Long>? =
+    times.zipWithNext().lastOrNull { (a, b) -> a > 0 && b - a >= dev.flak.ai.domain.character.HISTORY_GAP_MS }
+
 fun olderThanHistory(at: Long, request: ContextRequest): Boolean = request.historySince <= 0 || at < request.historySince
 
 private val followUpCue = Regex("(?iu)(?<![\\p{L}])(так само|те саме|ще раз|ще одн\\p{L}*|про це|про нього|про неї|про них|а потім|а чому|чому так|а далі|і що|як і раніше|the same|same way|again|one more|about (it|that|this)|and then|why so)(?![\\p{L}])")
@@ -831,7 +838,7 @@ class CharacterContextProvider @Inject constructor(
             // interpreter's, sent as superseding the dialogue. After the line has left the history it keeps the place known,
             // below every newer turn.
             val visualState = visual.state(scope.conversation.id)
-            val world = CharacterWorld.parse(visualState?.world).forChat(request.previousAt, request.now, request.clearedAt)
+            val world = CharacterWorld.parse(visualState?.world).forChat(request.pauseStartedAt, request.pauseEndedAt, request.clearedAt)
             val activeSnapshot = visualState?.activeSnapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }
             buildCharacterWorldPart(scope.character.name, visualState, activeSnapshot, world, request)?.let(::add)
             // Open loops are model-inferred reminders, not user instructions. Injecting every
@@ -2325,7 +2332,9 @@ constructor(
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
             historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created,
             clearedAt = dao.lastContextResetAt(c.id) ?: 0,
-            previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync, latestMessageId = history[currentIndex].id)
+            previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0,
+            pauseStartedAt = latestPause(history.take(currentIndex + 1).map { it.created })?.first ?: 0,
+            pauseEndedAt = latestPause(history.take(currentIndex + 1).map { it.created })?.second ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync, latestMessageId = history[currentIndex].id)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val providerResults = coroutineScope {
             providers.map { provider ->

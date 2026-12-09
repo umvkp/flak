@@ -130,4 +130,32 @@ class CharacterWorldPlaceTimeTest {
         assertFalse(left.present.contains("user"))
         assertFalse(left.describe("Марина").contains("together in person right now"))
     }
+
+    /** KON-02 (audit 9.5.0): «Все, я пішов на роботу, цілую» — they are no longer together, and she stays where she is. */
+    @Test fun theUserLeavingEndsTheirTogetherness() {
+        val together = CharacterWorld().applyScene(scene(location = "кухня").put("present", "the user"), "a1", "CHARACTER", 1_000)
+        assertTrue(together.describe("Оля").contains("together"))
+        val left = together.applyScene(JSONObject().put("user_left", true), "u2", "user", 2_000)
+        assertEquals("кухня", left.characterLocation)
+        assertEquals("", left.sharedLocation)
+        assertFalse("no «together in person» once he left: ${left.describe("Оля")}", left.describe("Оля").contains("together"))
+        // An empty «present» still means «not said».
+        val unsaid = together.applyScene(scene(activity = "миє посуд"), "a3", "CHARACTER", 3_000)
+        assertTrue(unsaid.describe("Оля").contains("together"))
+    }
+
+    /** KON-03 (audit 9.5.0): someone else's move, or a question, is not where she went. Phrases of uk, ru and en, both ways. */
+    @Test fun onlyHerOwnMoveMovesHer() {
+        val salon = CharacterWorld().applyScene(scene(location = "салон"), "a0", "CHARACTER", 1_000)
+        fun her(text: String) = salon.applyTransitionFromText(text, "m", "CHARACTER", 2_000).characterLocation
+        fun his(text: String) = salon.applyTransitionFromText(text, "m", "USER", 2_000).characterLocation
+        for (stays in listOf("Ти вже вдома?", "Ти вже прийшов на роботу?", "Мама пішла в магазин, я сама.", "Ты уже дома?", "Мама ушла в магазин."))
+            assertEquals("her line «$stays» does not move her", "салон", her(stays))
+        for (stays in listOf("Поїхав на роботу, ти ще спиш?", "Пішов на роботу. Люблю тебе", "Ушёл на работу. Люблю тебя"))
+            assertEquals("his line «$stays» does not move her", "салон", his(stays))
+        assertEquals("вдома", her("Я вже прийшла додому, скидаю куртку"))
+        assertEquals("вдома", her("Тільки що додому повернулась"))
+        assertEquals("в душ", her("Пішла в душ"))
+        assertEquals("в душ", his("Ти ж пішла в душ"))
+    }
 }
