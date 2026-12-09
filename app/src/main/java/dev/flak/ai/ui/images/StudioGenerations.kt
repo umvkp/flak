@@ -33,7 +33,7 @@ class StudioGenerations @Inject constructor(
     private val notices: Notices,
     @ApplicationContext private val context: Context,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _generating = MutableStateFlow(0)
     private val _error = MutableStateFlow<NormalizedError?>(null)
     private var job: Job? = null

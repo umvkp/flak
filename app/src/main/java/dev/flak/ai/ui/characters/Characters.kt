@@ -324,6 +324,18 @@ fun CharacterAvatar(c: Character, size: androidx.compose.ui.unit.Dp, primaryRefe
 
 // ------------------------------------------------------------------ detail
 
+/**
+ * Unsaved edits of a character, kept outside the editor's own screen (SCR-04, audit 9.5.0): a notification tap opens a chat
+ * without asking, the editor's screen closes, and its view model's draft went with it. Here the edits wait until the user
+ * comes back to the editor, which shows them as unsaved, and saves or discards them. Lives as long as FlaK's process.
+ */
+object CharacterDrafts {
+    private val drafts = java.util.concurrent.ConcurrentHashMap<String, Character>()
+    fun get(id: String): Character? = drafts[id]
+    fun put(draft: Character) { drafts[draft.id] = draft }
+    fun clear(id: String) { drafts.remove(id) }
+}
+
 @HiltViewModel
 class CharacterDetailViewModel
 @Inject
@@ -355,10 +367,9 @@ constructor(
     private val study: dev.flak.ai.domain.character.CharacterStudy,
 ) : ViewModel() {
     val id: String = savedState["id"] ?: ""
-    private var draftCharacter: Character? = null
-    fun currentDraft(fallback: Character): Character = draftCharacter?.takeIf { it.id == fallback.id } ?: fallback
-    fun updateDraft(next: Character) { draftCharacter = next }
-    fun clearDraft() { draftCharacter = null }
+    fun currentDraft(fallback: Character): Character = CharacterDrafts.get(fallback.id) ?: fallback
+    fun updateDraft(next: Character) = CharacterDrafts.put(next)
+    fun clearDraft() = CharacterDrafts.clear(id)
     val character = characters.characterFlow(id).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val state = characters.stateFlow(id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val memories = memory.memories("CHARACTER", id).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -701,7 +712,7 @@ constructor(
 
     fun export(includeMemory: Boolean, result: (String) -> Unit) = viewModelScope.launch { result(owners.exportCharacter(id, includeMemory)) }
 
-    fun delete(deleteChats: Boolean, done: () -> Unit) = viewModelScope.launch { owners.deleteCharacter(id, deleteChats); done() }
+    fun delete(deleteChats: Boolean, done: () -> Unit) = viewModelScope.launch { owners.deleteCharacter(id, deleteChats); CharacterDrafts.clear(id); done() }
 }
 
 private val tabs = listOf(R.string.e9_character_tab_profile, R.string.agent_instructions, R.string.e9_character_canon, R.string.char_tab_goal, R.string.chat_settings_memory, R.string.e9_character_tab_appearance, R.string.char_photo, R.string.chat_mode_video, R.string.e9_character_tab_state, R.string.project_chats, R.string.char_voice)

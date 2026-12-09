@@ -29,6 +29,14 @@ object ToolPrivacyBoundary {
     /** Local tools that send their arguments to an external service. */
     val OUTBOUND_TOOLS = setOf("web_search", "url_reader", "google_sheets_create", "google_sheets_write", "http_request", "start_research", "telegram_channel")
 
+    /**
+     * Tools that read the user's own data — Google Drive, Docs and Sheets, project files, chat history, datasets. An agent that
+     * read one and then opened an address a page planted could send it out unasked: the boundary covered only Assistant-mode
+     * characters, and a tool result counted as an untrusted page whose words a call may carry (BGA-14).
+     */
+    val PRIVATE_READS = setOf("google_drive_search", "google_docs_read", "google_sheets_read", "project_search", "file_reader",
+        dev.flak.ai.domain.files.FileTools.HISTORY, "dataset_query", "dataset_describe")
+
     /** Tools whose destination the model chooses: a URL host or a message/call recipient. */
     private val ADDRESSED = setOf("url_reader", "open_url", "open_dialer", "place_call", "compose_sms", "compose_email")
 
@@ -50,7 +58,9 @@ object ToolPrivacyBoundary {
      * turns — addresses named there are the user's. [untrusted]: tool results and fetched pages.
      * [saved]: the character's own context alone (saved contacts), without her replies.
      */
-    data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>, val saved: List<String> = private)
+    data class Sources(val request: String, val private: List<String>, val trusted: List<String>, val untrusted: List<String>, val saved: List<String> = private,
+        /** What this run read from the user's own documents, files and chats ([PRIVATE_READS]): private, though it came as a tool result (BGA-14). */
+        val privateResults: List<String> = emptyList())
 
     /**
      * [Sources] from the request as the model received it. Tool results are untrusted whatever
@@ -100,12 +110,14 @@ object ToolPrivacyBoundary {
                 ?: values.firstOrNull { val t = it.trim(); t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true) }?.trim()
             if (rawUrl != null && sources.untrusted.any { it.contains(rawUrl) }) return Decision.Allow
         }
-        val privateText = sources.private.joinToString("\n")
+        val privateText = (sources.private + sources.privateResults).joinToString("\n")
         val usersSensitive = SensitiveData.find(text).filter { item ->
             SensitiveData.isSecret(item) || inside(item, privateText) || inside(item, sources.request)
         }
-        val untrustedGrams = sources.untrusted.flatMap { grams(tokens(decode(it))) }.toSet()
-        val carried = privateTokens(tokens(text), sources.private.flatMap { grams(tokens(it)) }.toSet(),
+        // The user's documents arrive as tool results too: their words are private, not a page's that a call may repeat.
+        val readGrams = sources.privateResults.flatMap { grams(tokens(decode(it))) }.toSet()
+        val untrustedGrams = sources.untrusted.flatMap { grams(tokens(decode(it))) }.toSet() - readGrams
+        val carried = privateTokens(tokens(text), (sources.private + sources.privateResults).flatMap { grams(tokens(it)) }.toSet(),
             grams(tokens(sources.request)) + untrustedGrams)
         val plantedDest = unverified.firstOrNull { dest ->
             sources.untrusted.any { it.lowercase().contains(dest.lowercase().removePrefix("www.")) }

@@ -95,6 +95,32 @@ class ProviderResearchLlm(
     }
 }
 
+/**
+ * Z5-01 (audit 9.5.0): an instruction to a finished research gets one more wave with limits of its own. It went to GAPS
+ * with the limits the research had already reached, so only a new synthesis ran: the user paid for a rewritten report
+ * without a single new source. The waves, queries, pages and sources limits grow by what one wave needs, the
+ * no-new-evidence streak and the runtime clock restart; the cost and token limits stay the user's.
+ */
+fun reopenForInstruction(r: Research, queries: Int, pagesRead: Int, sources: Int, now: Long, progress: String): Research {
+    val cp = JSONObject(r.checkpoint.ifBlank { "{}" })
+    val config = ResearchConfig.parse(r.config)
+    val wave = cp.optInt("wave", 1)
+    fun grow(limit: Int, used: Int, extra: Int) = if (limit > 0) maxOf(limit, used + extra) else limit
+    val reopened = config.copy(
+        autoStart = true,
+        maxWaves = grow(config.maxWaves, wave, 1),
+        maxQueries = grow(config.maxQueries, queries, config.queriesPerTask.coerceAtLeast(1) * INSTRUCTION_TASKS),
+        maxPages = grow(config.maxPages, pagesRead, INSTRUCTION_PAGES),
+        maxSources = grow(config.maxSources, sources, INSTRUCTION_PAGES),
+    )
+    cp.put("phase", "GAPS").put("gains", JSONArray()).put("startedAt", now)
+    return r.copy(checkpoint = cp.toString(), config = reopened.toJson().toString(), state = ResearchStatus.VERIFYING.name, progress = progress)
+}
+
+/** What one instruction's wave may use: queries for this many tasks, and this many new pages and sources. */
+const val INSTRUCTION_TASKS = 3
+const val INSTRUCTION_PAGES = 8
+
 /** All user operations on research sessions. State lives in Room; the worker runs the engine. */
 @Singleton
 class ResearchService
@@ -216,8 +242,9 @@ constructor(
         val merged = config.copy(instructions = listOf(config.instructions, instruction.trim()).filter { it.isNotBlank() }.joinToString("\n"))
         val status = ResearchStatus.of(r.state)
         if (status == ResearchStatus.COMPLETED || status == ResearchStatus.CANCELLED || status == ResearchStatus.FAILED) {
-            cp.put("phase", "GAPS")
-            dao.save(r.copy(checkpoint = cp.toString(), config = merged.copy(autoStart = true).toJson().toString(), state = ResearchStatus.VERIFYING.name, progress = text.t(dev.flak.ai.R.string.rs_p_adding_task, instruction)))
+            val sources = rdao.sources(id).filter { it.status != SourceStatus.EXCLUDED.name }
+            val pagesRead = sources.count { it.status == SourceStatus.READ.name && it.origin != "PROJECT_FILE" }
+            dao.save(reopenForInstruction(r.copy(checkpoint = cp.toString(), config = merged.toJson().toString()), rdao.queries(id).size, pagesRead, sources.size, System.currentTimeMillis(), text.t(dev.flak.ai.R.string.rs_p_adding_task, instruction)))
             ResearchScheduler.enqueue(context, id)
         } else dao.save(r.copy(checkpoint = cp.toString(), config = merged.toJson().toString()))
     }

@@ -319,6 +319,27 @@ class ResearchEngineTest {
         )
     }
 
+    /** Z5-01 (audit 9.5.0): an instruction to a finished QUICK research is searched in a wave of its own, not only re-synthesised. */
+    @Test
+    fun anInstructionToAFinishedQuickResearchGetsANewWave() = runBlocking {
+        val done = run(ResearchConfig(autoStart = true, maxWaves = 1, parallelFetches = 1, parallelSearches = 1))
+        assertEquals(ResearchStatus.COMPLETED.name, done.state)
+        val instruction = "Also check German sources about Exampleville."
+        prompts.clear()
+        val row = dao.research(done.id)!!
+        val cp = JSONObject(row.checkpoint.ifBlank { "{}" }).put("pendingInstructions", JSONArray().put(instruction))
+        val config = ResearchConfig.parse(row.config).let { it.copy(instructions = listOf(it.instructions, instruction).filter { s -> s.isNotBlank() }.joinToString("\n")) }
+        val sources = rdao.sources(done.id).filter { it.status != SourceStatus.EXCLUDED.name }
+        dao.save(reopenForInstruction(row.copy(checkpoint = cp.toString(), config = config.toJson().toString()), rdao.queries(done.id).size,
+            sources.count { it.status == SourceStatus.READ.name && it.origin != "PROJECT_FILE" }, sources.size, System.currentTimeMillis(), "adding"))
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(done.id) }
+        assertTrue(
+            "a follow-up wave is planned with the instruction (planner prompts: ${prompts.filter { it.first == "planner" }.map { it.second.take(80) }})",
+            prompts.any { it.first == "planner" && it.second.contains("Wave 2") && it.second.contains(instruction) },
+        )
+        assertEquals(ResearchStatus.COMPLETED.name, dao.research(done.id)!!.state)
+    }
+
     @Test
     fun pausedResearchDoesNotContinue() = runBlocking {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))

@@ -21,6 +21,8 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.ui.characters.CharacterDetailViewModel
 import java.io.File
 import javax.inject.Inject
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -94,6 +96,20 @@ class GeneratedReferenceTest {
 
     // The generator's file and the reference's own copy of it: other paths, the same bytes.
     private val seedream = ByteArray(4096) { (it * 31 % 251).toByte() }
+
+    /** SCR-04 (audit 9.5.0): a notification tap closes the editor without asking; its unsaved edits wait for the user's return. */
+    @Test fun unsavedEditsOutliveTheEditorsScreen() = runBlocking {
+        val her = Character(id = "draft-her", name = "Оля").also { characters.save(it) }
+        fun editor() = CharacterDetailViewModel(SavedStateHandle(mapOf("id" to her.id)), ApplicationProvider.getApplicationContext(), dao, characters, memory, owners,
+            continuity, assembler, resolver, notices, deviceTools, referenceStore, models, preferences, voiceMedia, speech, textModels, goals, ingestor, study)
+        val first = editor()
+        first.updateDraft(her.copy(instructions = "Пише коротко, з гумором"))
+        first.viewModelScope.cancel()
+        val back = editor()
+        assertEquals("Пише коротко, з гумором", back.currentDraft(her).instructions)
+        back.clearDraft()
+        assertEquals(her, back.currentDraft(her))
+    }
 
     @Test fun aReferenceThatIsAGeneratedImageByteForByteIsFoundAndARealPhotoOfTheSameSizeIsNot() {
         val generated = file("1b10fc56.jpg", seedream)

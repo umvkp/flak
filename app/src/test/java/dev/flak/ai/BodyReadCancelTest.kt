@@ -38,7 +38,8 @@ class BodyReadCancelTest {
             val stopped = withContext(Dispatchers.Default) { withTimeoutOrNull(1_000) { reading.cancelAndJoin(); true } }
             assertNotNull("the read ended within a second of Stop, not after ${System.currentTimeMillis() - started} ms", stopped)
         } finally {
-            server.shutdown()
+            // The throttled body is still being sent: the server's own shutdown would wait for it.
+            runCatching { server.shutdown() }
         }
     }
 }
