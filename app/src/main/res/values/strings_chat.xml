@@ -206,6 +206,7 @@
     <string name="chat_enable">Enable</string>
     <string name="chat_continue_after_enabling">Continue after enabling</string>
     <string name="chat_tool_error">Tool error</string>
+    <string name="chat_tool_cancelled">Stopped</string>
     <string name="chat_collapse">Collapse</string>
     <string name="chat_expand">Expand</string>
 

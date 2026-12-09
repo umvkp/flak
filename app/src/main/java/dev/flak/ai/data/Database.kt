@@ -526,6 +526,13 @@ interface LumaDao {
     )
     suspend fun recoverStreams(before: Long = System.currentTimeMillis())
 
+    /** ENG-04: a tool card left running or awaiting a confirmation by a process that died is closed as cancelled. */
+    @Query(
+        "UPDATE Message SET text=REPLACE(REPLACE(text, '\"status\":\"running\"', '\"status\":\"cancelled\"'), '\"status\":\"pending\"', '\"status\":\"cancelled\"') " +
+            "WHERE role='tool' AND created < :before AND (text LIKE '%\"status\":\"running\"%' OR text LIKE '%\"status\":\"pending\"%')"
+    )
+    suspend fun recoverToolRecords(before: Long = System.currentTimeMillis())
+
     @Query("UPDATE Conversation SET updated=:time WHERE id=:id")
     suspend fun touchConversation(id: String, time: Long)
 

@@ -82,6 +82,7 @@ constructor(
     private val visual: dev.flak.ai.domain.visual.VisualEngine,
     @ApplicationContext private val context: Context,
     private val creator: ConversationCreator,
+    private val studio: StudioGenerations,
 ) : ViewModel() {
     val images = dao.images().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun conversationImagePaths(conversationId: String): Flow<List<String>> =
@@ -102,11 +103,10 @@ constructor(
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val raw = prefs.values.map { it["imageRaw"] ?: "{}" }.stateIn(viewModelScope, SharingStarted.Eagerly, "{}")
-    val generating = MutableStateFlow(0)
+    val generating: StateFlow<Int> = studio.generating
     val photoModuleEnabled = prefs.values.map { dev.flak.ai.data.MediaModule.PHOTO.enabled(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
-    val error = MutableStateFlow<NormalizedError?>(null)
-    private var job: Job? = null
+    val error: StateFlow<NormalizedError?> = studio.error
 
     fun prompt(value: String) = viewModelScope.launch { drafts.update { it.copy(prompt = value) } }
 
@@ -169,32 +169,16 @@ constructor(
         }
     }
 
+    /** Runs in [StudioGenerations], so it finishes after this screen closes (SCR-02). */
     fun generate(prompt: String = draft.value.prompt, parameters: String = draft.value.parameters, references: List<Pair<String, String>> = draft.value.references) {
-        if (prompt.isBlank() || generating.value > 0 || !photoModuleEnabled.value) return
-        error.value = null
-        job =
-            viewModelScope.launch {
-                if (!dev.flak.ai.data.MediaModule.PHOTO.enabled(prefs.values.first())) return@launch
-                val count = runCatching { JSONObject(parameters).optInt("n", 1) }.getOrDefault(1).coerceIn(1, 10)
-                generating.value = count
-                try {
-                    val made = service.generate(prompt, references.map { it.second }, JSONObject(parameters.ifBlank { "{}" }), raw.value, lenient = false, referenceLabels = references.map { it.first })
-                    notices.post(if (made.size == 1) dev.flak.ai.data.AppLanguageSettings.text(context, R.string.images_ready_one) else dev.flak.ai.data.AppLanguageSettings.text(context, R.string.images_ready_many, made.size))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error.value = e.normalized(model.value?.providerName.orEmpty())
-                } finally {
-                    generating.value = 0
-                }
-            }
+        if (!photoModuleEnabled.value) return
+        studio.start(prompt, parameters, references, raw.value) { model.value?.providerName.orEmpty() }
     }
 
+    // Only the reference labels are stored with a picture, not the files, so "again" sends none.
     fun regenerate(image: GeneratedImage) = generate(image.prompt, image.parameters, emptyList())
 
-    fun cancel() {
-        job?.cancel()
-    }
+    fun cancel() = studio.cancel()
 
     fun delete(image: GeneratedImage) =
         viewModelScope.launch {

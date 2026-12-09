@@ -51,6 +51,7 @@ class StudioGenerationTest {
     @Inject lateinit var imageService: ImageService
     @Inject lateinit var notices: Notices
     @Inject lateinit var session: Session
+    @Inject lateinit var studioRuns: dev.flak.ai.ui.images.StudioGenerations
     @Inject lateinit var visualEngine: dev.flak.ai.domain.visual.VisualEngine
 
     private val app get() = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -79,7 +80,7 @@ class StudioGenerationTest {
         Dispatchers.resetMain()
     }
 
-    private fun studio() = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, ConversationCreator(session, dao))
+    private fun studio() = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, ConversationCreator(session, dao), studioRuns)
 
     /** SCR-02 (audit 9.5.0): «Ще раз» in the viewer ran in the viewer's own model, which closed with it, and the request died silently. */
     @Test fun againFromTheViewerIsMadeAfterTheViewerCloses() = runBlocking {

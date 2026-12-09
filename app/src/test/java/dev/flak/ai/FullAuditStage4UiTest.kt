@@ -80,6 +80,7 @@ class FullAuditStage4UiTest {
     @Inject lateinit var prefs: Preferences
     @Inject lateinit var notices: Notices
     @Inject lateinit var session: Session
+    @Inject lateinit var studioRuns: dev.flak.ai.ui.images.StudioGenerations
     @Inject lateinit var visualEngine: VisualEngine
     @Inject lateinit var visual: VisualDao
     @Inject lateinit var creator: ConversationCreator
@@ -274,7 +275,7 @@ class FullAuditStage4UiTest {
                 )
             )
 
-            val imagesVm = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, creator)
+            val imagesVm = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, creator, studioRuns)
             val expectedNotice = AppLanguageSettings.text(app, R.string.images_active_for_edits)
             noticeTexts.clear()
             imagesVm.usePathInChat(file.absolutePath, declaredMime = null)
@@ -302,7 +303,7 @@ class FullAuditStage4UiTest {
             dao.save(m2)
         }
 
-        val imagesVm = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, creator)
+        val imagesVm = ImagesViewModel(dao, drafts, models, imageService, prefs, notices, session, visualEngine, app, creator, studioRuns)
         compose.setContent {
             FlakTheme {
                 CompositionLocalProvider(LocalNotices provides notices) {

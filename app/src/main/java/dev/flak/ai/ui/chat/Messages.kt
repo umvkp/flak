@@ -1279,9 +1279,9 @@ private fun ToolUseSummary(tools: List<Message>) {
     val title = when {
         counts.keys.any { it !in dev.flak.ai.domain.files.FileTools.MAKES_FILES } -> stringResource(R.string.chat_tools_used, parts.joinToString(", "))
         running -> stringResource(R.string.chat_file_creating)
-        statuses.all { it == "failed" } -> stringResource(R.string.chat_file_failed)
+        statuses.all { it == "failed" || it == "cancelled" } -> stringResource(R.string.chat_file_failed)
         // ChatGPT's «Created file» says nothing of two: more than one is counted (the user's two files read «Файл створено»).
-        else -> statuses.count { it != "failed" }.let { made -> if (made > 1) pluralStringResource(R.plurals.chat_files_created, made, made) else stringResource(R.string.chat_file_created) }
+        else -> statuses.count { it != "failed" && it != "cancelled" }.let { made -> if (made > 1) pluralStringResource(R.plurals.chat_files_created, made, made) else stringResource(R.string.chat_file_created) }
     }
     val motion = LocalMotion.current
     Column(Modifier.fillMaxWidth().animateContentSize(motion.spring()).padding(bottom = 6.dp).testTag("tool-use-summary")) {
@@ -1348,6 +1348,7 @@ fun ToolCard(message: Message) {
                 when (status) {
                     "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     "failed" -> Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.chat_tool_error), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                    "cancelled" -> Icon(Icons.Outlined.Block, stringResource(R.string.chat_tool_cancelled), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     else -> Icon(Icons.Outlined.Check, stringResource(R.string.chat_done), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, stringResource(if (expanded) R.string.chat_collapse else R.string.chat_expand), Modifier.size(20.dp))

@@ -439,6 +439,7 @@ constructor(
             }
             reconcileInterrupted(skipIds = resumableVideos.mapTo(mutableSetOf()) { it.first.id })
             dao.recoverStreams(bootTime)
+            dao.recoverToolRecords(bootTime)
             for ((job, c, target) in resumableVideos) {
                 generateVideo(c, target.first, target.second, null, job)
             }
@@ -3025,6 +3026,11 @@ constructor(
                 else readCache.runOrReuse(call) { readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) } }
             } catch (e: CancellationException) {
                 imageChild?.let { cancelImageChild(it) }
+                // ENG-04: Stop closes the card; a "running" record kept its spinner for good, after a restart too.
+                withContext(NonCancellable) {
+                    runCatching { dao.save(record.copy(text = toolRecord(call.name, call.arguments, "", "cancelled"))) }
+                    toolStep?.let { s -> runCatching { runs.save(s.copy(status = "CANCELLED", finished = System.currentTimeMillis())) } }
+                }
                 throw e
             } catch (e: ToolNotEnabled) {
                 // A config rejection, never an image-generation attempt: no provider call was

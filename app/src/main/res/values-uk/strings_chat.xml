@@ -207,6 +207,7 @@
     <string name="chat_enable">Увімкнути</string>
     <string name="chat_continue_after_enabling">Продовжити після увімкнення</string>
     <string name="chat_tool_error">Помилка інструмента</string>
+    <string name="chat_tool_cancelled">Зупинено</string>
     <string name="chat_collapse">Згорнути</string>
     <string name="chat_expand">Розгорнути</string>
 
