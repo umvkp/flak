@@ -224,4 +224,25 @@ class VoiceRecordingTest {
         compose.onNodeWithTag("voice-record-cancel").performClick()
         assertEquals(1, cancelled)
     }
+
+    /** CVM-07 (audit 9.5.0): a recording that cannot be written stops and says so; it threw on its own thread and ended FlaK. */
+    @Test fun aRecordingThatCannotBeWrittenStopsWithoutThrowing() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val cache = context.cacheDir
+        val thrown = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> thrown.set(e) }
+        assertTrue(cache.setWritable(false))
+        try {
+            val recorder = dev.flak.ai.domain.voice.VoiceRecorder(context)
+            assertTrue("the microphone opens", recorder.start())
+            runBlocking { withTimeout(5_000) { while (recorder.recording) delay(20) } }
+            assertTrue("it says it failed", recorder.failed)
+            assertNull("and nothing was thrown", thrown.get())
+            recorder.cancel()
+        } finally {
+            cache.setWritable(true)
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+    }
 }

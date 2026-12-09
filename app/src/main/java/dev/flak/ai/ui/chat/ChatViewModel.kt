@@ -1473,6 +1473,12 @@ constructor(
     }
 
     override fun onCleared() {
+        // A recording outlived the chat: the microphone stayed on and nobody released it (CVM-07). Closing waits for its thread.
+        recorder?.let { r ->
+            recorder = null
+            recordingTicker?.cancel()
+            Thread({ r.cancel() }, "flak-voice-cancel").start()
+        }
         stopPlayer()
         tts?.shutdown()
         tts = null
@@ -1619,6 +1625,8 @@ constructor(
         recordingTicker = viewModelScope.launch {
             while (recorder === r) {
                 recordingMs.value = android.os.SystemClock.elapsedRealtime() - started
+                // It could not be written: nothing is sent, and the user is told (CVM-07).
+                if (!r.recording && r.failed) { cancelVoice(); notices.post(str(R.string.chat_voice_save_failed)); break }
                 // It stopped itself at five minutes: what was said goes.
                 if (!r.recording) { finishVoice(); break }
                 kotlinx.coroutines.delay(200)
@@ -2370,12 +2378,14 @@ constructor(
         // Her video renders beside the chat: removed with the rest, it went on, was paid for and came back (ENG-01).
         if (removed.any { runCatching { JSONObject(it.meta).optBoolean("ownVideo") }.getOrDefault(false) }) engine.cancelAndJoin(dev.flak.ai.domain.ChatEngine.ownVideoKey(c.id))
         c.characterId?.let { id -> continuity.forgetReplies(id, removed) }
-        if (idx >= 0) removed.forEach { dao.delete(it) } else dao.deleteFrom(c.id, message.created)
-        removed.forEach { m ->
-            jobDao.deleteForMessage(m.id)
-            visual.forgetDeletedMessage(c.id, m.id, runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
+        // The old tail and the new line change together, and are not left half done by a closing screen (CVM-11).
+        withContext(NonCancellable) {
+            dao.replaceTail(if (idx >= 0) removed else null, message.created, message.copy(id = uid(), text = text, created = System.currentTimeMillis()))
+            removed.forEach { m ->
+                jobDao.deleteForMessage(m.id)
+                visual.forgetDeletedMessage(c.id, m.id, runCatching { JSONArray(m.images) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
+            }
         }
-        dao.save(message.copy(id = uid(), text = text, created = System.currentTimeMillis()))
         if (target == null) rooms?.userSpoke(c.id, chatSettings())
         else engine.generate(c, target.first, target.second, chatSettings())
     } }

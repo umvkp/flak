@@ -5,7 +5,7 @@ import dev.flak.ai.domain.ApiFailure
 import dev.flak.ai.domain.errorKind
 import dev.flak.ai.domain.readBounded
 import dev.flak.ai.domain.redact
-import dev.flak.ai.network.awaitResponse
+import dev.flak.ai.network.awaitReading
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -190,7 +190,7 @@ class WebServices(
 
     private suspend fun call(service: WebService, request: Request, secret: WebSecret): JSONObject = withContext(Dispatchers.IO) {
         require(request.url.isHttps) { "${service.label}: HTTPS only" }
-        client.newCall(request).awaitResponse().use { res ->
+        client.newCall(request).awaitReading { res ->
             val raw = res.body?.byteStream()?.use { String(it.readBounded(8 * 1024 * 1024), Charsets.UTF_8) }.orEmpty()
             if (!res.isSuccessful) throw ApiFailure(errorKind(res.code, raw), redact("${service.label}: $raw", secret.redactions()).take(600), res.code, service.label)
             runCatching { JSONObject(raw) }.getOrElse { throw ApiFailure(errorKind(502, raw), "${service.label}: the answer is not JSON", 502, service.label) }

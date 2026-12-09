@@ -95,7 +95,7 @@ class StudioGenerationTest {
                 while (dao.images().first().none { it.id != source.id && it.prompt.contains("кіт у капелюсі") }) delay(50)
                 true
             }
-            assertNotNull("the picture was made", made)
+            assertNotNull("the picture was made (studio error: ${grid.error.value?.message}; requests: ${TestServer.requests.map { it.path }})", made)
             withTimeoutOrNull(5_000) { while (grid.generating.value != 0) delay(20) }
             assertEquals("and the studio no longer shows it as being made", 0, grid.generating.value)
         } finally {

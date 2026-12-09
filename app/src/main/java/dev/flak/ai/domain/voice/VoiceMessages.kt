@@ -63,6 +63,9 @@ object VoiceFormat {
 class VoiceRecorder(private val context: Context) {
     private val pcm = File(context.cacheDir, "voice-${dev.flak.ai.data.uid()}.pcm")
     @Volatile private var running = false
+    /** True when the recording could not be written (no space, no cache folder): it stopped, and nothing can be sent (CVM-07). */
+    @Volatile var failed = false
+        private set
     private var record: AudioRecord? = null
     private var thread: Thread? = null
 
@@ -79,12 +82,17 @@ class VoiceRecorder(private val context: Context) {
         thread = Thread({
             val buffer = ByteArray(min)
             val limit = VoiceFormat.MAX_MS * VoiceFormat.BYTES_PER_SECOND / 1000
-            pcm.outputStream().use { out ->
-                var written = 0L
-                while (running && written < limit) {
-                    val n = r.read(buffer, 0, buffer.size)
-                    if (n > 0) { out.write(buffer, 0, n); written += n } else if (n < 0) break
+            // A failed write ended FlaK with an uncaught exception on this thread (CVM-07).
+            try {
+                pcm.outputStream().use { out ->
+                    var written = 0L
+                    while (running && written < limit) {
+                        val n = r.read(buffer, 0, buffer.size)
+                        if (n > 0) { out.write(buffer, 0, n); written += n } else if (n < 0) break
+                    }
                 }
+            } catch (e: java.io.IOException) {
+                failed = true
             }
             running = false
         }, "flak-voice").apply { start() }

@@ -412,6 +412,17 @@ interface LumaDao {
      * A new chat with its copied messages in one transaction (duplicate, branch): one write per message
      * left a half-copied chat when interrupted and woke every message observer once per row.
      */
+    /**
+     * An edited line: the tail it replaces goes and its new text is written in one transaction (CVM-11).
+     * Deleted first and written last outside one, an interruption lost the old line, the new one and every reply.
+     * [removed] null deletes everything of [fresh]'s chat from [from] on.
+     */
+    @Transaction
+    suspend fun replaceTail(removed: List<Message>?, from: Long, fresh: Message) {
+        if (removed != null) removed.forEach { delete(it) } else deleteFrom(fresh.conversationId, from)
+        save(fresh)
+    }
+
     @Transaction
     suspend fun copyChat(chat: Conversation, messages: List<Message>) {
         save(chat)

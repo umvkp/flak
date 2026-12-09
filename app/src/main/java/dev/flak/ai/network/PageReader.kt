@@ -23,6 +23,25 @@ suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { conti
     )
 }
 
+/**
+ * NET-05: [awaitResponse] and then [block] reading the body, with the call cancelled the moment the caller is: [awaitResponse]
+ * alone let go of the call at the headers, and a blocking body read on a slow server outlived Stop by up to three minutes,
+ * holding the next turn. A read the cancel broke ends as a cancellation, not as a network failure.
+ */
+@OptIn(InternalCoroutinesApi::class)
+internal suspend inline fun <T> Call.awaitReading(block: (Response) -> T): T {
+    val call = this
+    val handle = currentCoroutineContext().job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { if (it != null) call.cancel() }
+    try {
+        return awaitResponse().use { block(it) }
+    } catch (e: IOException) {
+        currentCoroutineContext().ensureActive()
+        throw e
+    } finally {
+        handle.dispose()
+    }
+}
+
 /** Resolves and validates at the transport boundary (see [Ssrf]), so a second DNS lookup cannot rebind. */
 class PageReader {
     private val http = Ssrf.guardedClient(followRedirects = false, callTimeoutSeconds = 25)
@@ -37,7 +56,7 @@ class PageReader {
             repeat(5) {
                 require(current.isHttps) { "Image download requires HTTPS" }
                 // A provider's original can be tens of megabytes on a phone's network: the same guards, the files deadline (9.2.4 audit, H6).
-                files.newCall(Request.Builder().url(current).build()).awaitResponse().use { response
+                files.newCall(Request.Builder().url(current).build()).awaitReading { response
                     ->
                     if (response.code in 300..399) {
                         current =
@@ -86,8 +105,7 @@ class PageReader {
                     .newCall(
                         Request.Builder().url(current).browser().build()
                     )
-                    .awaitResponse()
-                    .use { response ->
+                    .awaitReading { response ->
                         if (response.code in 300..399) {
                             current =
                                 current.resolve(
@@ -114,7 +132,7 @@ class PageReader {
             var current = url.toHttpUrl()
             repeat(5) {
                 require(current.isHttps) { "Only HTTPS web sources are supported" }
-                files.newCall(Request.Builder().url(current).browser().build()).awaitResponse().use { response ->
+                files.newCall(Request.Builder().url(current).browser().build()).awaitReading { response ->
                     if (response.code in 300..399) {
                         current = current.resolve(response.header("Location") ?: error("Redirect has no location")) ?: error("Invalid redirect")
                     } else {
