@@ -1041,5 +1041,8 @@ class NetworkFailureTest {
         assertTrue(job.isCancelled)
         assertTrue(c.id !in engine.active.value)
         assertEquals("Cancelled", runBlocking { dao.history(c.id) }.last { it.role == "assistant" }.status)
+        // ENG-04 (audit 9.5.0): the tool's card kept its spinner after Stop, and after a restart too.
+        val tool = runBlocking { dao.history(c.id) }.single { it.role == "tool" }
+        assertEquals("cancelled", JSONObject(tool.text).getString("status"))
     }
 }
