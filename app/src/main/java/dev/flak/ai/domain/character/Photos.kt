@@ -1996,8 +1996,21 @@ private val FITTING_OR_PRIVATE_PLACE_RX = Regex("(?iu)\\b(?:changing|fitting|loc
 internal fun isPrivateIntimateClothing(clothing: String): Boolean =
     clothing.isNotBlank() && !SWIMWEAR_RX.containsMatchIn(clothing) && PRIVATE_INTIMATE_CLOTHING_RX.containsMatchIn(clothing)
 
-internal fun isPublicPlace(location: String): Boolean =
-    location.isNotBlank() && !FITTING_OR_PRIVATE_PLACE_RX.containsMatchIn(location) && PUBLIC_PLACE_RX.containsMatchIn(location)
+private val HOME_PLACE_RX = Regex(
+    "(?iu)(?<![\\p{L}])(?:bedroom|living\\s*room|kitchen|home|apartment|flat|bed|sofa|couch|спальн\\p{L}*|вітальн\\p{L}*|кухн\\p{L}*|вдома|дома|квартир\\p{L}*|ліжк\\p{L}*|диван\\p{L}*)(?![\\p{L}])"
+)
+
+/**
+ * PHO-02 (audit 9.5.0): her room at home is no public place for what is seen from it — «bedroom, city lights outside the window», which the
+ * brief itself asks for in the evening, changed her lingerie into outerwear. A public word counts only before her home place and not as
+ * its adjective («a cafe near her home» is public, «city apartment» and «bedroom, city lights outside» are home).
+ */
+internal fun isPublicPlace(location: String): Boolean {
+    if (location.isBlank() || FITTING_OR_PRIVATE_PLACE_RX.containsMatchIn(location)) return false
+    val public = PUBLIC_PLACE_RX.find(location) ?: return false
+    val home = HOME_PLACE_RX.find(location) ?: return true
+    return public.range.first < home.range.first && !Regex("^\\s+\\S*\\s*$").matches(location.substring(public.range.last + 1, home.range.first))
+}
 
 internal fun reconcilePrivateClothingAndPublicPlace(scene: VisualScene, userText: String): VisualScene {
     if (!isPrivateIntimateClothing(scene.clothing) || !isPublicPlace(scene.location)) return scene

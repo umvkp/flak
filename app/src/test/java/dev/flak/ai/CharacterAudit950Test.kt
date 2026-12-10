@@ -92,6 +92,15 @@ class CharacterAudit950Test {
         val explicitBoth = reconcilePrivateClothingAndPublicPlace(inheritedParkLingerie, "Зроби фото на вулиці в білій білизні")
         assertEquals("On a night street, a park path", explicitBoth.location)
         assertEquals("white lace bra and matching briefs", explicitBoth.clothing)
+
+        // PHO-02 (audit 9.5.0): her bedroom with the city outside the window is her bedroom; her lingerie and the room stay.
+        val bedroomCity = VisualScene(location = "bedroom, city lights outside the window", clothing = "black lace lingerie", lighting = "warm lamp light")
+        assertEquals(bedroomCity, reconcilePrivateClothingAndPublicPlace(bedroomCity, "Ще одне фото"))
+        assertEquals(bedroomCity, reconcilePrivateClothingAndPublicPlace(bedroomCity, "Скинь фото в білизні"))
+        val cityFlat = VisualScene(location = "a city apartment living room", clothing = "white lingerie")
+        assertEquals(cityFlat, reconcilePrivateClothingAndPublicPlace(cityFlat, "Ще фото"))
+        val cafeNearHome = VisualScene(location = "a cafe near her home", clothing = "white lingerie")
+        assertTrue("a cafe near her home is still a cafe", reconcilePrivateClothingAndPublicPlace(cafeNearHome, "Ще фото").clothing.contains("outerwear"))
     }
 
     @Test fun rearViewAndLingerieAlternativeValidationHoldAcrossAllFormats() {
