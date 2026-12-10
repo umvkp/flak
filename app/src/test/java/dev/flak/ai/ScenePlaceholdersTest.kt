@@ -33,6 +33,11 @@ class ScenePlaceholdersTest {
         assertEquals("standing in the bathroom", ScenePlaceholders.everydayAction("in the bathroom after a shower"))
         assertEquals("standing in the bathroom", ScenePlaceholders.everydayAction("у ванній"))
         assertEquals("lying in the bath", ScenePlaceholders.everydayAction("in the bath, foam around her"))
+        // Z3-07 (audit 9.5.0): a place starts a word.
+        assertFalse(ScenePlaceholders.everydayAction("on the soft carpet by the window").contains("passenger seat"))
+        assertFalse(ScenePlaceholders.everydayAction("на вокзалі").contains("between sets"))
+        assertEquals("sitting in the passenger seat, looking at the camera", ScenePlaceholders.everydayAction("in her car at night"))
+        assertEquals("resting between sets", ScenePlaceholders.everydayAction("у спортзалі"))
         assertEquals("standing in the shower", ScenePlaceholders.everydayAction("in the bathroom shower, tiled walls"))
         for (place in listOf("shower", "in the bath", "bathroom", "душ"))
             assertFalse(place, ScenePlaceholders.everydayAction(place).contains("water"))
