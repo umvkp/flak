@@ -117,7 +117,7 @@ class RefusalContinuityTest {
     private fun system(o: JSONObject) = o.getJSONArray("messages").getJSONObject(0).getString("content")
     // The clock and CHR-42's line for the first reply of a chat or after a pause belong to one turn, never to her state.
     private fun characterSections(o: JSONObject) = system(o).split(Regex("\n(?=## )"))
-        .map { it.replace(Regex("Local time: [^\n]*"), "").replace(Regex("This reply (?:opens a new chat|ends a pause of hours)[^\n]*"), "").trim() }
+        .map { it.replace(Regex("Local time: [^\n]*"), "").replace(Regex("\n?This reply (?:opens a new chat|ends a pause of hours)[^\n]*"), "").trim() }
         .filterNot { it.startsWith("## Relevant long-term memories") }
 
     /** The conversation the test is about: a refusal turn, then an ordinary message. */
