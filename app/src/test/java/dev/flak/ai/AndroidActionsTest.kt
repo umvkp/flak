@@ -19,6 +19,7 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
@@ -50,12 +51,14 @@ class AndroidActionsTest {
     @Inject lateinit var executor: AndroidActionExecutor
     @Inject lateinit var gate: ConfirmationGate
     @Inject lateinit var resolver: ConversationResolver
+    @Inject lateinit var bridge: dev.flak.ai.domain.android.ActivityBridge
 
     private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
 
     @Before
     fun setUp() {
         hilt.inject()
+        bridge.windowlessStarts = true
         runBlocking { prefs.set("androidActions", "true") }
         TestServer.reset()
         // Pretend a clock app and a dialer are installed.
@@ -68,7 +71,7 @@ class AndroidActionsTest {
         pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, false)
     }
 
-    @After fun tearDown() { gate.autoAnswer = null }
+    @After fun tearDown() { gate.autoAnswer = null; bridge.windowlessStarts = false }
 
     private fun nextStarted(): Intent? = shadowOf(app).nextStartedActivity
 
@@ -128,7 +131,8 @@ class AndroidActionsTest {
     @Test
     fun anAlarmTheSystemReportsIsASuccessNotAnUnverifiedClockScreen() = runBlocking {
         gate.autoAnswer = true
-        systemNextAlarm(10, 0)
+        // Clock saves it a moment after the request (Z5-05: an alarm already there before it proves nothing).
+        launch { kotlinx.coroutines.delay(100); systemNextAlarm(10, 0) }
         val r = executor.execute("set_alarm", """{"hour":10,"minute":0}""", resolver.resolve(Conversation.main()), "Чат")
         assertEquals(ActionStatus.SUCCESS, r.status)
         assertTrue(r.data.optBoolean("verified"))
@@ -141,6 +145,25 @@ class AndroidActionsTest {
         systemNextAlarm(6, 0)
         val r = executor.execute("set_alarm", """{"hour":10,"minute":0}""", resolver.resolve(Conversation.main()), "Чат")
         assertEquals(ActionStatus.OPENED_UI, r.status)
+    }
+
+    /** Z5-05 (audit 9.5.0): an alarm already set for that time before the request is no proof that the new one was saved. */
+    @Test
+    fun anAlarmAlreadyThereForThatTimeLeavesTheNewOneUnverified() = runBlocking {
+        gate.autoAnswer = true
+        systemNextAlarm(10, 0)
+        val r = executor.execute("set_alarm", """{"hour":10,"minute":0}""", resolver.resolve(Conversation.main()), "Чат")
+        assertEquals(ActionStatus.OPENED_UI, r.status)
+    }
+
+    /** BGA-10 (audit 9.5.0): with no FlaK window Android blocks the clock screen; the model is not told «Timer started». */
+    @Test
+    fun withNoWindowAScreenActionIsNotDone() = runBlocking {
+        gate.autoAnswer = true
+        bridge.windowlessStarts = false
+        val r = executor.execute("set_timer", """{"duration_seconds":60}""", resolver.resolve(Conversation.main()), "Чат")
+        assertEquals(ActionStatus.UNAVAILABLE, r.status)
+        assertNull("nothing was started", nextStarted())
     }
 
     private fun systemNextAlarm(hour: Int, minute: Int) {

@@ -80,6 +80,12 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
     val hasActivity: Boolean
         get() = activity != null
 
+    /**
+     * Unit tests have no FlaK window yet start screens through the application (Robolectric records them); on a phone Android blocks
+     * a screen started with no window of FlaK's (BGA-10), so this stays false there.
+     */
+    @androidx.annotation.VisibleForTesting internal var windowlessStarts = false
+
     /** Tests answer a launched contract here (a unit test has no Activity to launch the camera on); null launches as usual. */
     internal var answer: ((ActivityResultContract<*, *>, Any?) -> Any?)? = null
 

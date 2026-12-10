@@ -629,6 +629,7 @@ class ResearchEngine(
         // BGA-12 (audit 9.5.0): an empty answer (a reasoning model that spent its whole output thinking, an empty 200) is a failed
         // synthesis that «Повторити» runs again, never «ready» with no report. The phase stays SYNTH.
         if (raw.isBlank()) throw IllegalStateException(text.t(dev.flak.ai.R.string.rs_empty_synthesis))
+        val summary = raw.substringAfter("SUMMARY:", "").substringBefore("REPORT:").trim()
         val report = raw.substringAfter("REPORT:", raw).trim()
         cp.put("phase", "VALIDATE")
         save(ResearchStatus.VALIDATING, text.t(dev.flak.ai.R.string.rs_p_checking_citations)) { it.copy(report = report, summary = summary) }

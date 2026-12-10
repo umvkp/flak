@@ -2421,7 +2421,6 @@ internal fun relationshipUa(key: String): String = when (key) {
     else -> key
 }
 
-@Composable
 /** SCR-21 (audit 9.5.0): the state tab names what happened between them in the app's language — «RUPTURE» was shown as is. */
 @Composable
 private fun episodeKindName(kind: String) = when (kind) {
@@ -2442,6 +2441,7 @@ private fun loopTypeName(type: String) = when (type.uppercase()) {
     else -> stringResource(R.string.char_loop_topic)
 }
 
+@Composable
 private fun stanceKindUa(kind: StanceKind) =
     when (kind) {
         StanceKind.PREFERENCE -> stringResource(R.string.e9_character_stance_preference)

@@ -432,6 +432,10 @@ constructor(
         if (action.name !in OFF_SCREEN && bridge.hasActivity && !visibility.visible.value &&
             kotlinx.coroutines.withTimeoutOrNull(screenWaitMs) { visibility.visible.first { it } } == null)
             return ActionResult(ActionStatus.UNAVAILABLE, "Not done: FlaK was not on screen, and Android does not let it open another screen from the background. Nothing was opened; the user can ask again with FlaK open.")
+        // BGA-10 (audit 9.5.0): with no FlaK window at all (swiped from Recents while the model answered, a scheduled agent run) Android
+        // blocks the screen without a word, and the model was told «Timer started», «Map app opened».
+        if (action.name !in OFF_SCREEN && !bridge.hasActivity && !bridge.windowlessStarts)
+            return ActionResult(ActionStatus.UNAVAILABLE, "Not done: FlaK has no open window, and Android does not let it open another screen from the background. Nothing was opened; the user can ask again with FlaK open.")
         return try {
             run(action, args)
         } catch (e: SecurityException) {
@@ -483,9 +487,11 @@ constructor(
                 a.str("label").takeIf { it.isNotBlank() }?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
                 a.o.optJSONArray("days")?.let { d -> intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList((0 until d.length()).map { d.getInt(it) })) }
                 if (a.o.has("vibrate")) intent.putExtra(AlarmClock.EXTRA_VIBRATE, a.bool("vibrate"))
+                // Z5-05 (audit 9.5.0): the next alarm before the request — one already set for that time is no proof of the new one.
+                val before = context.getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime
                 bridge.start(intent)
                 val data = JSONObject().put("hour", a.int("hour")).put("minute", a.int("minute")).put("label", a.str("label"))
-                if (systemAlarmAt(a.int("hour")!!, a.int("minute")!!)) ActionResult(ActionStatus.SUCCESS, "Alarm set for %02d:%02d; the system reports it as the next alarm.".format(a.int("hour"), a.int("minute")), data.put("verified", true))
+                if (systemAlarmAt(a.int("hour")!!, a.int("minute")!!, before)) ActionResult(ActionStatus.SUCCESS, "Alarm set for %02d:%02d; the system reports it as the next alarm.".format(a.int("hour"), a.int("minute")), data.put("verified", true))
                 else ActionResult(ActionStatus.OPENED_UI, "Clock opened with %02d:%02d; confirm the alarm there. FlaK cannot verify that Clock saved it. Do not claim the alarm was set.".format(a.int("hour"), a.int("minute")), data)
             }
             "show_alarms" -> { bridge.start(Intent(AlarmClock.ACTION_SHOW_ALARMS)); opened("Alarm list") }
@@ -663,12 +669,12 @@ constructor(
      * system-wide proof is the next alarm clock: when it now rings at [hour]:[minute], the alarm
      * exists. Anything else (an earlier alarm hides it, Clock waits for the user) stays unverified.
      */
-    private suspend fun systemAlarmAt(hour: Int, minute: Int): Boolean {
+    private suspend fun systemAlarmAt(hour: Int, minute: Int, before: Long?): Boolean {
         val alarms = context.getSystemService(android.app.AlarmManager::class.java) ?: return false
         repeat(ALARM_VERIFY_ATTEMPTS) { attempt ->
             alarms.nextAlarmClock?.triggerTime?.let { at ->
                 val time = java.time.Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-                if (time.hour == hour && time.minute == minute) return true
+                if (at != before && time.hour == hour && time.minute == minute) return true
             }
             if (attempt < ALARM_VERIFY_ATTEMPTS - 1) kotlinx.coroutines.delay(ALARM_VERIFY_STEP_MS)
         }

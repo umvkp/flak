@@ -2341,13 +2341,17 @@ constructor(
         timings.put("REFERENCE_MATERIALIZATION", materializationMs)
         stageStarted = System.nanoTime()
         val turns = if (leftOut.isEmpty()) built else built.filterIndexed { i, _ -> i !in leftOut }
+        val preparedHistory = history
         if (leftOut.isNotEmpty()) history = history.filterIndexed { i, _ -> i !in leftOut }
         val currentIndex = if (leftOut.isEmpty()) lastUser else history.indexOfLast { it.role == "user" }
         var current = turns[currentIndex]
         // Chronological order ends on the request being answered. A reply that landed after it
         // (a concurrent media message) used to be moved in front of the question it follows.
-        val older = turns.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
-        val olderMessages = history.take(currentIndex).let { all -> keepOlder?.let { all.takeLast(it) } ?: all }
+        // Z4-05 (audit 9.5.0): the window is the strategy's own turns before the request, less those left out. Counted after leaving
+        // them out, «last N» reached back past the window into turns that were never prepared (raw meta, private blocks).
+        val olderIndices = (0 until lastUser).filter { it !in leftOut && it >= firstKept }
+        val older = olderIndices.map { built[it] }
+        val olderMessages = olderIndices.map { preparedHistory[it] }
         val request = ContextRequest(current.text, o.now, retrievalQuery(current.text, turns.take(currentIndex)),
             historySince = olderMessages.firstOrNull()?.created ?: history[currentIndex].created,
             clearedAt = dao.lastContextResetAt(c.id) ?: 0,
@@ -2642,9 +2646,24 @@ constructor(
         val tail = keptTail.map { it.second }
         val tailMessages = keptTail.map { rawTailMessages[it.first] }
         val tailTokens = tail.sumOf { TokenBudget.turnTokens(it) }
-        val fit = TokenBudget.fit(parts, older, current, (budget - tailTokens).coerceAtLeast(0), query = request.retrieval)
+        var fit = TokenBudget.fit(parts, older, current, (budget - tailTokens).coerceAtLeast(0), query = request.retrieval)
+        // Z4-04 (audit 9.5.0): what the history already says was read before the budget cut its oldest turns, and an agreement or a stance
+        // from a cut turn was in neither. Her context is read again from the first turn really sent, once.
+        if (fit.history.size < older.size && scope is ConversationScope.CharacterChat) {
+            val since = olderMessages.takeLast(fit.history.size).firstOrNull()?.created ?: history[currentIndex].created
+            if (since != request.historySince) {
+                val again = request.copy(historySince = since)
+                val readers = providers.filterIsInstance<CharacterContextProvider>()
+                if (readers.isNotEmpty()) {
+                    val previous = providerResults.filter { (key, _, _) -> key == "CHARACTER_CANON_STATE_OPEN_LOOPS" }.flatMap { it.third }
+                    parts.removeAll { p -> previous.any { it === p } }
+                    parts += readers.flatMap { it.provide(scope, again) }
+                    fit = TokenBudget.fit(parts, older, current, (budget - tailTokens).coerceAtLeast(0), query = request.retrieval)
+                }
+            }
+        }
         // Messages this request sends verbatim: the fitted tail of the earlier turns and the current one.
-        val sentIds = (history.take(currentIndex).takeLast(older.size).takeLast(fit.history.size) + history[currentIndex] + tailMessages).map { it.id }.toSet()
+        val sentIds = (olderMessages.takeLast(fit.history.size) + history[currentIndex] + tailMessages).map { it.id }.toSet()
         val fitted = fit.copy(parts = withoutEchoedMemories(fit.parts, sentIds))
         current = fitted.current
         mark("TOKEN_BUDGET")
@@ -2655,7 +2674,7 @@ constructor(
         val system = listOf(stable, perTurn).filter { it.isNotBlank() }.joinToString("\n\n")
         // A pause of hours stands where it happened: the history carries no times, and a night scene read as going on into
         // the morning (the user, 2026-10-14). Fixed text at a fixed place, so the cached prefix stays the same.
-        val sentMessages = history.take(currentIndex).takeLast(older.size).takeLast(fitted.history.size) + history[currentIndex]
+        val sentMessages = olderMessages.takeLast(fitted.history.size) + history[currentIndex]
         fun pause(i: Int): Turn? = sentMessages.getOrNull(i - 1)?.let { prev ->
             dev.flak.ai.domain.character.historyTimeNote(prev.created, sentMessages[i].created)?.let { Turn("system", it, note = true) }
         }

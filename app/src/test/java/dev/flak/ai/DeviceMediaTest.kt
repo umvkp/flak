@@ -68,6 +68,7 @@ class DeviceMediaTest {
 
     @Before fun setUp() {
         hilt.inject()
+        bridge.windowlessStarts = true
         TestServer.reset()
         TestServer.semanticFixture = true
         runBlocking { prefs.set("androidActions", "true") }
@@ -101,7 +102,7 @@ class DeviceMediaTest {
         androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
     }
 
-    @After fun tearDown() { gate.autoAnswer = null; bridge.answer = null; forgetFileProviderRoots() }
+    @After fun tearDown() { gate.autoAnswer = null; bridge.answer = null; bridge.windowlessStarts = false; forgetFileProviderRoots() }
 
     /** One test: Robolectric's FileProvider keeps the roots of the first data directory it saw (project docs, rc.14). */
     @Test fun aPhotoTheUserTakesIsTheirsAndTheModelSeesItWhenItCan() = runBlocking {
