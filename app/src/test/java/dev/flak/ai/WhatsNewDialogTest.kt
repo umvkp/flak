@@ -24,7 +24,7 @@ class WhatsNewDialogTest {
 
     @Test fun longNotesOpenAtTheirFirstItem() {
         val lines = (1..12).map { "- Пункт $it: " + "довгий опис зміни, що переноситься на кілька рядків. ".repeat(3) }
-        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { WhatsNewDialog(ReleaseNote("FlaK", lines), "2.0.0-rc.3", {}, {}) } } }
+        compose.setContent { FlakTheme { Box(Modifier.size(411.dp, 923.dp)) { WhatsNewDialog(listOf(ReleaseNote("FlaK", lines)), "2.0.0-rc.3", {}, {}) } } }
         compose.waitForIdle()
         val first = compose.onNodeWithText(lines.first().removePrefix("- ").trim()).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val title = compose.onNodeWithText("2.0.0-rc.3", substring = true).fetchSemanticsNode().boundsInRoot
