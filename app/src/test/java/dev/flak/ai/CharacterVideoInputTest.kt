@@ -35,7 +35,8 @@ class CharacterVideoInputTest {
         // Canon and biography can contain private chat facts; only the visual profile is exported.
         assertFalse(input.prompt.contains("Зелені очі"))
         assertTrue(input.prompt.contains("Зніми коротке відео на вулиці"))
-        assertEquals(listOf("face", "body"), input.references.map { it.id })
+        // Z3-04 (audit 9.5.0): a dressed street video takes her face; her figure reference only for a frame that shows her figure.
+        assertEquals(listOf("face"), input.references.map { it.id })
         assertEquals("INPUT_REFERENCES", input.transport)
         assertFalse(input.prompt.contains("off.png"))
     }
@@ -85,7 +86,15 @@ class CharacterVideoInputTest {
         val inspection = PromptInspection.fromVideo(meta)!!
         assertEquals(input.prompt, inspection.final)
         assertEquals("Зніми коротке відео", inspection.original)
-        assertEquals(2, inspection.referenceCount)
+        assertEquals(1, inspection.referenceCount)
+    }
+
+    /** Z3-04 (audit 9.5.0, the owner 2026-12-10): the photo's choice and order stand; a figure reference goes with a figure frame. */
+    @Test fun theReferencesKeepThePhotosChoiceAndOrder() {
+        val chosen = listOf(CharacterReference(id = "real", characterId = "y", path = "/test/real.png", role = "FACE"),
+            CharacterReference(id = "made", characterId = "y", path = "/test/made.png", role = "PRIMARY"))
+        assertEquals("a real face the photo put first stays first", listOf("real", "made"), characterVideoInput(character, "Іди вулицею", chosen, imageVideo).references.map { it.id })
+        assertEquals(listOf("face", "body"), characterVideoInput(character, "Зніми відео, де ти гола в душі", refs, imageVideo).references.map { it.id })
     }
 
     @Test fun characterPhotoAndRepeatDoNotDropAppearanceWhenFaceReferenceExists() {

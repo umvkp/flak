@@ -2337,8 +2337,11 @@ fun characterVideoInput(character: Character, request: String, allReferences: Li
     scene: VisualScene = VisualScene(), currentReferences: List<String> = emptyList()): CharacterVideoInput {
     val appearance = characterAppearance(character)
     val style = VisualIdentity.parse(character.visualIdentity).preferredStyle
-    val refs = allReferences.filter { !it.isDocument && it.enabled }
-        .sortedWith(compareBy<CharacterReference> { if (it.role == "PRIMARY") 0 else 1 }.thenBy { it.sortOrder }.thenBy { it.created })
+    // Z3-04 (audit 9.5.0, the owner 2026-12-10: «так»): the references come chosen by the photo's own rules (faces first, a real face
+    // before FlaK's generated one, body references only for a frame that shows her figure) and keep that order: the first is the one a
+    // first-frame model takes. Sorting PRIMARY first again put a generated or faceless PRIMARY there.
+    val refs = allReferences.filter { !it.isDocument && it.enabled }.distinctBy { it.id }
+        .filter { !BodyFrame.isBody(it) || BodyFrame.wants(it, scene.clothing, request, scene.action, scene.posture) }
     val transport = videoReferenceTransport(info, refs.size + currentReferences.size)
     if (currentReferences.isNotEmpty() && transport == "TEXT")
         throw IllegalStateException("Ця відеомодель не підтримує потрібні фото-референси")

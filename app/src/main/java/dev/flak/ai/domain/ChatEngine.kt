@@ -1375,8 +1375,7 @@ constructor(
                         // the selected references — never the conversation itself.
                         dev.flak.ai.domain.character.characterVideoInput(owned.character, rawPrompt,
                             if (videoSettings?.useReferences == false) emptyList()
-                            else dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
-                                dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owned.character.id), conversation.config)),
+                            else dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT", videoReferenceSelection(owned.character, conversation.config)),
                             info, videoScene(owned, user), currentReferences)
                     }
                     // The request goes as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).
@@ -1393,7 +1392,7 @@ constructor(
                         val transportGuess = dev.flak.ai.domain.character.videoReferenceTransport(info, currentReferences.size)
                         if (transportGuess == "INPUT_REFERENCES" && owner is ConversationScope.CharacterChat && videoSettings?.useReferences != false && (refCap == 0 || currentReferences.size < refCap)) {
                             val identityRefs = dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("PORTRAIT",
-                                dev.flak.ai.domain.character.ReferenceSelection.forChat(characters.references(owner.character.id), conversation.config))
+                                videoReferenceSelection(owner.character, conversation.config))
                                 .filter { java.io.File(it.path).isFile }
                                 .map { "${it.mime}|${it.path}" }
                             val limit = if (refCap > 0) refCap else 4
@@ -3247,6 +3246,21 @@ constructor(
      * attributes only (an outfit, a place, a prop, light), never the conversation's words. «Я в новій червоній сукні» with no
      * photo after it left the video in the earlier outfit (Multimodal Scene Continuity, Character System 5.0).
      */
+    /**
+     * Z3-04 (audit 9.5.0): her video's references chosen as her photo's are (CharacterPhotos.handle): a picture with no face is never her
+     * face, a real face goes before FlaK's own generated photo, the sharpest face leads, a missing file is left out (PHO-15).
+     */
+    private suspend fun videoReferenceSelection(character: dev.flak.ai.data.Character, config: dev.flak.ai.data.ChatConfig): dev.flak.ai.domain.character.ReferenceSelection = withContext(Dispatchers.IO) {
+        val profile = characters.references(character.id)
+        val enabled = profile.filter { !it.isDocument && it.enabled }
+        val faceless = enabled.filter { dev.flak.ai.domain.character.IdentityImage.hasFace(it.path) == false }.map { it.id }.toSet()
+        val scores = enabled.associate { it.id to dev.flak.ai.domain.character.IdentityImage.faceScore(it.path) }
+        val files = dev.flak.ai.domain.character.SameBytes(dao.generatedImagePathsForCharacter(character.id)) { it }
+        val made = enabled.filter { files.of(it.path) != null }.map { it.id }.toSet()
+        dev.flak.ai.domain.character.ReferenceSelection.forChatWithFiles(profile, config,
+            generated = { it.id in made }, faceScore = { scores[it.id] ?: 0 }, hasFace = { it.id !in faceless }).first
+    }
+
     private suspend fun videoScene(scope: ConversationScope.CharacterChat, user: Message?): dev.flak.ai.domain.character.VisualScene {
         val stored = photos.scene(scope.character, scope.conversation.id, incognito = scope.conversation.incognito)
         val exchange = runCatching { visual.exchangeSinceLastPhoto(scope, user, scope.character.name) }.getOrDefault("")
