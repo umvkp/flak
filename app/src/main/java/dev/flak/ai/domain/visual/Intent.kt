@@ -571,15 +571,17 @@ object MultimodalIntentRouter {
         val words = tokenRx.findAll(text.lowercase()).map { it.value }.toList()
         val at = words.indexOfFirst { photoWord.matches(it) }.takeIf { it >= 0 } ?: return false
         val name = characterName.orEmpty().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
-        val before = words.take(at).drop(1).filterNot { it in name }
+        // Her name in any case: «Марино», «Оксано» before the verb are her name, not words about the photo.
+        fun herName(w: String) = w in name || name.any { n -> n.length >= 4 && w.length >= 4 && w.take(4) == n.take(4) }
+        val before = words.take(at).filterNot(::herName).drop(1)
         if (before.any { it !in aroundPhoto }) return false
-        val after = words.drop(at + 1).filterNot { it in name || it in aroundPhoto }
+        val after = words.drop(at + 1).filterNot { herName(it) || it in aroundPhoto }
         return after.isEmpty() || after.first() in describes || herBody.matches(after.first())
     }
 
     /** «фото попи», «фото ніжок», "a photo of your legs": her own body after «фото» is still her photo (ROUTE-20 beside RTE-06). */
     private val herBody = Regex("(?iu)(?:поп(?:а|и|у|і|ки|ку|очки|очку)|сідниц\\p{L}*|груд\\p{L}*|цицьк\\p{L}*|сиськ\\p{L}*|ніг|ніжок|ніжк\\p{L}*|ног\\p{L}*|стег\\p{L}*|" +
-        "живот\\p{L}*|спин\\p{L}*|плеч\\p{L}*|облич\\p{L}*|личк\\p{L}*|губ\\p{L}*|тіл\\p{L}*|тел\\p{L}*|фігур\\p{L}*|волосс\\p{L}*|себе|тебе|ступн\\p{L}*|" +
+        "живот\\p{L}*|спин\\p{L}*|плеч\\p{L}*|облич\\p{L}*|личк\\p{L}*|губ\\p{L}*|тіл\\p{L}*|тела|тело|фігур\\p{L}*|волосс\\p{L}*|себе|тебе|ступн\\p{L}*|" +
         "butt|ass|boobs|tits|breasts?|legs?|feet|body|face|back)")
 
     private val makesAnyPicture = Regex("$F${B}(згенеруй|згенеруйте|генеруй|створи|створіть|намалюй|намалюйте|візуалізуй|зобрази|draw|generate|create|render|paint|design|visuali[sz]e|sketch|imagine)${B}")
