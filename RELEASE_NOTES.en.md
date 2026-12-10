@@ -1,3 +1,13 @@
+# FlaK 9.5.2
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **She lives her own hours.** When you come back after a few hours, she may mention something of hers in passing — "just got home from work", "only just woke up" — like a real person, never a report.
+
+### Fixed
+- **Research.** After a stop, no source is left "being read".
+
 # FlaK 9.5.1
 
 > Your AI. Your rules. Your freedom.

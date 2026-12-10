@@ -121,7 +121,14 @@ class ResearchEngine(
             ResearchStatus.COMPLETED, ResearchStatus.PAUSED, ResearchStatus.CANCELLED -> return
             else -> Unit
         }
-        loop()
+        try {
+            loop()
+        } catch (e: CancellationException) {
+            // A stopped run leaves no source «being read»: every read of this run has ended by now (its coroutines are children of
+            // this one), so whatever a single read's own reset missed goes back to the queue here, not only when a run resumes.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { rdao.requeueInterrupted(id) }
+            throw e
+        }
     }
 
     // ------------------------------------------------------------------ plan

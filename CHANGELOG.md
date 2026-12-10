@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.5.2]
+
+### Fixed & Changed
+- After a pause of hours the first reply may touch her own hours in passing, never a report (CHR-42, TIME-U2, the owner's choice of 2026-12-10); no extra model call.
+- A stopped research run requeues every source still marked as being read (ResearchAcceptanceTest flake).
+- Image eval: the slow qwen model is dropped and a failed run prints a safe failure summary (PR #26).
+
 ## [9.5.1]
 
 ### Fixed & Changed
