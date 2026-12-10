@@ -186,6 +186,10 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
             // The final prompt comes first. Expanding the inspector must not land at the tail of
             // the chat item (where only References and Copy were visible on a phone).
             Label(stringResource(R.string.chat_pi_final_prompt))
+            // The owner, 2026-12-10 («немає кнопки скопіювати промт»): at the end of a long prompt it was below the fold — now first.
+            TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
+            }
             SelectionContainer {
                 Text(inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
@@ -217,9 +221,6 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
                     }
                     inspection.checkKept?.let { Text(stringResource(R.string.chat_pi_photo_check_kept, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-            }
-            TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
             }
             // Debug builds only: which character/conversation/turn this request actually resolved
             // to, and what it used (scene, references, previous shot) — ownership tracing for the
