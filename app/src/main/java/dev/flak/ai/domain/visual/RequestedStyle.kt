@@ -32,12 +32,30 @@ object RequestedStyle {
     )
     private val negation = Regex("(?iu)(?:^|[^\\p{L}])(не|без|no|not|without)\\s+(\\p{L}+\\s+)?$")
 
+    /**
+     * RTE-10 (audit 9.5.0): [stem] at [at] names the style — it starts a word, and the words that only begin like one are not it:
+     * «біля мангалу» is no manga, «в живописному місці» no painting, «хліб з маслом» no oil painting, «журнальний столик» no magazine
+     * shoot. Each switched her natural phone look off and could carry over to the next frame.
+     */
+    private fun named(text: String, stem: String, at: Int): Boolean {
+        if (at > 0 && text[at - 1].isLetterOrDigit()) return false
+        val rest = text.substring(at + stem.length)
+        val before = text.substring(maxOf(0, at - 6), at)
+        return when (stem) {
+            "манга" -> !rest.startsWith("л")
+            "живопис" -> !rest.startsWith("н")
+            "маслом" -> !Regex("(?iu)(?:^|[^\\p{L}])(?:з|із|зі|с|со)\\s+$").containsMatchIn(before)
+            "журнальн" -> !Regex("(?iu)^\\p{L}*\\s+(?:столик|стіл|стол)").containsMatchIn(rest)
+            else -> true
+        }
+    }
+
     /** "CINEMATIC", "EDITORIAL", "AS_REQUESTED:<the user's words>" or null when nothing is named. */
     fun of(userText: String): String? {
         val text = userText.lowercase()
         fun found(stems: List<String>) = stems.mapNotNull { stem ->
             var at = text.indexOf(stem)
-            while (at >= 0 && negation.containsMatchIn(text.substring(maxOf(0, at - 24), at))) at = text.indexOf(stem, at + 1)
+            while (at >= 0 && (negation.containsMatchIn(text.substring(maxOf(0, at - 24), at)) || !named(text, stem, at))) at = text.indexOf(stem, at + 1)
             at.takeIf { it >= 0 }
         }
         if (found(cinematic).isNotEmpty()) return "CINEMATIC"

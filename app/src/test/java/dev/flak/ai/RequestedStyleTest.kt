@@ -27,6 +27,11 @@ class RequestedStyleTest {
         assertNull(RequestedStyle.of("покажи себе зараз на кухні"))
         assertNull(RequestedStyle.of("звичайне фото, не аніме"))
         assertNull(RequestedStyle.of("photo without a vintage filter"))
+        // RTE-10 (audit 9.5.0): words that only begin like a style are no style.
+        listOf("Скинь фото біля мангалу", "Фото в живописному місці", "Скинь фото, як їси хліб з маслом", "Фото біля журнального столика")
+            .forEach { assertNull(it, RequestedStyle.of(it)) }
+        assertEquals("AS_REQUESTED:манга", RequestedStyle.of("Намалюй себе як манга"))
+        assertEquals("AS_REQUESTED:маслом", RequestedStyle.of("Намалюй свій портрет маслом"))
     }
 
     @Test
