@@ -368,6 +368,8 @@ class VeniceVideoAndUncensoredAuditTest {
         val jobToResume = jobDao.job(jobAfterFail.id)!!
         withTimeout(15_000) { engine.generateVideo(conv, venice, model, null, resume = jobToResume)!!.join() }
         assertEquals("Must STILL have only 1 queue call total across retries/recovery", 1, queueCalls)
+        // ENG-08: the server clean-up runs beside the chat, after the video is saved.
+        withTimeout(10_000) { while (completeCalls < 1) kotlinx.coroutines.delay(20) }
         assertEquals("Must call /video/complete once after verified save", 1, completeCalls)
         val completedMsg = dao.message(jobToResume.messageId)!!
         assertEquals(GenerationState.Completed.name, completedMsg.status)

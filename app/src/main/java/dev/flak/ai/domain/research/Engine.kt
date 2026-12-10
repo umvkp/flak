@@ -303,7 +303,10 @@ class ResearchEngine(
         val pagesRead = rdao.sources(r.id).count { it.status == SourceStatus.READ.name && it.origin != "PROJECT_FILE" }
         val effectiveMaxPages = if (config.maxPages > 0) config.maxPages else MAX_EXHAUSTIVE_PAGES
         val budget = effectiveMaxPages - pagesRead
-        val candidates = rdao.sources(r.id).filter { it.status == SourceStatus.DISCOVERED.name || it.status == SourceStatus.QUEUED.name }.sortedByDescending { it.priority }.take(budget.coerceAtLeast(0))
+        val waiting = rdao.sources(r.id).filter { it.status == SourceStatus.DISCOVERED.name || it.status == SourceStatus.QUEUED.name }.sortedByDescending { it.priority }
+        // BGA-06 (audit 9.5.0): a source the user added is read whatever the page budget says — with the budget spent it stayed
+        // queued, and a paid synthesis ran without it.
+        val candidates = (waiting.filter { it.origin == "USER_PROVIDED" } + waiting.filter { it.origin != "USER_PROVIDED" }.take(budget.coerceAtLeast(0))).distinctBy { it.id }
         if (candidates.isEmpty()) {
             cp.put("phase", "ANALYZE")
             save(progress = text.t(dev.flak.ai.R.string.rs_p_no_new_sources))
@@ -339,6 +342,8 @@ class ResearchEngine(
             if (kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { rdao.claim(s.id) } == 0) return false
             val doc = fetcher.fetch(s.url)
             val fresh = rdao.source(s.id) ?: return true
+            // Z5-02: the user excluded it while it downloaded — it stays excluded, never read into the report.
+            if (fresh.status == SourceStatus.EXCLUDED.name) return true
             storeRead(fresh, doc)
             return true
         } catch (e: CancellationException) {
@@ -555,6 +560,8 @@ class ResearchEngine(
     // ------------------------------------------------------------------ synthesis
 
     private suspend fun synthesize() {
+        // Z5-06: a new synthesis gets its own one pass of citation repair.
+        cp.remove("repaired")
         save(ResearchStatus.SYNTHESIZING, text.t(dev.flak.ai.R.string.rs_p_writing))
         val all = rdao.sources(r.id)
         val usable = all.filter { it.status == SourceStatus.READ.name }
@@ -619,7 +626,9 @@ class ResearchEngine(
                 append("Output exactly two parts:\nSUMMARY:\n<2–5 sentence direct answer with citations>\nREPORT:\n<full Markdown report with citations, ending with a short Limitations section>")
             }
         val raw = llm.ask("synthesis", prompt)
-        val summary = raw.substringAfter("SUMMARY:", "").substringBefore("REPORT:").trim()
+        // BGA-12 (audit 9.5.0): an empty answer (a reasoning model that spent its whole output thinking, an empty 200) is a failed
+        // synthesis that «Повторити» runs again, never «ready» with no report. The phase stays SYNTH.
+        if (raw.isBlank()) throw IllegalStateException(text.t(dev.flak.ai.R.string.rs_empty_synthesis))
         val report = raw.substringAfter("REPORT:", raw).trim()
         cp.put("phase", "VALIDATE")
         save(ResearchStatus.VALIDATING, text.t(dev.flak.ai.R.string.rs_p_checking_citations)) { it.copy(report = report, summary = summary) }

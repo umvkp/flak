@@ -112,7 +112,7 @@
     <string name="image_routing_none">Off</string>
     <string name="settings_images_routing_title">Image generation</string>
     <string name="settings_images_routing_body">If the current chat model does not generate images, FlaK uses the configured image generator. The chat model choice does not change. Turning it off does not affect ordinary conversation.</string>
-    <string name="settings_images_params_hint">Parameters come from the schema the provider publishes for the selected model; unsupported ones are not shown. The chat\'s «Image» mode uses the same values.</string>
+    <string name="settings_images_params_hint">Parameters come from the schema the provider publishes for the selected model; unsupported ones are not shown. They apply to the Images studio; a chat\'s pictures use the model\'s own defaults.</string>
     <string name="settings_adaptation_title">Request adaptation</string>
     <string name="settings_adaptation_body">Applies to image requests only; chat messages are always sent verbatim.\n\nOff — the request goes almost unchanged (technical formatting only).\nCareful — colloquial and ambiguous words are made precise; clothing, colours, scene, light, framing, objects and pose do not change.\nEnhanced — clarifies problematic wording before generating while keeping the character, scene, pose, framing, mood and clothing. A request that is already clear stays as it is.\n\nOne action sends at most one generation request. If the provider refuses it, there is no hidden automatic retry; on the refusal card you can ask for an alternative wording, edit it and send it yourself. The original and adapted request are shown in «Response details».</string>
     <string name="settings_fidelity_title">Generation fidelity</string>
@@ -133,4 +133,7 @@
     <string name="video_source_missing">Original photo file is unavailable.</string>
     <string name="images_draft_already_attached">This image is already attached to the chat draft</string>
     <string name="images_draft_limit_reached">Chat draft already has the maximum number of attachments (%1$d)</string>
+    <string name="settings_headers_clear">Remove saved headers</string>
+    <string name="settings_headers_will_clear">The headers will be removed when you save.</string>
+    <string name="search_group_chats">Chats</string>
 </resources>

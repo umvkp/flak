@@ -119,6 +119,8 @@ class CharacterIntentDecisionPolicyTest {
     @Test fun naturalRequestsAndHerOffersReachTheDecision() {
         val noPhoto = context.copy(hasActiveImage = false, lastTurnWasImage = false, activeImageIsCharacter = false, visualTopic = false, photoInExchange = false)
         listOf("Хочу тебе побачити", "А покажеш, як ти зараз виглядаєш?", "Давно ти мені нічого не надсилала").forEach { assertTrue(it, needs(it, noPhoto)) }
+        // RTE-07 (audit 9.5.0)
+        listOf("Хочу видео с тобой", "Запиши видео", "Кинь щось гаряче", "Надішли щось гарне", "пришли что-нибудь красивое").forEach { assertTrue(it, needs(it, noPhoto)) }
         listOf("Хочеш, сфотографуюся?", "Хочеш, сфоткаюсь для тебе?").forEach { assertTrue(it, CharacterIntentDecisionPolicy.offersMedia(it)) }
         assertFalse(CharacterIntentDecisionPolicy.offersMedia("Фото щойно надсилала — давай трохи згодом?"))
     }

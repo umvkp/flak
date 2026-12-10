@@ -501,6 +501,14 @@ interface LumaDao {
     @Query("DELETE FROM ModelEntity WHERE providerId=:provider")
     suspend fun clearCatalog(provider: String)
 
+    /** SCR-24: whether a file is shown in some chat (a message's pictures, videos or files name its path). */
+    @Query("SELECT EXISTS(SELECT 1 FROM Message WHERE images LIKE '%' || :path || '%' OR meta LIKE '%' || :path || '%' LIMIT 1)")
+    suspend fun fileInChats(path: String): Boolean
+
+    /** SCR-12: the catalog FlaK read, not the models the user added by hand. */
+    @Query("DELETE FROM ModelEntity WHERE providerId=:provider AND raw NOT LIKE '%\"_userConfigured\":true%'")
+    suspend fun clearReadCatalog(provider: String)
+
     @Transaction
     suspend fun replaceCatalog(provider: String, models: List<ModelEntity>) {
         clearCatalog(provider)

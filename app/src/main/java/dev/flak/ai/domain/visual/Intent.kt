@@ -551,7 +551,30 @@ object MultimodalIntentRouter {
         // the picture; whose picture it is otherwise is the decision's to read. A verb said to her that sends, shows or takes a
         // photo asks for hers.
         if (opensWith(makesAnyPicture, t, characterName)) return namesCharacterAsPicture(t)
-        return CharacterIntentDecisionPolicy.namesPhoto(t) || herself.containsMatchIn(t)
+        return (CharacterIntentDecisionPolicy.namesPhoto(t) && photoIsTheWholeObject(t, characterName)) || herself.containsMatchIn(t)
+    }
+
+    private val photoWord = Regex("$F(?<![\\p{L}])(${CharacterIntentDecisionPolicy.PHOTO_NOUN_STEMS})(?![\\p{L}])")
+    private val tokenRx = Regex("[\\p{L}\\p{N}'’]+")
+    /** Words that may stand around «фото» in a plain command for her photo: who gets it, which one, how polite. */
+    private val aroundPhoto = setOf("мені", "мне", "me", "a", "an", "the", "свою", "своє", "свої", "свое", "твоє", "твою", "твої", "твое", "your", "yours",
+        "нове", "нову", "новое", "new", "ще", "еще", "ещё", "одне", "одну", "one", "more", "another", "please", "pls", "будь", "ласка", "пожалуйста", "зараз",
+        "сейчас", "now", "пліз", "плиз", "хоч", "хоть", "якесь", "какое-нибудь", "some", "якусь", "кохана", "люба", "зай", "зайка", "киця", "сонце")
+    /** What may follow «фото» and still describe her photo: a place, clothes, a moment («в сукні», «з кухні», "in the kitchen"). */
+    private val describes = setOf("в", "у", "на", "біля", "з", "із", "зі", "у", "во", "в", "с", "со", "возле", "около", "in", "on", "at", "with", "from", "near", "без", "without")
+
+    /**
+     * RTE-06 (audit 9.5.0): a plain command for her photo has nothing else for «фото» to be — «Покажи фото мамі», «Роби що хочеш з тими
+     * фото», "delete those photos", «Скинь фото кота» named someone or something else and went to her paid photo with no decision.
+     */
+    private fun photoIsTheWholeObject(text: String, characterName: String?): Boolean {
+        val words = tokenRx.findAll(text.lowercase()).map { it.value }.toList()
+        val at = words.indexOfFirst { photoWord.matches(it) }.takeIf { it >= 0 } ?: return false
+        val name = characterName.orEmpty().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }.toSet()
+        val before = words.take(at).drop(1).filterNot { it in name }
+        if (before.any { it !in aroundPhoto }) return false
+        val after = words.drop(at + 1).filterNot { it in name || it in aroundPhoto }
+        return after.isEmpty() || after.first() in describes
     }
 
     private val makesAnyPicture = Regex("$F${B}(згенеруй|згенеруйте|генеруй|створи|створіть|намалюй|намалюйте|візуалізуй|зобрази|draw|generate|create|render|paint|design|visuali[sz]e|sketch|imagine)${B}")

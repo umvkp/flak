@@ -30,6 +30,9 @@ constructor(
 ) {
     class Rejected(message: String) : IllegalArgumentException(message)
 
+    /** In the app's language (SCR-21): these were written in Ukrainian whatever the interface said. */
+    private fun t(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
+
     /** What an image model gets for a face reference: the person, cut from a wider picture (IdentityImage); the file stays. */
     fun identityImage(value: String, head: Boolean = false): String = IdentityImage.forFace(value, context.cacheDir, head)
 
@@ -39,13 +42,13 @@ constructor(
     /** Stores [bytes] as a new reference (or in place of [replacing], keeping its id, tags and order). */
     suspend fun add(characterId: String, name: String, bytes: ByteArray, declaredMime: String?, role: String = "OTHER", replacing: CharacterReference? = null, tags: List<ReferenceTag>? = null): CharacterReference =
         withContext(Dispatchers.IO) {
-            if (bytes.size > MAX_BYTES) throw Rejected("Файл «$name» завеликий: ${bytes.size / 1024 / 1024} МБ (максимум ${MAX_BYTES / 1024 / 1024} МБ)")
+            if (bytes.size > MAX_BYTES) throw Rejected(t(dev.flak.ai.R.string.ref_too_large, name, bytes.size / 1024 / 1024, MAX_BYTES / 1024 / 1024))
             val image = ImageInput.sniff(bytes.copyOf(minOf(16, bytes.size)))
             val ext = name.substringAfterLast('.', "").lowercase()
             val (mime, path) =
                 when {
                     image in IMAGE_TYPES -> image!! to File(dir(), "${uid()}.${ext(image)}").apply { writeBytes(bytes) }.absolutePath
-                    image != null || declaredMime?.startsWith("image/") == true -> throw Rejected("Формат зображення «$name» не підтримується. Додайте JPG, PNG або WEBP.")
+                    image != null || declaredMime?.startsWith("image/") == true -> throw Rejected(t(dev.flak.ai.R.string.ref_image_format, name))
                     ext in TEXT_EXTENSIONS || ext == "pdf" || declaredMime in DOCUMENT_TYPES -> {
                         val docMime = when {
                             ext == "pdf" || declaredMime == "application/pdf" -> "application/pdf"
@@ -58,18 +61,22 @@ constructor(
                             } catch (e: IllegalArgumentException) {
                                 throw Rejected(
                                     when {
-                                        e.message.orEmpty().contains("Android 15") -> "Читання тексту з PDF потребує Android 15 або новішого."
-                                        e.message.orEmpty().contains("no text layer") -> "У PDF «$name» немає текстового шару (скановані сторінки не розпізнаються)."
-                                        else -> "Не вдалося прочитати «$name»: ${e.message}"
+                                        e.message.orEmpty().contains("Android 15") -> t(dev.flak.ai.R.string.chat_doc_pdf_android)
+                                        e.message.orEmpty().contains("no text layer") -> t(dev.flak.ai.R.string.chat_doc_pdf_scanned)
+                                        else -> t(dev.flak.ai.R.string.ref_unreadable, name, e.message.orEmpty())
                                     }
                                 )
                             }
-                        if (text.isBlank()) throw Rejected("Файл «$name» порожній")
+                        if (text.isBlank()) throw Rejected(t(dev.flak.ai.R.string.ref_empty, name))
                         // The extracted text is what the model reads; the original bytes are not kept.
                         docMime to File(dir(), "${uid()}.txt").apply { writeText(text) }.absolutePath
                     }
-                    else -> throw Rejected("Формат «${name.substringAfterLast('.', name)}» не підтримується. Додайте JPG, PNG, WEBP, TXT, MD або PDF.")
+                    else -> throw Rejected(t(dev.flak.ai.R.string.ref_format, name.substringAfterLast('.', name)))
                 }
+            // SCR-11 (audit 9.5.0): several photos added at once are written one after another — each read the same list, and two
+            // became PRIMARY with the same place in the order.
+            writing.getOrPut(characterId) { kotlinx.coroutines.sync.Mutex() }.lock()
+            try {
             val existing = characters.references(characterId)
             val document = !mime.startsWith("image/")
             val next =
@@ -98,7 +105,10 @@ constructor(
             characters.save(next)
             if (replacing != null && replacing.path != path) File(replacing.path).delete()
             next
+            } finally { writing[characterId]?.unlock() }
         }
+
+    private val writing = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
     /** Tags, enabled, notes and default-set membership of one reference. */
     suspend fun update(ref: CharacterReference) = characters.save(ref)

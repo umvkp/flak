@@ -61,6 +61,12 @@ import org.json.JSONObject
 internal object MediaFocus {
     private var holder: Any? = null
     private var onLose: (() -> Unit)? = null
+    /**
+     * UIR-05 (audit 9.5.0): the system's audio focus too, so music of another app pauses for a voice message and FlaK's player stops
+     * when another app takes the sound. Set by LumaApplication; null in a plain JVM test.
+     */
+    @Volatile var audio: android.media.AudioManager? = null
+    private var request: android.media.AudioFocusRequest? = null
 
     fun claim(owner: Any, lose: () -> Unit) {
         val previous = synchronized(this) {
@@ -70,13 +76,29 @@ internal object MediaFocus {
             lost
         }
         previous?.invoke()
+        audio?.let { manager ->
+            val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener { change ->
+                    if (change == android.media.AudioManager.AUDIOFOCUS_LOSS || change == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        val lost = synchronized(this) { onLose.takeIf { holder === owner }?.also { holder = null; onLose = null } }
+                        lost?.invoke()
+                    }
+                }.build()
+            synchronized(this) { request?.let { runCatching { manager.abandonAudioFocusRequest(it) } }; request = focus }
+            runCatching { manager.requestAudioFocus(focus) }
+        }
     }
 
-    @Synchronized fun release(owner: Any) {
-        if (holder === owner) {
+    fun release(owner: Any) {
+        val toAbandon = synchronized(this) {
+            if (holder !== owner) return
             holder = null
             onLose = null
+            request.also { request = null }
         }
+        toAbandon?.let { r -> audio?.let { runCatching { it.abandonAudioFocusRequest(r) } } }
     }
 }
 

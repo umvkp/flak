@@ -528,4 +528,5 @@
     <string name="char_schedule_day_5">Пт</string>
     <string name="char_schedule_day_6">Сб</string>
     <string name="char_schedule_day_7">Вс</string>
+    <string name="e9_settings_privacy_search_service">• Поиск: %1$s</string>
 </resources>

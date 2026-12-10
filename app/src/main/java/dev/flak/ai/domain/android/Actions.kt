@@ -550,7 +550,8 @@ constructor(
                 val file = File(context.filesDir, "media/${uid()}.jpg").apply { parentFile!!.mkdirs() }
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
                 val ok = bridge.launch(ActivityResultContracts.TakePicture(), uri)
-                if (ok == true && file.length() > 0) ActionResult(ActionStatus.SUCCESS, "Photo taken and attached to the chat", JSONObject().put("file", file.name), listOf("image/jpeg|${file.absolutePath}"))
+                // BGA-04: the camera wrote the picture even when its answer was lost with a recreated window; a written file is the photo.
+                if ((ok == true || ok == null) && file.length() > 0) ActionResult(ActionStatus.SUCCESS, "Photo taken and attached to the chat", JSONObject().put("file", file.name), listOf("image/jpeg|${file.absolutePath}"))
                 else { file.delete(); ActionResult(ActionStatus.CANCELLED, "No photo was taken") }
             }
             "record_video" -> {

@@ -765,10 +765,10 @@ private fun LazyListScope.chat(settings: Map<String, String>, vm: SettingsViewMo
             SettingsField {
                 SettingText(
                     stringResource(if ((settings["context"] ?: "") == "TOKEN_WINDOW") R.string.e9_settings_context_token_limit else R.string.e9_settings_context_message_count),
-                    "contextLimit",
+                    if ((settings["context"] ?: "") == "TOKEN_WINDOW") "contextTokenLimit" else "contextLimit",
                     settings,
                     vm,
-                    "40",
+                    if ((settings["context"] ?: "") == "TOKEN_WINDOW") dev.flak.ai.domain.DEFAULT_TOKEN_WINDOW.toString() else "40",
                     number = true,
                 )
             }
@@ -1101,6 +1101,11 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
                     isError = !headersValid,
                     visualTransformation = PasswordVisualTransformation(),
                 )
+                // Z7-08 (audit 9.5.0): saved headers can be removed — an empty field kept them, and only «{}» cleared them, said nowhere.
+                if (hasHeaders && headers == null)
+                    TextButton({ headers = "{}" }, Modifier.testTag("provider-headers-clear")) { Text(stringResource(R.string.settings_headers_clear)) }
+                else if (headers == "{}")
+                    Text(stringResource(R.string.settings_headers_will_clear), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
             val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -1113,7 +1118,7 @@ private fun ProviderEditor(vm: SettingsViewModel, p: ProviderEntity, close: () -
                         vm.saveProvider(
                             p.copy(name = name.trim(), baseUrl = url.trimEnd('/'), protocol = protocol, modelsPath = models.trim(), chatPath = chat.trim(), imagePath = images.trim(), organization = org.trim(), project = project.trim()),
                             key,
-                            headers?.takeIf { it.isNotBlank() },
+                            headers?.takeIf { it.isNotBlank() },  // «{}» from «Видалити заголовки» clears them
                             test = true,
                             done = close,
                         )
@@ -1348,7 +1353,9 @@ private fun PrivacySection(vm: SettingsViewModel) {
         SettingsGroup(stringResource(R.string.settings_group_data_flow), footer = stringResource(R.string.e9_settings_privacy_no_tracking) + " " + stringResource(R.string.e9_settings_privacy_no_moderation)) {
             SettingsFooter(stringResource(R.string.e9_settings_privacy_endpoints), Modifier.padding(bottom = 4.dp))
             providers.forEach { SettingsRow(it.name, it.baseUrl, chevron = false) }
-            SettingsRow(stringResource(R.string.settings_privacy_search_label), bullet(stringResource(R.string.e9_settings_privacy_search, settings["searchEndpoint"] ?: "https://api.tavily.com/search")), chevron = false)
+            SettingsRow(stringResource(R.string.settings_privacy_search_label), bullet(stringResource(R.string.e9_settings_privacy_search_service, dev.flak.ai.domain.web.WebService.search(settings["searchBackend"]).let { s ->
+                // SCR-19 (audit 9.5.0): the service the searches really go to — Tavily was named while DuckDuckGo was used.
+                if (s == dev.flak.ai.domain.web.WebService.CUSTOM) settings["searchEndpoint"].orEmpty().ifBlank { s.label } else s.label })), chevron = false)
             SettingsRow(stringResource(R.string.settings_privacy_sources_label), bullet(stringResource(R.string.e9_settings_privacy_sources)), chevron = false)
         }
         MetadataGroup(settings) { k, v -> vm.set(k, v) }

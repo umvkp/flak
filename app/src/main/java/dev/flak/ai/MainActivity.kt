@@ -99,15 +99,18 @@ class MainActivity : ComponentActivity() {
                     Triple(settings["theme"] ?: "System", settings["dynamic"] == "true", selected to installed[selected])
                 }
             }.collectAsState(initial = Triple("System", false, "Default" to null))
+            val appState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             when (lockEnabled) {
                 // Until the lock setting is read nothing of the app is shown (no content before the lock).
                 null -> FlakTheme(appearance.first, appearance.second, appearance.third.first, appearance.third.second) {
                     Surface(Modifier.fillMaxSize().testTag("app-starting"), color = MaterialTheme.colorScheme.background) {}
                 }
-                true -> if (unlocked) FlakApp() else FlakTheme(appearance.first, appearance.second, appearance.third.first, appearance.third.second) {
+                // SCR-15 (audit 9.5.0): the app's saved state (its screen, its back stack, what was typed) waits under the lock and comes
+                // back with the unlock; it went out of composition, and FlaK came back on the chat with the editor's text lost.
+                true -> if (unlocked) appState.SaveableStateProvider("flak") { FlakApp() } else FlakTheme(appearance.first, appearance.second, appearance.third.first, appearance.third.second) {
                     LockedScreen(::promptForUnlock)
                 }
-                false -> FlakApp()
+                false -> appState.SaveableStateProvider("flak") { FlakApp() }
             }
         }
         lifecycleScope.launch {
@@ -198,6 +201,9 @@ class MainActivity : ComponentActivity() {
 
     private fun enqueueOrHandle(intent: Intent?) {
         if (intent == null || !isActionable(intent)) return
+        // BGA-07 (audit 9.5.0): reopened from Recents, the task's first intent comes again — a widget's camera, a share — and it made
+        // another chat and draft. A launch is taken once, never from history.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 && intent.action != Notifications.ACTION_OPEN_CHAT) return
         if (lockEnabled == true) {
             AppLockSession.returnToApp()
             unlocked = AppLockSession.unlocked

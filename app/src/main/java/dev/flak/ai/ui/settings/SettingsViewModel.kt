@@ -440,7 +440,9 @@ constructor(
     }
 
     fun clearCatalogs() = launch {
-        providers.value.forEach { dao.clearCatalog(it.id) }
+        // SCR-12 (audit 9.5.0): the providers as stored — the screen's flow had no subscriber there and was empty, so nothing was
+        // cleared while the notice said it was; a model the user added by hand stays.
+        dao.providers().first().forEach { dao.clearReadCatalog(it.id) }
         notices.post(AppLanguageSettings.text(context, R.string.e9_settings_catalogs_cleared))
     }
 }

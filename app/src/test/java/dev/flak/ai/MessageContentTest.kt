@@ -136,4 +136,26 @@ val value = 1
         }
         assertEquals("inline code in three ticks stays in its line", "PARAGRAPH:```a``` і ```b```", shown("```a``` і ```b```"))
     }
+
+    /** UIR-11 (audit 9.5.0): a line opening with a whole formula is no math block; the reply goes on in its own blocks. */
+    @Test fun aLineStartingWithAWholeFormulaGluesNothing() {
+        assertEquals(listOf("$$v_0$$ — швидкість", "Абзац", "## Заголовок"), proseBlocks("$$v_0$$ — швидкість\n\nАбзац\n\n## Заголовок"))
+    }
+
+    /** UIR-08 (audit 9.5.0): a long list is split in linear time, and as before. */
+    @Test fun aLongListIsOneBlockAndFast() {
+        val list = (1..5000).joinToString("\n") { "$it. пункт" }
+        val started = System.nanoTime()
+        val blocks = proseBlocks("Вступ\n" + list)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertEquals(2, blocks.size)
+        assertTrue("took $ms ms", ms < 2_000)
+    }
+
+    /** UIR-10 (audit 9.5.0): a link without a scheme opens as https; one with a scheme is left as it is. */
+    @Test fun aLinkWithoutASchemeOpensAsHttps() {
+        assertEquals("https://example.com/docs", dev.flak.ai.ui.chat.withScheme("example.com/docs"))
+        assertEquals("mailto:a@b.c", dev.flak.ai.ui.chat.withScheme("mailto:a@b.c"))
+        assertEquals("https://x.org", dev.flak.ai.ui.chat.withScheme("https://x.org"))
+    }
 }

@@ -490,23 +490,29 @@ fun proseBlocks(text: String): List<String> {
     val blocks = mutableListOf<String>()
     val current = StringBuilder()
     var math = false
+    // UIR-08 (audit 9.5.0): the block's last non-blank line and its last list kind are kept as lines come, not read again from the
+    // whole block for each new line — a 400-line list took 160 000 regex matches on the main thread at every streamed update.
+    var previousLine = ""
+    var currentKind: String? = null
     fun flush() {
         if (current.isNotBlank()) blocks += current.toString().trimEnd('\n')
         current.clear()
+        previousLine = ""
+        currentKind = null
     }
     for (line in text.split('\n')) {
         val t = line.trim()
-        // "$$ x $$" on one line is self-contained; a bare "$$" opens or closes a block.
-        if (t.startsWith("$$") && !(t.length > 4 && t.endsWith("$$"))) math = !math
+        // A bare "$$" opens or closes a block; UIR-11: only an odd count of "$$" on the line does — «$$v_0$$ — швидкість» is a whole
+        // formula with words after it, and it glued the rest of the reply into one block.
+        if (t.startsWith("$$") && Regex("\\$\\$").findAll(t).count() % 2 == 1) math = !math
         if (line.isBlank() && !math) {
             flush()
             continue
         }
         if (!math && current.isNotBlank()) {
-            val previous = current.lineSequence().last { it.isNotBlank() }
+            val previous = previousLine
             val heading = TOP_HEADING.matches(line)
             val listKind = topListKind(line)
-            val currentKind = current.lineSequence().mapNotNull(::topListKind).lastOrNull()
             // A top-level item after a paragraph, or a bulleted list after a numbered one.
             val newList = listKind != null && listKind != currentKind
             // A quote that starts right after other text; lazy continuation lines stay in the quote.
@@ -521,6 +527,8 @@ fun proseBlocks(text: String): List<String> {
             continue
         }
         current.append(line).append('\n')
+        if (line.isNotBlank()) previousLine = line
+        topListKind(line)?.let { currentKind = it }
     }
     flush()
     // Keep loose list items and their indented continuation paragraphs in one Markdown document.
@@ -772,7 +780,7 @@ fun Markdown(
                     is MessageBlock.Code -> when {
                         part.language.equals("cards", ignoreCase = true) -> InfoCards(part.rawCode)
                         part.language.equals("mermaid", ignoreCase = true) -> MermaidDiagramCard(part.rawCode)
-                        else -> CodeBlock(part.language, part.rawCode)
+                        else -> CodeBlock(part.language, part.rawCode, part.closed)
                     }
                     is MessageBlock.Table -> MarkdownTable(part, onCitation, selectionId?.let { "$it:$id" })
                 }
@@ -955,7 +963,7 @@ private fun MarkdownTable(table: MessageBlock.Table, onCitation: (Int) -> Unit, 
 }
 
 @Composable
-fun CodeBlock(language: String, code: String) {
+fun CodeBlock(language: String, code: String, closed: Boolean = true) {
     val context = LocalContext.current
     val codeText = dev.flak.ai.ui.theme.LocalThemeCodeText.current
     val renderer = LocalMarkdown.current ?: rememberMarkdownRenderer()
@@ -967,8 +975,11 @@ fun CodeBlock(language: String, code: String) {
         }
     }
     val highlighted by
-        produceState<Spanned?>(null, code, language, renderer) {
-            value = withContext(Dispatchers.Default) { renderer.parse("```$language\n$code\n```") }
+        produceState<Spanned?>(null, code, language, renderer, closed) {
+            // UIR-07 (audit 9.5.0): while the block is still streaming it is parsed after a short pause, without the cache: each
+            // prefix went into the shared cache and pushed out tables and formulas, and every update parsed the whole block again.
+            value = if (closed) withContext(Dispatchers.Default) { renderer.parse("```$language\n$code\n```") }
+            else { delay(250); withContext(Dispatchers.Default) { renderer.parseLive("```$language\n$code\n```") } }
         }
     val color = MaterialTheme.colorScheme.onSurface
     val visibleCode = remember(highlighted, code) { foregroundOnlyAnnotatedCode(highlighted, code) }

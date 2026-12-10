@@ -985,9 +985,11 @@ constructor(
                 }
             // Added to the chat it was attached in (its Library item points there), even when the
             // user opened another chat while the file was read; the limit counts that chat's draft.
-            val added = editAttachments(conversation) { saved -> if (item.isImage && saved.count { it.isImage } >= MAX_IMAGES) null else saved + item }
+            var overLimit = false
+            val added = editAttachments(conversation) { saved -> if (item.isImage && saved.count { it.isImage } >= MAX_IMAGES) { overLimit = true; null } else saved + item }
             if (added == null) {
-                notices.post(str(R.string.chat_vm_too_many_images, MAX_IMAGES, item.name))
+                // Z6-09: the limit only when it was the limit; a chat deleted meanwhile says so.
+                notices.post(if (overLimit) str(R.string.chat_vm_too_many_images, MAX_IMAGES, item.name) else str(R.string.chat_vm_chat_gone_for_attachment))
                 withContext(Dispatchers.IO) { File(item.value.substringAfter('|')).delete() }
                 library?.let { dao.delete(it) }
                 return
@@ -1502,6 +1504,8 @@ constructor(
     private fun speak(messageId: String, text: String) {
         val engine = tts ?: return
         engine.stop()
+        // UIR-05: the phone's voice takes the sound like any player; a voice message playing stops.
+        MediaFocus.claim(ttsFocus) { tts?.stop(); if (_readingMessageId.value == messageId) _readingMessageId.value = null }
         // CVM-05 (audit 9.5.0): the system voice takes at most getMaxSpeechInputLength() (4000) characters at once; a longer reply
         // was refused whole, silently. It goes sentence by sentence, and only the last part ends the reading.
         val parts = speechChunks(text, runCatching { android.speech.tts.TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000) - 100)
@@ -1523,9 +1527,12 @@ constructor(
         }
     }
 
+    private val ttsFocus = Any()
+
     fun stopReadingAloud() {
         stopPlayer()
         tts?.stop()
+        MediaFocus.release(ttsFocus)
         _readingMessageId.value = null
     }
 

@@ -388,6 +388,14 @@ class VisualRouterTest {
             "Не треба фото, просто розкажи").forEach { assertTrue(it, MultimodalIntentRouter.negatesPhoto(it)) }
     }
 
+    /** RTE-06 (audit 9.5.0): «фото» of someone or something else, or for someone else, is no plain command for her photo. */
+    @Test
+    fun aPhotoOfSomethingElseIsNoPlainCommandForHers() {
+        listOf("Покажи фото мамі, їй сподобається", "Роби що хочеш з тими фото", "Make sure you delete those photos", "Скинь фото кота", "Send me a picture of your cat")
+            .forEach { assertFalse(it, MultimodalIntentRouter.plainPictureCommand(it, "Оля")) }
+        listOf("Скинь фото", "Скинь мені своє фото", "Скинь фото в сукні", "Send me a photo please").forEach { assertTrue(it, MultimodalIntentRouter.plainPictureCommand(it, "Оля")) }
+    }
+
     /** RTE-03 (audit 9.5.0): «Ні,» answers her line; «why not» and «без твого фото» ask or miss — none of them is a cancel. */
     @Test
     fun anAnswerNoBeforeARequestIsNoCancel() {

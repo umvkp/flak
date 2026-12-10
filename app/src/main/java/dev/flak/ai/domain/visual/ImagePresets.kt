@@ -170,15 +170,15 @@ object ImagePresetCompiler {
         styleInPrompt: Boolean = false,
     ): PresetCompilation {
         val effective = resolveAutomatic(selection, userRequest, prompt, edit = edit, hasReferences = references.isNotEmpty())
-        val presets = if (effective.mode == PresetMode.CUSTOM) effective.presets else emptySet()
+        // Z4-07 (audit 9.5.0): «Зберегти кадр» kept for the studio applies to edits only; a new picture goes without it, never with
+        // an error at every new picture until the preset was switched off.
+        val presets = (if (effective.mode == PresetMode.CUSTOM) effective.presets else emptySet()).let { if (!edit) it - ImagePreset.PRESERVE_FRAME else it }
         val meaning = intent(presets, edit)
         val output = JSONObject(parameters.toString())
         val adapter = if (info.api == ModelApi.IMAGES) "images-api" else "multimodal-chat"
         if (presets.isEmpty()) return PresetCompilation(prompt, output, meaning, adapter, emptySet(), emptySet())
 
         // A frame-preserving edit needs an actual image input. Text cannot emulate that capability.
-        if (ImagePreset.PRESERVE_FRAME in presets && !edit)
-            throw ReferenceNotSupported(info.id, message = "«Зберегти кадр» доступно лише для редагування наявного зображення.")
         if (meaning.preservationPolicy == PreservationPolicy.EDIT_SOURCE_FRAME && references.isEmpty())
             throw ReferenceNotSupported(info.id, message = "Для «Зберегти кадр» додайте вихідне зображення або виберіть попереднє фото.")
         if (meaning.preservationPolicy == PreservationPolicy.EDIT_SOURCE_FRAME && info.referenceInput() == dev.flak.ai.domain.Support.UNSUPPORTED)

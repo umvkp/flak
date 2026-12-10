@@ -628,4 +628,10 @@
     <string name="network_inspector_request_body">Тело запроса</string>
     <string name="network_inspector_response_headers">Заголовки ответа</string>
     <string name="network_inspector_response_body">Тело ответа</string>
+    <plurals name="lib_delete_in_chats">
+        <item quantity="one">%d из них есть в чате и пропадёт там тоже.</item>
+        <item quantity="few">%d из них есть в чатах и пропадут там тоже.</item>
+        <item quantity="many">%d из них есть в чатах и пропадут там тоже.</item>
+        <item quantity="other">%d из них есть в чатах и пропадут там тоже.</item>
+    </plurals>
 </resources>

@@ -615,4 +615,8 @@
     <string name="network_inspector_request_body">Request body</string>
     <string name="network_inspector_response_headers">Response headers</string>
     <string name="network_inspector_response_body">Response body</string>
+    <plurals name="lib_delete_in_chats">
+        <item quantity="one">%d of them is shown in a chat and will disappear there too.</item>
+        <item quantity="other">%d of them are shown in chats and will disappear there too.</item>
+    </plurals>
 </resources>

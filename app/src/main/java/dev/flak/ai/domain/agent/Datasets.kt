@@ -49,20 +49,21 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
         try {
             var count = 0L
             val exists = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(name)).use { it.moveToFirst() }
-            val useStaging = replace || !exists
-            val target = if (useStaging) "__staging_${dev.flak.ai.data.uid().take(8)}" else name
+            // Z5-03 (audit 9.5.0): an append is staged too — committed in batches into the table itself, a failure halfway left part of
+            // the rows and a retry doubled them. The rows join the table in one transaction at the end.
+            val replacing = replace || !exists
+            val target = "__staging_${dev.flak.ai.data.uid().take(8)}"
+            if (!replacing) {
+                val existing = db.rawQuery("PRAGMA table_info(${quote(name)})", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1)) } }
+                val missing = header.filter { it !in existing }
+                require(missing.isEmpty()) { "Columns not in ${name}: ${missing.joinToString()}" }
+            }
             try {
                 db.beginTransaction()
                 try {
-                    if (useStaging) {
-                        db.execSQL("DROP TABLE IF EXISTS ${quote(target)}")
-                        // No declared type: each value keeps the type it is stored with (a number as a number, «0501234567» as text).
-                        db.execSQL("CREATE TABLE ${quote(target)} (" + header.joinToString(", ") { quote(it) } + ")")
-                    } else {
-                        val existing = db.rawQuery("PRAGMA table_info(${quote(name)})", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(1)) } }
-                        val missing = header.filter { it !in existing }
-                        require(missing.isEmpty()) { "Columns not in ${name}: ${missing.joinToString()}" }
-                    }
+                    db.execSQL("DROP TABLE IF EXISTS ${quote(target)}")
+                    // No declared type: each value keeps the type it is stored with (a number as a number, «0501234567» as text).
+                    db.execSQL("CREATE TABLE ${quote(target)} (" + header.joinToString(", ") { quote(it) } + ")")
                     val insert = db.compileStatement("INSERT INTO ${quote(target)} (" + header.joinToString(", ") { quote(it) } + ") VALUES (" + header.joinToString(", ") { "?" } + ")")
                     try {
                         while (rows.hasNext()) {
@@ -83,18 +84,22 @@ class AgentDatasets @Inject constructor(@ApplicationContext private val context:
                 } finally {
                     db.endTransaction()
                 }
-                if (useStaging) {
-                    db.beginTransaction()
-                    try {
+                db.beginTransaction()
+                try {
+                    if (replacing) {
                         db.execSQL("DROP TABLE IF EXISTS ${quote(name)}")
                         db.execSQL("ALTER TABLE ${quote(target)} RENAME TO ${quote(name)}")
-                        db.setTransactionSuccessful()
-                    } finally {
-                        db.endTransaction()
+                    } else {
+                        val cols = header.joinToString(", ") { quote(it) }
+                        db.execSQL("INSERT INTO ${quote(name)} ($cols) SELECT $cols FROM ${quote(target)}")
+                        db.execSQL("DROP TABLE ${quote(target)}")
                     }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
                 }
             } catch (t: Throwable) {
-                if (useStaging) runCatching { db.execSQL("DROP TABLE IF EXISTS ${quote(target)}") }
+                runCatching { db.execSQL("DROP TABLE IF EXISTS ${quote(target)}") }
                 throw t
             }
             val total = db.rawQuery("SELECT COUNT(*) FROM ${quote(name)}", null).use { it.moveToFirst(); it.getLong(0) }

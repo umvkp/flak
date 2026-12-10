@@ -147,7 +147,9 @@ private fun ScheduleRow(s: AgentSchedule, onOpen: () -> Unit, delete: () -> Unit
     val next = s.next()
     SettingsRow(
         s.instruction.take(200),
-        listOf(repeatLabel(s.repeat), next?.let { stringResource(R.string.agent_task_next, dateTime(it)) } ?: stringResource(R.string.agent_task_done)).joinToString(" · "),
+        listOf(repeatLabel(s.repeat), next?.let { stringResource(R.string.agent_task_next, dateTime(it)) }
+            ?: s.lastSkipped.takeIf { it.isNotBlank() }?.let { stringResource(R.string.agent_task_not_done, it) }
+            ?: stringResource(R.string.agent_task_done)).joinToString(" · "),
         icon = FlakIcons.history,
         modifier = Modifier.testTag("agent-task-${s.id}"),
         trailing = { IconButton(delete, Modifier.testTag("agent-task-delete-${s.id}")) { Icon(FlakIcons.trash, stringResource(R.string.agent_task_delete)) } },
@@ -286,7 +288,8 @@ private fun ScheduleSheet(dismiss: () -> Unit, save: (String, Long, TaskRepeat) 
         }
     }
     if (pickingDate) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = day)
+        // BGA-08 (audit 9.5.0): the picker reads UTC; given the local midnight, a second OK in Kyiv moved the task a day back.
+        val state = rememberDatePickerState(initialSelectedDateMillis = localDayAsUtcMidnight(day))
         DatePickerDialog(onDismissRequest = { pickingDate = false },
             confirmButton = { TextButton({
                 // The picker reports UTC midnight of the chosen day; keep it as that local day.
@@ -298,4 +301,12 @@ private fun ScheduleSheet(dismiss: () -> Unit, save: (String, Long, TaskRepeat) 
             }) { Text(stringResource(R.string.common_ok)) } },
             dismissButton = { TextButton({ pickingDate = false }) { Text(stringResource(R.string.common_cancel)) } }) { DatePicker(state) }
     }
+}
+
+/** The UTC midnight of the local calendar day of [localMillis]: what a Material date picker shows as that day (BGA-08). */
+internal fun localDayAsUtcMidnight(localMillis: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long {
+    val local = Calendar.getInstance(zone).apply { timeInMillis = localMillis }
+    return Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        clear(); set(local.get(Calendar.YEAR), local.get(Calendar.MONTH), local.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+    }.timeInMillis
 }

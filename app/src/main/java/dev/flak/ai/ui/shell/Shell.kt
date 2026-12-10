@@ -313,6 +313,7 @@ constructor(
     }
 
     fun open(c: Conversation) = session.open(c.id)
+    fun openAt(chatId: String, messageId: String) = session.openAt(chatId, messageId)
 
     fun openConversation(id: String) = session.open(id)
 
@@ -682,7 +683,8 @@ private fun Shell(shell: ShellViewModel) {
                         val chats by shell.conversations.collectAsStateWithLifecycle()
                         val c = chats.find { it.id == current }
                         val workspaceVm: dev.flak.ai.ui.agents.AgentWorkspaceViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-                        var exportFormat by remember { mutableStateOf(dev.flak.ai.domain.files.FileFormat.TXT) }
+                        // SCR-18 (audit 9.5.0): kept through a rotation in the system's file picker, which recreates FlaK; a PDF became a .pdf of text.
+                        var exportFormat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(dev.flak.ai.domain.files.FileFormat.TXT) }
                         val chatFileTarget = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri: android.net.Uri? ->
                             if (uri != null) c?.let { shell.exportTo(it, exportFormat, uri) }
                         }
@@ -772,7 +774,11 @@ private fun Shell(shell: ShellViewModel) {
                             },
                         )
                     }
-                    composable("agent/{id}") { e ->
+                    // SCR-07 (audit 9.5.0): «Створити агента проєкту» passes its project; undeclared, the query was dropped and the agent
+                    // was made outside the project.
+                    composable("agent/{id}?project={project}", arguments = listOf(androidx.navigation.navArgument("project") {
+                        type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null
+                    })) { e ->
                         val agentId = e.arguments?.getString("id").orEmpty()
                         AgentEditorRoute(agentId, onBack = { nav.popBackStack() }, openRuns = { nav.navigate("agent/$agentId/runs") })
                     }
@@ -865,6 +871,7 @@ private fun Shell(shell: ShellViewModel) {
                                 go(Routes.CHAT)
                             },
                             navigate = { nav.navigate(it) },
+                            openMessage = { chat, message -> shell.openAt(chat, message); go(Routes.CHAT) },
                         )
                     }
                     composable("settings") { SettingsHome(onBack = { nav.popBackStack() }, open = { id -> if (id == "agents") nav.navigate("agents") else nav.navigate("settings/$id") }) }

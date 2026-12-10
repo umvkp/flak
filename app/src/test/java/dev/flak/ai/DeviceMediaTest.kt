@@ -143,6 +143,16 @@ class DeviceMediaTest {
      * (Pixel 10, 7.0.4, 18:09, Character 1: «Сюрприз де?» → «Камера в мене зараз вимкнена, тож мусиш уявити все сам»): it is the
      * user's phone camera and seeing the user through it, never «you cannot take a photo».
      */
+    /** BGA-04 (audit 9.5.0): the camera wrote the photo, but its answer was lost with a window recreated by a rotation — the photo stays. */
+    @Test fun aPhotoWhoseAnswerWasLostWithTheWindowIsKept() = runBlocking {
+        bridge.answer = { contract, input ->
+            if (contract is ActivityResultContracts.TakePicture) { File(app.filesDir, "media/${(input as Uri).lastPathSegment}").writeBytes(jpeg()); null } else null
+        }
+        val result = executor.execute("take_photo", "{\"purpose\":\"побачити тебе\"}", null, "FlaK")
+        assertEquals(dev.flak.ai.domain.android.ActionStatus.SUCCESS, result.status)
+        assertEquals(1, result.attachments.size)
+    }
+
     @Test fun aCharacterKnowsWhetherHerCameraIsOn() {
         fun said(groups: List<String>, assistant: Boolean = true, tools: Boolean = true) = dev.flak.ai.domain.character.CharacterCapabilities.render(
             Character(name = "Character 1", assistantMode = assistant, autonomyConfig = JSONObject().put("androidTools", JSONArray(groups)).toString()),

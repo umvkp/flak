@@ -107,6 +107,12 @@ constructor(
 
     fun update(transform: (Project) -> Project) = launch { project.value?.let { dao.save(transform(it)) } }
 
+    private var instructionsDraft: androidx.compose.runtime.MutableState<String>? = null
+    private var memoryDraft: androidx.compose.runtime.MutableState<String>? = null
+    /** The project's instructions being edited, kept while the screen is open (SCR-09). */
+    fun draftInstructions(p: Project) = instructionsDraft ?: androidx.compose.runtime.mutableStateOf(p.instructions).also { instructionsDraft = it }
+    fun draftMemory(p: Project) = memoryDraft ?: androidx.compose.runtime.mutableStateOf(p.memory).also { memoryDraft = it }
+
     fun addFiles(uris: List<Uri>) = launch {
         // Each batch counts only its own files down: resetting to 0 at the end of one batch cut another,
         // overlapping batch short and then drove the counter below zero.
@@ -121,6 +127,10 @@ constructor(
                             (if (result.embedded > 0) " · " + dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_embedded, result.embedded) else "") +
                             (result.embeddingError?.let { " · " + dev.flak.ai.data.AppLanguageSettings.text(context, R.string.projects_embeddings_failed, it) } ?: "")
                     )
+                } catch (e: Exception) {
+                    // SCR-10 (audit 9.5.0): one file that cannot be read is told by its name; the others are still added.
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    notices.post(e.normalized().message)
                 } finally {
                     ingesting.update { it - 1 }
                     left--
@@ -425,8 +435,10 @@ private fun FileRow(f: ProjectFile, load: suspend (ProjectFile) -> List<Document
 
 @Composable
 private fun ProjectSettings(p: Project, vm: ProjectDetailViewModel, navigate: (String) -> Unit) {
-    var instructions by remember(p.id) { mutableStateOf(p.instructions) }
-    var memory by remember(p.id) { mutableStateOf(p.memory) }
+    // SCR-09 (audit 9.5.0): the unsaved text lives in the screen's view model, not in the pager's page, which a swipe to another tab
+    // destroyed with what was typed.
+    var instructions by vm.draftInstructions(p)
+    var memory by vm.draftMemory(p)
     var pickerFor by remember { mutableStateOf<ModelSlot?>(null) }
     ProjectPage {
         item {

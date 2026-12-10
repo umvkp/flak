@@ -191,6 +191,8 @@ constructor(
             val same = existing.firstOrNull { it.topic.equals(topic, ignoreCase = true) }
             // New knowledge adds or refreshes a topic; a weaker claim never overwrites a stronger one.
             if (same != null && same.confidence > confidence) continue
+            // Z3-08: what she learned elsewhere (a shared chat, her studied sources) is not the web's to replace.
+            if (same != null && !same.sourceUrl.startsWith("http")) continue
             characters.save(CharacterKnowledge(
                 id = same?.id ?: dev.flak.ai.data.uid(), characterId = character.id, topic = topic, content = fact.getString("content"),
                 sourceUrl = source.url, sourceTitle = source.title.take(200), confidence = confidence, retrievedAt = source.retrievedAt,

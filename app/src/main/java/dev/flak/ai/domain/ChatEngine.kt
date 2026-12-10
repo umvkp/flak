@@ -167,9 +167,12 @@ data class ChatSettings(
          */
         fun resolve(global: Map<String, String>, chat: ChatConfig, canWeb: Boolean, characterWeb: Boolean? = null): ChatSettings {
             val options = GenerationOptions.fromJson(global["generation"])
+            val strategy = runCatching { ContextStrategy.valueOf(global["context"] ?: DEFAULT_CONTEXT_STRATEGY.name) }.getOrDefault(DEFAULT_CONTEXT_STRATEGY)
             return ChatSettings(
-                strategy = runCatching { ContextStrategy.valueOf(global["context"] ?: DEFAULT_CONTEXT_STRATEGY.name) }.getOrDefault(DEFAULT_CONTEXT_STRATEGY),
-                limit = global["contextLimit"]?.toIntOrNull()?.coerceAtLeast(1) ?: 40,
+                strategy = strategy,
+                // SCR-14 (audit 9.5.0): a token window has its own number; the 40 messages became 40 tokens when the strategy changed.
+                limit = if (strategy == ContextStrategy.TOKEN_WINDOW) global["contextTokenLimit"]?.toIntOrNull()?.coerceAtLeast(MIN_TOKEN_WINDOW) ?: DEFAULT_TOKEN_WINDOW
+                    else global["contextLimit"]?.toIntOrNull()?.coerceAtLeast(1) ?: 40,
                 rawParameters = global["rawParams"] ?: "{}",
                 options =
                     options.copy(
@@ -2949,6 +2952,11 @@ constructor(
                     dev.flak.ai.domain.agent.Unattended.deferred(call.name)
                 }
                 else if (call.name == dev.flak.ai.domain.agent.AgentDelegation.TOOL) delegate(x, call)
+                // RTE-12 (audit 9.5.0): her photo of this turn is already on its way or delivered; a second call in the same turn was a
+                // second paid photo for one request. Only a count the user named («скинь 2 фото», «three pictures») allows more.
+                else if (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL && scopeNow is ConversationScope.CharacterChat &&
+                    JSONArray(answer.images).length() >= (route.routed?.count ?: 1).coerceAtLeast(1))
+                    "Tool failed: your photo for this message was already sent. No new image was generated. Do not call an image tool again in this turn; go on in your own words."
                 else if (imageRefused && (call.name == ToolRegistry.CHARACTER_IMAGE_TOOL || call.name == "generate_image"))
                     if (autonomousTool) "No photo was sent. Continue the conversation naturally in text; do not attempt another photo in this turn."
                     else "Tool failed: the image request was already refused in this turn and is not sent again. Do not call an image tool again in this turn."
@@ -3000,9 +3008,14 @@ constructor(
                     dao.save(startedAnswer)
                     track(jobId) { it.copy(state = JobState.GENERATING.name, status = ui(dev.flak.ai.R.string.job_generating_image)) }
                     // A text-model tool call owns an explicit image child execution.
+                    val imageStarted = System.currentTimeMillis()
                     val outcome = executeToolImage(call, scopeNow, lastUser, answer.id, jobId,
                         activeProvider to activeModel, route.turnImageRoute, { imageChild = it },
                         userAction = route.routed?.intent?.isImage == true)
+                    // BGA-13 (audit 9.5.0): a picture is paid too; its reported cost counts against the run's budget.
+                    if (x.allLedgers.any { it.remaining() != null })
+                        dao.usageSince(imageStarted).filter { it.conversationId == conversationId && it.kind == "image" }
+                            .forEach { u -> x.spend(UsageReport.reportedCost(runCatching { JSONObject(u.raw) }.getOrDefault(JSONObject()))) }
                     if (outcome.images.isNotEmpty()) {
                         val updatedAnswer = synchronized(meta) {
                             meta.put("visual", outcome.inspector)
@@ -3046,7 +3059,7 @@ constructor(
                     if (pictures.isEmpty()) outcome.forModel()
                     else JSONObject(outcome.forModel()).put("message", outcome.message + if (sees) ". It is on the user's message; you see it in the next message." else
                         ". It is on the user's message, but the model in this chat cannot see images: never describe what it shows.").toString()
-                } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow)
+                } else if (call.name in dev.flak.ai.domain.research.ResearchTools.names) researchTools.run(call, scopeNow, x.remainingBudget())
                 else if (call.name == dev.flak.ai.domain.agent.AgentProgress.PLAN_TOOL) dev.flak.ai.domain.agent.AgentProgress.planResult(call.arguments)
                 else if (call.name in dev.flak.ai.domain.files.FileTools.MAKES_FILES) attachFile(localTools.run(call, scopeNow.project?.id, agentConfig))
                 else readCache.runOrReuse(call) { readWithRetry(call.name) { localTools.run(call, scopeNow.project?.id, agentConfig) } }
@@ -4039,6 +4052,10 @@ object ToolCallShape {
         return call.copy(name = name, arguments = args)
     }
 }
+
+/** The token window's own default and floor (SCR-14). */
+const val DEFAULT_TOKEN_WINDOW = 32_000
+const val MIN_TOKEN_WINDOW = 4_000
 
 /** Message meta: the remote video job whose cost is already recorded (Z2-03). */
 const val VIDEO_USAGE_FOR = "videoUsageFor"

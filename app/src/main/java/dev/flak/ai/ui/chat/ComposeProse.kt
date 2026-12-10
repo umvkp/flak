@@ -1,7 +1,7 @@
 package dev.flak.ai.ui.chat
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.appendInlineContent
 import dev.flak.ai.domain.Citation
@@ -316,7 +316,7 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
     val citation = rememberUpdatedState(onCitation)
     val sources = LocalReplySources.current?.citations
     val elements = remember(markdown, styles, sources) {
-        proseElements(markdown, styles, onCitation = { citation.value(it) }, openUrl = { runCatching { uri.openUri(it) } }, sources = sources)
+        proseElements(markdown, styles, onCitation = { citation.value(it) }, openUrl = { runCatching { uri.openUri(withScheme(it)) } }, sources = sources)
     }
     val base = ChatSurfaceTokens.proseStyle()
     val quote = kind == ProseKind.BLOCK_QUOTE
@@ -346,7 +346,8 @@ internal fun ComposeProse(markdown: String, kind: ProseKind, onCitation: (Int) -
                     val inline = pillContent(e.pills)
                     if (e.marker == null) BasicText(text, Modifier.padding(start = (MARKER_WIDTH * e.depth)), style = textStyle, inlineContent = inline)
                     else androidx.compose.foundation.layout.Row(Modifier.padding(start = MARKER_WIDTH * (e.depth - 1))) {
-                        BasicText(fadedIn(AnnotatedString(e.marker), live, styles.muted), Modifier.width(MARKER_WIDTH), style = textStyle.copy(color = styles.muted))
+                        // UIR-09 (audit 9.5.0): a wide marker («10.», «100.» at a large font) never wraps onto two lines; the item text moves right.
+                        BasicText(fadedIn(AnnotatedString(e.marker), live, styles.muted), Modifier.widthIn(min = MARKER_WIDTH).padding(end = 4.dp), style = textStyle.copy(color = styles.muted), softWrap = false, maxLines = 1)
                         BasicText(text, Modifier.weight(1f), style = textStyle, inlineContent = inline)
                     }
                 }
@@ -360,6 +361,9 @@ private val QUOTE_INSET = 14.dp
 
 /** The column a list item's marker stands in («•», «12.»), and how much each nesting level moves in. */
 private val MARKER_WIDTH = 24.dp
+
+/** UIR-10 (audit 9.5.0): «[сайт](example.com/docs)» drew a link that opened nothing; an address without a scheme is https. */
+internal fun withScheme(url: String): String = if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(url.trim())) url.trim() else "https://" + url.trim().removePrefix("//")
 
 /** How long a newly shown word takes to become fully opaque (after Gemini and Claude: the text flows in, it does not pop). */
 internal const val WORD_FADE_MS = 360L

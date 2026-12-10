@@ -35,7 +35,7 @@ import org.robolectric.annotation.Config
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
-@Config(application = HiltTestApplication::class, sdk = [36])
+@Config(application = HiltTestApplication::class, sdk = [36], qualifiers = "uk")
 class CharacterFilesTest {
     @get:Rule val hilt = HiltAndroidRule(this)
 
@@ -147,5 +147,18 @@ class CharacterFilesTest {
         val picked = dev.flak.ai.domain.character.CharacterImagePromptCompiler.pickReferences("SELFIE", selection)
         assertEquals(listOf(face.id), picked.map { it.id })
         assertTrue(doc.id !in picked.map { it.id })
+    }
+
+    /** SCR-11 (audit 9.5.0): five photos added at once — one PRIMARY face, each in its own place in the order. */
+    @Test fun photosAddedTogetherGetOnePrimaryAndTheirOwnOrder() = kotlinx.coroutines.runBlocking {
+        val bmp = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        characters.save(dev.flak.ai.data.Character(id = "many-photos", name = "Оля"))
+        kotlinx.coroutines.coroutineScope {
+            (1..5).map { n -> kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) { store.add("many-photos", "p$n.png", bytes, "image/png") } }.forEach { it.await() }
+        }
+        val refs = characters.references("many-photos")
+        assertEquals(1, refs.count { it.role == "PRIMARY" })
+        assertEquals(5, refs.map { it.sortOrder }.distinct().size)
     }
 }

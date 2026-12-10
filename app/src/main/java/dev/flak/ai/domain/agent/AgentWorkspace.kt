@@ -118,6 +118,8 @@ class AgentWorkspace @Inject constructor(
                         name == JSON_NAME -> json = JSONObject(zip.readBounded(MAX_JSON_BYTES) { text.t(R.string.ws_json_too_large) }.decodeToString())
                         safeMediaPath(name) -> {
                             val target = File(media, "${uid()}-${name.substringAfterLast('/').takeLast(60)}")
+                            // BGA-09 (audit 9.5.0): known before it is written, so a cut or oversized archive removes it too.
+                            extracted[name] = target
                             target.outputStream().use { out ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {

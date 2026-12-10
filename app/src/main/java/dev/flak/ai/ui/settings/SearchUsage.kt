@@ -60,6 +60,8 @@ import org.json.JSONObject
 
 data class SearchResults(
     val messages: List<Pair<Message, String>> = emptyList(),
+    /** SCR-16: chats whose own title matches. */
+    val chats: List<Conversation> = emptyList(),
     val files: List<Document> = emptyList(),
     val projects: List<Project> = emptyList(),
     val agents: List<Agent> = emptyList(),
@@ -67,7 +69,7 @@ data class SearchResults(
     val images: List<GeneratedImage> = emptyList(),
 ) {
     val empty
-        get() = messages.isEmpty() && files.isEmpty() && projects.isEmpty() && agents.isEmpty() && research.isEmpty() && images.isEmpty()
+        get() = messages.isEmpty() && chats.isEmpty() && files.isEmpty() && projects.isEmpty() && agents.isEmpty() && research.isEmpty() && images.isEmpty()
 }
 
 /** Turns free text into a safe FTS4 prefix query ("word1* word2*"). */
@@ -90,6 +92,8 @@ class SearchViewModel @Inject constructor(private val dao: LumaDao) : ViewModel(
                     val temporary = s.conversations.filter { it.incognito }.map { it.id }.toSet()
                     val titles = s.conversations.filterNot { it.incognito }.associate { it.id to it.title }
                     SearchResults(
+                        // SCR-16 (audit 9.5.0): a chat found by its own title, not only by its messages.
+                        chats = s.conversations.filter { !it.incognito && it.title.contains(q, true) }.take(30),
                         messages = (if (fts.isBlank()) emptyList() else runCatching { dao.searchMessages(fts) }.getOrDefault(emptyList())).map { it to (titles[it.conversationId] ?: "") }.filter { it.second.isNotEmpty() },
                         files = dao.searchDocuments(q).distinctBy { it.source.ifBlank { it.name } },
                         projects = s.projects.filter { it.name.contains(q, true) || it.description.contains(q, true) || it.instructions.contains(q, true) },
@@ -105,7 +109,8 @@ class SearchViewModel @Inject constructor(private val dao: LumaDao) : ViewModel(
 }
 
 @Composable
-fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (String) -> Unit, vm: SearchViewModel = hiltViewModel()) {
+fun SearchRoute(onBack: () -> Unit, openChat: (String) -> Unit, navigate: (String) -> Unit, vm: SearchViewModel = hiltViewModel(),
+    openMessage: (String, String) -> Unit = { chat, _ -> openChat(chat) }) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
@@ -144,8 +149,17 @@ if (query.isNotBlank() && results.empty) item { EmptyState(stringResource(R.stri
                           headlineContent = { Text(shownChatTitle(title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                           supportingContent = { Text(snippet(m.text, query), maxLines = 3, overflow = TextOverflow.Ellipsis) },
                           leadingContent = { Icon(if (m.role == "user") Icons.Outlined.Person else Icons.Outlined.AutoAwesome, null) },
-                          modifier = Modifier.clickable { openChat(m.conversationId) },
+                          // SCR-16: opens at the message found, not at the end of a long chat.
+                          modifier = Modifier.clickable { openMessage(m.conversationId, m.id) },
                       )
+                  }
+              }
+              if (results.chats.isNotEmpty()) {
+                  item(key = "h:chats") { SectionLabel("${stringResource(R.string.search_group_chats)} · ${results.chats.size}") }
+                  items(results.chats.size, key = { "chat:${results.chats[it].id}" }) { idx ->
+                      val c = results.chats[idx]
+                      ListItem(headlineContent = { Text(shownChatTitle(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                          leadingContent = { Icon(Icons.Outlined.ChatBubbleOutline, null) }, modifier = Modifier.clickable { openChat(c.id) })
                   }
               }
               if (results.files.isNotEmpty()) {

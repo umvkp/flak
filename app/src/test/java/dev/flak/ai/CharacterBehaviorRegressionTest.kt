@@ -932,6 +932,8 @@ class CharacterBehaviorRegressionTest {
     // ---- Shared with agents: memory comes only from the user's words ------------------------------
 
     @Test fun anAgentsOwnConclusionNeverBecomesItsMemory() = runBlocking {
+        // KON-08: memory is written only for an agent that still exists.
+        dao.save(Agent(id = "agent-k", name = "Mark", instruction = "You are Mark."))
         val c = Conversation(type = "AGENT", ownerId = "agent-k").also { dao.save(it) }
         dao.save(Message(conversationId = c.id, role = "user", text = "Порахуй мої витрати на OpenRouter за жовтень", created = 1_000))
         dao.save(Message(conversationId = c.id, role = "assistant", text = "У мене немає доступу до білінгу OpenRouter, тож оцінка — близько 40 доларів.", status = "Completed", created = 2_000))

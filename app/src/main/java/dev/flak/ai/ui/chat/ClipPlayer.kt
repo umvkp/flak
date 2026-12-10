@@ -15,6 +15,8 @@ internal class ClipPlayer(private val newPlayer: () -> MediaPlayer = ::MediaPlay
     /** Starts [path]; [onDone] runs when it ends or fails. False when it could not start (the clip is removed). */
     fun play(path: String, onDone: () -> Unit): Boolean {
         stop()
+        // UIR-05: one sound at a time — a voice message playing stops, and this stops when another takes the focus.
+        MediaFocus.claim(this) { stop(); onDone() }
         clip = File(path)
         var created: MediaPlayer? = null
         player = runCatching {
@@ -34,6 +36,7 @@ internal class ClipPlayer(private val newPlayer: () -> MediaPlayer = ::MediaPlay
     val playing: Boolean get() = player != null
 
     fun stop() {
+        MediaFocus.release(this)
         player?.let { p -> runCatching { p.stop() }; p.release() }
         player = null
         clip?.delete()

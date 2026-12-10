@@ -44,18 +44,18 @@ object DuckDuckGoParser {
         val doc = runCatching { Jsoup.parse(html) }.getOrElse { return Result.ParseError("Malformed HTML: ${it.message}") }
         val lowerText = doc.text().lowercase()
 
-        // The HTML endpoint's own check (HTTP 202, «Unfortunately, bots use DuckDuckGo too… complete the following
-        // challenge»): after a few quick searches of one agent run (Pixel 10, 2026-10-12, 3 of 8) it was reported as
-        // «page structure may have changed», and the agent was told the parser was broken.
-        if (html.contains("anomaly-modal") || anomalyMarkers.any { lowerText.contains(it) })
-            return Result.Blocked("DuckDuckGo showed its anti-bot check instead of results; this query got none. Search again a little later, with other words, or use another source")
-
         val nodes = doc.select(resultSelector)
         // Anti-bot / rate-limit interstitials sometimes come back with HTTP 200, so the body must be inspected even on a «successful»
         // response — but only when it holds no results: NET-04 (audit 9.5.0), a search for «HTTP 429 too many requests» or «як працює
         // captcha» has those words in its own snippets, and it failed every time.
         if (nodes.isEmpty() && blockMarkers.any { lowerText.contains(it) }) return Result.Blocked("Anti-bot challenge page detected")
         if (nodes.isEmpty() && rateLimitMarkers.any { lowerText.contains(it) }) return Result.RateLimited("Rate-limit page detected")
+        // The HTML endpoint's own check (HTTP 202, «Unfortunately, bots use DuckDuckGo too… complete the following
+        // challenge»): after a few quick searches of one agent run (Pixel 10, 2026-10-12, 3 of 8) it was reported as
+        // «page structure may have changed», and the agent was told the parser was broken.
+        if (html.contains("anomaly-modal") || anomalyMarkers.any { lowerText.contains(it) })
+            return Result.Blocked("DuckDuckGo showed its anti-bot check instead of results; this query got none. Search again a little later, with other words, or use another source")
+
         if (nodes.isEmpty()) {
             if (noResultsMarkers.any { lowerText.contains(it) }) return Result.NoResults
             if (doc.select(containerSelector).isEmpty()) return Result.ParseError("No recognizable DuckDuckGo result container in response — page structure may have changed")

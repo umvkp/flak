@@ -565,21 +565,27 @@ fun ResearchDetailRoute(id: String, onBack: () -> Unit, open: (String) -> Unit =
                     items(sources.take(100), key = { it.id }) { s -> SourceRow(s, vm, onCite = { citation = s }) }
                 }
             }
-        } else if (layout.twoPane) {
-            // Report + sources side by side; the list pane never overlaps the fold.
-            Row(Modifier.padding(padding).fillMaxSize()) {
-                Box(Modifier.weight(1f)) { ReportPane(r, sources, vm, legacy) { citation = it } }
-                VerticalDivider()
-                Box(Modifier.width(ContentWidth.ListPane)) { SourcesPane(r, sources, vm, legacy) { citation = it } }
-            }
-        } else
-            HorizontalPager(pager, Modifier.padding(padding).fillMaxSize()) { page ->
-                when (Pane.entries[page]) {
-                    Pane.REPORT -> ReportPane(r, sources, vm, legacy) { citation = it }
-                    Pane.SOURCES -> SourcesPane(r, sources, vm, legacy) { citation = it }
-                    Pane.PROCESS -> ProcessPane(r, vm)
+        } else Column(Modifier.padding(padding).fillMaxSize()) {
+            // BGA-05 (audit 9.5.0): a report from an earlier run, and this run paused, failed or still going: its state and its buttons
+            // (Continue, Pause, Cancel, Retry) stay above the report; they were only on the screen without one.
+            if (status != ResearchStatus.COMPLETED)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("research-run-controls"), verticalArrangement = Arrangement.spacedBy(8.dp)) { ResearchBody(r, vm, open, compact = true) }
+            if (layout.twoPane) {
+                // Report + sources side by side; the list pane never overlaps the fold.
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f)) { ReportPane(r, sources, vm, legacy) { citation = it } }
+                    VerticalDivider()
+                    Box(Modifier.width(ContentWidth.ListPane)) { SourcesPane(r, sources, vm, legacy) { citation = it } }
                 }
-            }
+            } else
+                HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                    when (Pane.entries[page]) {
+                        Pane.REPORT -> ReportPane(r, sources, vm, legacy) { citation = it }
+                        Pane.SOURCES -> SourcesPane(r, sources, vm, legacy) { citation = it }
+                        Pane.PROCESS -> ProcessPane(r, vm)
+                    }
+                }
+        }
     }
     citation?.let { s -> SourceDetailSheet(s, vm) { citation = null } }
     if (deleting) ConfirmDialog(stringResource(R.string.rs_delete_title), stringResource(R.string.rs_delete_body), dismiss = { deleting = false }) { vm.delete(r.id, onBack) }

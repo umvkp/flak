@@ -340,6 +340,43 @@ class ResearchEngineTest {
         assertEquals(ResearchStatus.COMPLETED.name, dao.research(done.id)!!.state)
     }
 
+    /** BGA-12 (audit 9.5.0): an empty synthesis is no finished research; the report is not «ready» with nothing in it. */
+    @Test
+    fun anEmptySynthesisIsNotACompletedResearch() = runBlocking {
+        dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))
+        val r = Research(question = "Скільки жителів мав Exampleville у 2025 році?", providerId = "or", model = "m",
+            config = ResearchConfig(autoStart = true, maxWaves = 1, parallelFetches = 1, parallelSearches = 1).toJson().toString(), state = ResearchStatus.PLANNING.name)
+        dao.save(r)
+        val silent = object : ResearchLlm {
+            override suspend fun ask(role: String, prompt: String): String = if (role == "synthesis") "" else llm.ask(role, prompt)
+            override fun spent() = llm.spent()
+            override fun usageJson() = llm.usageJson()
+        }
+        runCatching { kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, silent, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(r.id) } }
+        assertNotEquals(ResearchStatus.COMPLETED.name, dao.research(r.id)!!.state)
+    }
+
+    /** BGA-06 (audit 9.5.0): a source the user added is read even when the page budget is spent. */
+    @Test
+    fun aSourceTheUserAddedIsReadPastThePageBudget() = runBlocking {
+        val done = run(ResearchConfig(autoStart = true, maxWaves = 1, maxPages = 2, parallelFetches = 1, parallelSearches = 1))
+        val url = "https://stats.example.gov/census-2025"
+        val existing = rdao.sourceByUrl(done.id, UrlNormalizer.canonical(url)!!)
+        if (existing != null) rdao.save(existing.copy(status = SourceStatus.QUEUED.name, origin = "USER_PROVIDED"))
+        else rdao.save(ResearchSource(researchId = done.id, url = url, canonicalUrl = UrlNormalizer.canonical(url)!!, domain = UrlNormalizer.domain(UrlNormalizer.canonical(url)!!), origin = "USER_PROVIDED", priority = 10, sourceType = SourceClassifier.classify(url).name))
+        val row = dao.research(done.id)!!
+        dao.save(row.copy(state = ResearchStatus.READING.name, checkpoint = JSONObject(row.checkpoint.ifBlank { "{}" }).put("phase", "READ").toString()))
+        kotlinx.coroutines.withTimeout(60_000) { ResearchEngine(dao, rdao, listOf(search), fetcher, llm, text = dev.flak.ai.domain.UiText.of(androidx.test.core.app.ApplicationProvider.getApplicationContext())).run(done.id) }
+        assertEquals(SourceStatus.READ.name, rdao.sourceByUrl(done.id, UrlNormalizer.canonical(url)!!)!!.status)
+    }
+
+    /** BGA-11 (audit 9.5.0): «Речення. [3]» keeps its citation with its own sentence. */
+    @Test
+    fun aCitationAfterTheFullStopStaysWithItsSentence() {
+        assertEquals(listOf("A had 5 million people. [3]", "B grew. [4]"), CitationValidator.sentences("A had 5 million people. [3] B grew. [4]"))
+        assertEquals(listOf("Речення про місто. [1]"), CitationValidator.sentences("Речення про місто. [1]"))
+    }
+
     @Test
     fun pausedResearchDoesNotContinue() = runBlocking {
         dao.save(ProviderEntity(id = "or", name = "OpenRouter", baseUrl = "https://openrouter.ai/api/v1"))

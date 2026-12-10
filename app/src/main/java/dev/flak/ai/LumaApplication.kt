@@ -43,6 +43,7 @@ class LumaApplication : Application(), Configuration.Provider {
         )
         // «Метадані файлів»: the switches are read on every file, so a change applies at once. Until they are read, everything is
         // cleaned (the default). Cleaned copies a share of an earlier process left behind are wiped.
+        dev.flak.ai.ui.chat.MediaFocus.audio = getSystemService(android.media.AudioManager::class.java)
         // DAT-10 (the owner, 2026-12-08): with the app lock on, notifications show no character's name, photo or words.
         appScope.launch { preferences.values.collect { dev.flak.ai.domain.background.Notifications.appLocked = it["appLockEnabled"] == "true" } }
         appScope.launch {

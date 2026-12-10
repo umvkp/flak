@@ -227,13 +227,32 @@ class AlternativeFlowTest {
         val again = dao.history(c.id).last { it.role == "assistant" }
         val view = dev.flak.ai.domain.FailurePresenter.present(NormalizedError.from(JSONObject(again.meta).getJSONObject("imageFailure"))!!, dev.flak.ai.domain.FailureOperation.IMAGE)
         assertTrue(dev.flak.ai.ui.chat.alternativeOffered(view, imageFailure = true))
-        // PHO-12 (audit 9.5.0): the failed «Альтернатива» stays a rewrite after a refusal in its record, so a change of generator or a
-        // Retry starts from the agreed words, not from the first refused scene.
+    }
+
+    /**
+     * PHO-12 (audit 9.5.0): an in-place «Альтернатива» (`retryImage(editedPrompt)`) that is refused too stays a rewrite after a refusal
+     * in its record, with the refused prompt, so a change of generator or a Retry starts from the agreed words, not the first refused scene.
+     */
+    @Test fun aRefusedInPlaceAlternativeKeepsItsAfterRefusalMark() = runBlocking {
+        val p = Fixtures.seedProvider(dao, prefs)
+        session.awaitRestored()
+        val c = Conversation.main().also { dao.save(it) }
+        val user = Message(conversationId = c.id, role = "user", text = "Намалюй пару на даху вночі", meta = JSONObject().put("mode", "image").toString()).also { dao.save(it) }
+        val refused = "Couple kissing on a London rooftop at night, REFUSED"
+        val payload = JSONObject().put("providerId", p.id).put("modelId", "openai/gpt-image-2.5-flare").put("prompt", refused)
+            .put("references", JSONArray()).put("referenceLabels", JSONArray()).put("parameters", JSONObject()).put("raw", "")
+        val failed = Message(conversationId = c.id, role = "assistant", text = "", status = "Failed",
+            meta = JSONObject().put("imageFailure", refusal.toJson().put("userMessageId", user.id).put("intent", "GENERATE_IMAGE")
+                .put("originalIntent", user.text).put("finalPrompt", refused).put("remoteRequestState", "PROVIDER_RESPONSE").put("imageKind", "CONTENT_POLICY")
+                .put("request", JSONObject().put("intent", "GENERATE_IMAGE").put("providerPayload", payload))).toString()).also { dao.save(it) }
+        session.open(c.id)
+        val err = engine.retryImage(failed.id, editedPrompt = "Night London from a rooftop, a couple's silhouette, cinematic light")
+        assertNotNull("the rewrite is refused too", err)
         val requests = dao.history(c.id).filter { it.role == "assistant" && it.status == "Failed" }
             .mapNotNull { runCatching { JSONObject(it.meta).getJSONObject("imageFailure").getJSONObject("request") }.getOrNull() }
         val rewrite = requests.firstOrNull { it.optBoolean(dev.flak.ai.domain.visual.ReplaySnapshot.AFTER_REFUSAL) }
         assertNotNull("the failed alternative is marked as after a refusal: $requests", rewrite)
-        assertTrue("keeps the refused prompt", rewrite!!.optString(dev.flak.ai.domain.visual.ReplaySnapshot.LAST_REFUSED_PROMPT).isNotBlank())
+        assertTrue("keeps the refused prompt: $rewrite", rewrite!!.optString(dev.flak.ai.domain.visual.ReplaySnapshot.LAST_REFUSED_PROMPT).isNotBlank())
     }
 
     /**

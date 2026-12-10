@@ -572,7 +572,11 @@ constructor(
         memory.save(if (rewritten) saved.copy(updated = System.currentTimeMillis()) else saved)
     }
 
-    fun deleteMemory(m: MemoryRecord) = viewModelScope.launch { memory.delete(m) }
+    /** SCR-20: a memory deleted by one tap comes back with «Повернути». */
+    fun deleteMemory(m: MemoryRecord) = viewModelScope.launch {
+        memory.delete(m)
+        notices.post(AppLanguageSettings.text(context, R.string.char_memory_deleted), AppLanguageSettings.text(context, R.string.common_undo)) { viewModelScope.launch { memory.save(m) } }
+    }
 
     /**
      * "Preview effective character context": exactly what the assembler would send as system
@@ -1729,6 +1733,7 @@ private fun VisualTab(c: Character, vm: CharacterDetailViewModel, update: (Chara
 @Composable
 private fun ReferenceRow(r: CharacterReference, vm: CharacterDetailViewModel, index: Int, last: Int, edit: () -> Unit, replace: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
     var preview by remember(r.path) { mutableStateOf("") }
     if (r.isDocument) LaunchedEffect(r.path) { preview = vm.preview(r) }
     val useFileLabel = stringResource(R.string.e9_character_use_file, r.name)
@@ -1781,10 +1786,16 @@ private fun ReferenceRow(r: CharacterReference, vm: CharacterDetailViewModel, in
                 }
                 dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.e9_character_replace), { menu = false; replace() }, Icons.Outlined.SwapHoriz)
                 dev.flak.ai.ui.components.FlakMenuDivider()
-                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_delete), { menu = false; vm.deleteReference(r) }, Icons.Outlined.Delete, destructive = true)
+                // SCR-20 (audit 9.5.0): asked first — a slip between «Замінити» and «Видалити» took her only face photo for good.
+                dev.flak.ai.ui.components.FlakMenuItem(stringResource(R.string.char_delete), { menu = false; confirmingDelete = true }, Icons.Outlined.Delete, destructive = true)
             }
         }
     }
+    if (confirmingDelete)
+        ConfirmDialog(stringResource(R.string.char_delete_reference_title, r.name), stringResource(R.string.char_delete_reference_body), dismiss = { confirmingDelete = false }) {
+            confirmingDelete = false
+            vm.deleteReference(r)
+        }
 }
 
 /** Several tags per photo (e.g. Обличчя + Волосся), one check row each. */
@@ -1997,7 +2008,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
             item {
                 SettingsGroup(stringResource(R.string.char_state_episodes)) {
                     visibleEpisodes.reversed().forEach { ep ->
-                        SettingsValue("${ep.kind}${if (ep.repeatCount > 1) " ×${ep.repeatCount}" else ""}${if (ep.kind == "RUPTURE" && ep.repaired) " ✓" else ""}", ep.summary)
+                        SettingsValue("${episodeKindName(ep.kind)}${if (ep.repeatCount > 1) " ×${ep.repeatCount}" else ""}${if (ep.kind == "RUPTURE" && ep.repaired) " ✓" else ""}", ep.summary)
                     }
                 }
             }
@@ -2051,7 +2062,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
                     SettingsRow(
                         l.summary,
                         // An open topic past its time is no longer told (CTX-11): shown as such, still the user's to reopen or finish.
-                        "${l.type} · ${stringResource(if (l.status == "OPEN" && !dev.flak.ai.domain.character.OpenLoopLife.live(l, System.currentTimeMillis())) R.string.e9_character_loop_expired
+                        "${loopTypeName(l.type)} · ${stringResource(if (l.status == "OPEN" && !dev.flak.ai.domain.character.OpenLoopLife.live(l, System.currentTimeMillis())) R.string.e9_character_loop_expired
                             else if (l.status == "OPEN") R.string.e9_character_loop_open else if (l.status == "RESOLVED") R.string.e9_character_loop_resolved else R.string.e9_character_loop_abandoned)}",
                         chevron = false,
                         trailing = {
@@ -2335,7 +2346,9 @@ private fun ResponseLanguageChoice(language: String, title: String? = null, set:
     )
     val known = presets.map { it.first }
     val normalized = dev.flak.ai.domain.context.ConversationLanguage.normalizeLanguage(language)
-    var custom by remember(normalized) { mutableStateOf(normalized.isNotBlank() && normalized !in known) }
+    var custom by remember { mutableStateOf(normalized.isNotBlank() && normalized !in known) }
+    // SCR-17: the same for a language typed by hand («en» on the way to «english»).
+    var typedLanguage by remember { mutableStateOf(if (normalized in known) "" else language) }
     Column(Modifier.fillMaxWidth().padding(horizontal = SettingsKit.TextEdge, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title != null) Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(
@@ -2350,8 +2363,8 @@ private fun ResponseLanguageChoice(language: String, title: String? = null, set:
         }
         if (custom) {
             OutlinedTextField(
-                if (normalized in known) "" else language,
-                { set(it.take(40)) },
+                typedLanguage,
+                { typedLanguage = it.take(40); set(typedLanguage) },
                 Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.e9_character_response_language_custom_hint)) },
                 singleLine = true,
@@ -2367,6 +2380,9 @@ private fun ResponseLanguageChoice(language: String, title: String? = null, set:
 private fun RelationshipChoice(label: String, set: (String) -> Unit) {
     val known = RelationshipLabels.keys
     var custom by remember { mutableStateOf(label !in known) }
+    // SCR-17 (audit 9.5.0): the field keeps what is typed — «friend» on the way to «friend with benefits» matched a preset, the field
+    // emptied, and the next letter began the text again.
+    var typed by remember { mutableStateOf(if (label in known) "" else label) }
     LaunchedEffect(label) { if (label.isNotBlank() && label !in known) custom = true }
     Column(Modifier.fillMaxWidth().padding(horizontal = SettingsKit.TextEdge, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(
@@ -2379,8 +2395,8 @@ private fun RelationshipChoice(label: String, set: (String) -> Unit) {
         }
         if (custom) {
             OutlinedTextField(
-                if (label in known) "" else label,
-                { set(it.take(60)) },
+                typed,
+                { typed = it.take(60); set(typed) },
                 Modifier.fillMaxWidth(),
                 label = { Text(stringResource(R.string.e9_character_rel_custom_hint)) },
                 singleLine = true,
@@ -2406,6 +2422,26 @@ internal fun relationshipUa(key: String): String = when (key) {
 }
 
 @Composable
+/** SCR-21 (audit 9.5.0): the state tab names what happened between them in the app's language — «RUPTURE» was shown as is. */
+@Composable
+private fun episodeKindName(kind: String) = when (kind) {
+    "RUPTURE" -> stringResource(R.string.char_episode_rupture)
+    "REPAIR" -> stringResource(R.string.char_episode_repair)
+    "TENDERNESS" -> stringResource(R.string.char_episode_tenderness)
+    "BOUNDARY" -> stringResource(R.string.char_episode_boundary)
+    "DESIRE_NOTE" -> stringResource(R.string.char_episode_desire)
+    else -> kind.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun loopTypeName(type: String) = when (type.uppercase()) {
+    "PROMISE" -> stringResource(R.string.char_loop_promise)
+    "QUESTION" -> stringResource(R.string.char_loop_question)
+    "CONFLICT" -> stringResource(R.string.char_loop_conflict)
+    "PLAN" -> stringResource(R.string.char_loop_plan)
+    else -> stringResource(R.string.char_loop_topic)
+}
+
 private fun stanceKindUa(kind: StanceKind) =
     when (kind) {
         StanceKind.PREFERENCE -> stringResource(R.string.e9_character_stance_preference)

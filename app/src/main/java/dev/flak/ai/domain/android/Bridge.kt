@@ -41,15 +41,35 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
     fun attach(a: ComponentActivity) {
         windows.removeIf { it.get() == null || it.get() === a }
         windows += WeakReference(a)
+        // BGA-04 (audit 9.5.0): a launch whose window was recreated (a rotation) is registered again under its own key on the new one,
+        // which the system hands the result to: the photo taken in landscape was deleted as «no photo».
+        val carried = synchronized(waiting) { recreated.toList().also { recreated.clear() } }
+        carried.forEach { p ->
+            synchronized(waiting) { waiting[p.result] = a }
+            @Suppress("UNCHECKED_CAST")
+            var again: androidx.activity.result.ActivityResultLauncher<Any?>? = null
+            again = a.activityResultRegistry.register(p.key, p.contract as ActivityResultContract<Any?, Any?>) { value ->
+                p.result.complete(value); again?.unregister()
+            }
+        }
     }
 
     fun detach(a: ComponentActivity) {
         windows.removeIf { it.get() == null || it.get() === a }
-        // Results registered on a destroyed Activity never arrive; release the tool calls waiting on it.
         synchronized(waiting) {
+            if (a.isChangingConfigurations) {
+                // Recreated, not closed: the launch waits for the new window (BGA-04).
+                waiting.filterValues { it === a }.keys.forEach { d -> keyOf[d]?.let { recreated += it }; waiting -= d }
+                return
+            }
+            // Results registered on a destroyed Activity never arrive; release the tool calls waiting on it.
             waiting.filterValues { it === a }.keys.forEach { it.completeExceptionally(ActivityGone()); waiting -= it }
         }
     }
+
+    private class Pending(val key: String, val contract: ActivityResultContract<*, *>, val result: CompletableDeferred<Any?>)
+    private val keyOf = mutableMapOf<CompletableDeferred<*>, Pending>()
+    private val recreated = mutableListOf<Pending>()
 
     private class ActivityGone : Exception("Activity closed before the result arrived")
 
@@ -71,18 +91,20 @@ class ActivityBridge @Inject constructor(@ApplicationContext private val context
         if (activity == null) return null
         return withContext(Dispatchers.Main) {
             val a = activity ?: return@withContext null
-            val result = CompletableDeferred<O>()
-            synchronized(waiting) { waiting[result] = a }
-            val launcher = a.activityResultRegistry.register("flak-action-${keys.incrementAndGet()}", contract) { result.complete(it) }
+            val result = CompletableDeferred<Any?>()
+            val key = "flak-action-${keys.incrementAndGet()}"
+            synchronized(waiting) { waiting[result] = a; keyOf[result] = Pending(key, contract, result) }
+            val launcher = a.activityResultRegistry.register(key, contract) { result.complete(it) }
             try {
                 launcher.launch(input)
-                result.await()
+                @Suppress("UNCHECKED_CAST")
+                result.await() as O?
             } catch (e: ActivityGone) {
                 null
             } catch (e: android.content.ActivityNotFoundException) {
                 null
             } finally {
-                synchronized(waiting) { waiting -= result }
+                synchronized(waiting) { waiting -= result; keyOf -= result }
                 launcher.unregister()
             }
         }

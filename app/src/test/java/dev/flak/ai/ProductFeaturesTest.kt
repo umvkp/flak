@@ -319,4 +319,13 @@ class ProductFeaturesTest {
         assertNotNull("RELEASE_NOTES.md has \"# $display\"", ReleaseNotes.forVersion(ReleaseNotes.parse(java.io.File("../RELEASE_NOTES.md").readText()), display))
         assertTrue("CHANGELOG.md has \"## [$name]\"", java.io.File("../CHANGELOG.md").readText().contains("## [$name]"))
     }
+
+    /** SCR-14 (audit 9.5.0): a token window keeps its own number; switching to it never makes 40 messages 40 tokens. */
+    @Test fun aTokenWindowHasItsOwnLimit() {
+        val chat = dev.flak.ai.data.ChatConfig()
+        val switched = ChatSettings.resolve(mapOf("context" to "TOKEN_WINDOW", "contextLimit" to "40"), chat, canWeb = false)
+        assertEquals(dev.flak.ai.domain.DEFAULT_TOKEN_WINDOW, switched.limit)
+        val messages = ChatSettings.resolve(mapOf("context" to "LAST_N_MESSAGES", "contextLimit" to "40"), chat, canWeb = false)
+        assertEquals(40, messages.limit)
+    }
 }

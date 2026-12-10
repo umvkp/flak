@@ -536,4 +536,5 @@
     <string name="char_schedule_day_5">Fri</string>
     <string name="char_schedule_day_6">Sat</string>
     <string name="char_schedule_day_7">Sun</string>
+    <string name="e9_settings_privacy_search_service">• Search: %1$s</string>
 </resources>

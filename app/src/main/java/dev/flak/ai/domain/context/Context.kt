@@ -1700,7 +1700,9 @@ object TokenBudget {
                     var best: ContextPart? = null
                     while (lo <= hi) {
                         val mid = (lo + hi) ushr 1
-                        val candidate = p.copy(body = p.body.take(mid).trimEnd() + "\n…")
+                        // Z4-03: a summary or an earlier chat is told newest last; cut, it keeps its end, not its oldest beginning.
+                        val candidate = if (p.kind == PartKind.SUMMARY || p.kind == PartKind.EARLIER_CHATS) p.copy(body = "…\n" + p.body.takeLast(mid).trimStart())
+                            else p.copy(body = p.body.take(mid).trimEnd() + "\n…")
                         if (candidate.tokens <= room) {
                             best = candidate
                             lo = mid + 1

@@ -273,8 +273,10 @@ internal fun buildSnapshot(
                 if (recent.isNotEmpty()) add(recentTitle to recent.map { it.ref })
             }
             visible.filter { !top || it != selected }
-                .groupBy { it.providerName + (it.info.vendor.takeIf { v -> v.isNotBlank() }?.let { v -> " · $v" } ?: "") }
-                .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                // SCR-23 (audit 9.5.0): «Qwen» and «qwen» are one group — sorted case-blind, the second list replaced the first.
+                .groupBy { (it.providerName + (it.info.vendor.takeIf { v -> v.isNotBlank() }?.let { v -> " · $v" } ?: "")).lowercase() }
+                .values.map { entries -> (entries.first().providerName + (entries.first().info.vendor.takeIf { v -> v.isNotBlank() }?.let { v -> " · $v" } ?: "")) to entries }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })
                 .forEach { (group, entries) -> add(group to entries.sortedWith(compareBy({ it.info.name.lowercase() }, { it.ref })).map { it.ref }) }
         }
     return PickerSnapshot(key, sections, visible.associateBy { it.ref })

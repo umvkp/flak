@@ -508,11 +508,12 @@ class GoalManager @Inject constructor(
                 CharacterGoal(
                     characterId = character.id,
                     goalKey = aim?.let { GoalKeys.of(it) } ?: row?.goalKey.orEmpty(),
-                    plan = JSONArray(reading.plan.map { JSONObject().put("step", it.step).put("status", it.status) }).toString(),
+                    // Z3-05: with the aim switched off (the cover story on) its plan and progress wait as they were for its return.
+                    plan = if (aim == null) row?.plan ?: "[]" else JSONArray(reading.plan.map { JSONObject().put("step", it.step).put("status", it.status) }).toString(),
                     findings = JSONArray(reading.findings.map { JSONObject().put("text", it.text).put("quote", it.quote).apply { if (it.theirWord) put("their_word", true); if (it.heightened) put("heightened", true) } }).toString(),
-                    nextStep = reading.nextStep,
-                    conclusion = reading.conclusion,
-                    progress = reading.progress,
+                    nextStep = if (aim == null) row?.nextStep.orEmpty() else reading.nextStep,
+                    conclusion = if (aim == null) row?.conclusion.orEmpty() else reading.conclusion,
+                    progress = if (aim == null) row?.progress ?: 0.0 else reading.progress,
                     achieved = aim != null && reading.achieved,
                     // The pace is hers to judge in the moment (GOAL-07): the column stays, nothing reads it.
                     pace = "",

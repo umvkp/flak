@@ -169,6 +169,16 @@ class AgentTasksTest {
         assertEquals(1, chat.size)
     }
 
+    /** BGA-02 (audit 9.5.0): a one-time task that could not run says why on the task — never «done». */
+    @Test fun aTaskThatCouldNotRunSaysWhy(): Unit = runBlocking {
+        agent("reporter")
+        prefs.set(ModelSlot.TEXT.key, "")
+        val s = schedule("reporter")
+        val outcome = runner.run(s.id, s.at)
+        assertTrue("$outcome", outcome is AgentTaskRunner.Outcome.NotRun)
+        assertTrue(AgentSchedules.find(prefs, s.id)!!.lastSkipped.isNotBlank())
+    }
+
     @Test fun anUnattendedRunDefersAnActionThatNeedsConfirmation(): Unit = runBlocking {
         prefs.set("androidActions", "true")
         val pm = Shadows.shadowOf(context.packageManager)

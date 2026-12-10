@@ -52,7 +52,8 @@ constructor(
     fun visible(scope: ConversationScope, r: Research): Boolean =
         r.conversationId == scope.conversation.id || (r.projectId != null && r.projectId == scope.project?.id)
 
-    suspend fun run(call: ToolCall, scope: ConversationScope): String {
+    /** [budgetUsd]: what is left of the calling run's money budget; a research it starts may spend at most that (BGA-13). */
+    suspend fun run(call: ToolCall, scope: ConversationScope, budgetUsd: Double? = null): String {
         val a = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }.getOrElse { throw IllegalArgumentException("Tool arguments are not valid JSON") }
         return when (call.name) {
             START -> {
@@ -62,6 +63,8 @@ constructor(
                 val depth = runCatching { ResearchDepth.valueOf(a.optString("depth", "STANDARD").uppercase()) }.getOrDefault(ResearchDepth.STANDARD)
                 // The agent asked explicitly, so the plan starts without a separate approval step.
                 val config = ResearchConfig.preset(depth).copy(autoStart = true, useProjectFiles = scope.project != null, instructions = a.optString("instructions").trim()).limitedBy(prefs.values.first())
+                    .let { c -> budgetUsd?.let { left -> require(left > 0.0) { "The run's money budget is spent; no research was started." }
+                        c.copy(maxCostUsd = if (c.maxCostUsd > 0) minOf(c.maxCostUsd, left) else left) } ?: c }
                 val r = service.create(question, target.provider, target.model, config, scope.project?.id, conversationId = scope.conversation.id)
                 JSONObject().put("id", r.id).put("status", ResearchStatus.of(r.state).name).put("note", "Research runs in the background; call check_research_status later.").toString()
             }

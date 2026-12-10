@@ -14,14 +14,15 @@ object CharacterIntentDecisionPolicy {
     internal const val PHOTO_NOUN_STEMS = "фото\\p{L}*|фотк\\p{L}*|фоточ\\p{L}*|фотограф\\p{L}*|світлин\\p{L}*|селфі|селфи|selfie\\p{L}*|photo\\p{L}*|picture\\p{L}*|pics?|снімок|знім(?:ок|ка|ку|ки|ків|ками|ках|ком)|знімк\\p{L}*|сн[іи]м(?:ок|ка|ку|ки|ков|ками|ках|ком)|кадр|зображен\\p{L}*|изображен\\p{L}*|картин\\p{L}*|image\\p{L}*|малюнок|art"
     private val photoCue = Regex("(?iu)(?<![\\p{L}])($PHOTO_NOUN_STEMS)(?![\\p{L}])")
     // Video keywords: explicit "зняти відео", "відео", "clip", "movie", "запис" + video context.
-    private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie)(?![\\p{L}])")
+    private val videoCue = Regex("(?iu)(?<![\\p{L}])(відео|відеоролик|ролик|кліп|clip|відеозапис|відео-файл|зніми відео|зняти відео|запиши відео|відео-повідомлення|відео-запис|video|movie|видео|видеоролик|запиши видео|сними видео)(?![\\p{L}])") // RTE-07: Russian «видео» too
     // Voice/audio: "скажи", "озвуч", "голосове", "voice message", "audio reply".
     private val voiceCue = Regex("(?iu)(?<![\\p{L}])(голосове|голосом|озвуч|скажи|виголоси|voice|audio message|voice message|аудіо|аудіо-повідомлення|аудиозапис|мовлення|tts)(?![\\p{L}])")
     // A request to see or receive something: it can open a media request with no earlier photo. Asked as a question too
     // («Скинеш?», «покажеш?» after «Я купила сукню й приміряю»): with no picture word the turn never reached the decision,
     // which reads what it would show from the character's latest line (`current_state_quote`). The decision says whether
     // it is a photo at all («скинеш рецепт?» is not); the router itself never starts one on these words.
-    private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look|" +
+    // RTE-07 (audit 9.5.0): «Кинь щось гаряче», «Надішли щось гарне», «пришли что-нибудь красивое» reach the decision too.
+    private val visualRequestCue = Regex("(?iu)(?<![\\p{L}])(скинь|скидай|кинь|надішли|пришли|пришліть|скиньте|покажи|намалюй|згенеруй|створи|show|send|draw|generate|create|побач\\p{L}*|подивит\\p{L}*|глян\\p{L}*|виглядаєш|покажись|see|look|" +
         "скинеш|скинете|покажеш|покажете|покажешся|надішлеш|надішлете|пришлеш|кинеш|сфоткаєш\\p{L}*|сфотографуєш\\p{L}*|скинешь|покажешь|пришлёшь|пришлешь|отправишь|" +
         // ROUTE-16: «Показуй» after her «хочеш побачити?» and «Ну дивись тоді 👇» with no photo (18:10) went to words.
         "показуй|показуйся|показуйте|показывай|" +

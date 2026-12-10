@@ -198,7 +198,22 @@ object CitationValidator {
 
     private val marker = Regex("\\[(\\d{1,3}(?:\\s*[,;]\\s*\\d{1,3})*)\\]")
 
-    fun sentences(text: String): List<String> = text.split(Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}\\p{N}\"«(\\[*#-])|\\n+")).map { it.trim() }.filter { it.isNotBlank() }
+    /**
+     * BGA-11 (audit 9.5.0): a citation right after the full stop («…5 млн осіб. [3]») belongs to that sentence — split off, it was checked
+     * as an empty sentence and dropped, or matched against the next one.
+     */
+    fun sentences(text: String): List<String> {
+        val parts = text.split(Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}\\p{N}\"«(\\[*#-])|\\n+")).map { it.trim() }.filter { it.isNotBlank() }
+        val out = mutableListOf<String>()
+        for (p in parts) {
+            val lead = Regex("^(?:\\[\\d{1,3}(?:\\s*[,;]\\s*\\d{1,3})*\\]\\s*)+").find(p)
+            if (lead != null && out.isNotEmpty()) {
+                out[out.lastIndex] = out.last() + " " + lead.value.trim()
+                p.substring(lead.range.last + 1).trim().takeIf { it.isNotBlank() }?.let { out += it }
+            } else out += p
+        }
+        return out
+    }
 
     fun validate(report: String, byNumber: Map<Int, ResearchSource>, evidenceBySource: Map<String, List<ResearchEvidence>>, chunksBySource: Map<String, List<String>> = emptyMap()): Result {
         val checks = mutableListOf<Check>()
@@ -207,7 +222,9 @@ object CitationValidator {
         val fixed =
             lines.joinToString("\n") { line ->
                 if (line.trimStart().startsWith("#") || line.trimStart().startsWith("|---")) return@joinToString line
-                sentences(line).joinToString(" ") { sentence ->
+                // BGA-11: a nested item keeps its indentation.
+                val indent = line.takeWhile { it == ' ' || it == '\t' }
+                indent + sentences(line).joinToString(" ") { sentence ->
                     val numbers = marker.findAll(sentence).flatMap { m -> m.groupValues[1].split(',', ';').mapNotNull { it.trim().toIntOrNull() } }.toList()
                     val plain = marker.replace(sentence, "").trim()
                     if (numbers.isEmpty()) {

@@ -95,9 +95,8 @@ class ImagePresetTest {
     }
 
     @Test fun preserveFrameRequiresRealReferenceCapability() {
-        assertThrows(ReferenceNotSupported::class.java) {
-            ImagePresetCompiler.compile("portrait", custom(ImagePreset.PRESERVE_FRAME), false, model("a"), listOf("source"), JSONObject())
-        }
+        // Z4-07 (audit 9.5.0): kept for the studio, it never fails a new picture; it is simply not applied there.
+        ImagePresetCompiler.compile("portrait", custom(ImagePreset.PRESERVE_FRAME), false, model("a"), listOf("source"), JSONObject())
         assertThrows(ReferenceNotSupported::class.java) {
             ImagePresetCompiler.compile("change shirt", custom(ImagePreset.PRESERVE_FRAME), true, model("a"), emptyList(), JSONObject())
         }

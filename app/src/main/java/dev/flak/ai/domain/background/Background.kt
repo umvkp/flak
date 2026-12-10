@@ -503,6 +503,7 @@ object Notifications {
     }
 
     private fun lockedResult(context: Context, job: GenerationJob, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val id = resultId(job.conversationId)
         val notification = NotificationCompat.Builder(context, RESULTS)
             .setSmallIcon(R.drawable.ic_notification)

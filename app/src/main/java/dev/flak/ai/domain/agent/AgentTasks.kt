@@ -41,6 +41,8 @@ import javax.inject.Singleton
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -78,9 +80,12 @@ data class AgentSchedule(
     /** The last occurrence that started (written before the run, so a restarted worker never sends twice). */
     val lastFiredAt: Long = 0,
     val created: Long = System.currentTimeMillis(),
+    /** BGA-02: why the last occurrence did not run («no text model», «chat busy»); "" when it ran. */
+    val lastSkipped: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("agentId", agentId).put("instruction", instruction).put("at", at)
         .put("repeat", repeat.name).put("conversationId", conversationId).put("lastFiredAt", lastFiredAt).put("created", created)
+        .apply { if (lastSkipped.isNotBlank()) put("lastSkipped", lastSkipped) }
 
     /** The next occurrence to run, or null when a one-time task already ran. */
     fun next(): Long? {
@@ -115,6 +120,7 @@ data class AgentSchedule(
             id = o.getString("id"), agentId = o.getString("agentId"), instruction = o.optString("instruction"), at = o.getLong("at"),
             repeat = runCatching { TaskRepeat.valueOf(o.optString("repeat")) }.getOrDefault(TaskRepeat.NONE),
             conversationId = o.optString("conversationId"), lastFiredAt = o.optLong("lastFiredAt"), created = o.optLong("created"),
+            lastSkipped = o.optString("lastSkipped"),
         )
     }
 }
@@ -197,6 +203,9 @@ constructor(
     var busyWaitMs: Long = 10 * 60_000L
 
     private val locks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    /** Where a finished run is announced, whatever became of the worker that started it (BGA-03). */
+    private val notices = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private val announcing = kotlinx.coroutines.sync.Mutex()
 
     suspend fun run(scheduleId: String, occurrence: Long, now: Long = System.currentTimeMillis()): Outcome {
         val lock = locks.getOrPut(scheduleId) { kotlinx.coroutines.sync.Mutex() }
@@ -214,8 +223,10 @@ constructor(
                     dao.save(c)
                     AgentSchedules.update(prefs, scheduleId) { it.copy(conversationId = c.id) }
                 }
-            val target = models.text(resolver.resolve(conversation)) ?: return Outcome.NotRun("no text model").also { log(scheduleId, it) }
-            withTimeoutOrNull(busyWaitMs) { engine.active.first { conversation.id !in it } } ?: return Outcome.NotRun("chat busy").also { log(scheduleId, it) }
+            // BGA-02 (audit 9.5.0): an occurrence that could not run says so — on the task and in a notification; it showed «done».
+            val target = models.text(resolver.resolve(conversation)) ?: return Outcome.NotRun("no text model").also { skipped(scheduleId, agent.name, conversation.id, it, R.string.agent_task_skipped_no_model) }
+            withTimeoutOrNull(busyWaitMs) { engine.active.first { conversation.id !in it } } ?: return Outcome.NotRun("chat busy").also { skipped(scheduleId, agent.name, conversation.id, it, R.string.agent_task_skipped_busy) }
+            AgentSchedules.update(prefs, scheduleId) { it.copy(lastSkipped = "") }
             val task = Message(conversationId = conversation.id, role = "user", text = schedule.instruction,
                 meta = JSONObject().put(META, JSONObject().put("id", schedule.id).put("occurrence", occurrence)).toString())
             dao.save(task)
@@ -224,6 +235,14 @@ constructor(
             val job = engine.generate(conversation, target.provider, target.model, settings)
                 ?: return Outcome.NotRun("chat busy").also { dao.delete(task); log(scheduleId, it) }
             JobLog.event("AGENT_TASK_STARTED", detail = "schedule=$scheduleId agent=${agent.id} conversation=${conversation.id}")
+            // BGA-03 (audit 9.5.0): the announcement goes with the run itself. WorkManager stops a plain worker after about ten minutes,
+            // its join was cancelled, and a long night run that failed or hit its limit ended with no word.
+            job.invokeOnCompletion {
+                notices.launch {
+                    val answer = dao.recentHistory(conversation.id, 20).lastOrNull { it.role == "assistant" && it.created >= task.created } ?: return@launch
+                    notifyUnfinished(agent.name, conversation.id, answer, runs.latest(conversation.id)?.takeIf { it.messageId == answer.id }?.status)
+                }
+            }
             // The run belongs to the engine's scope: a stopped worker does not stop it, the user's Stop does.
             job.join()
             val answer = dao.recentHistory(conversation.id, 20).lastOrNull { it.role == "assistant" && it.created >= task.created }
@@ -241,10 +260,10 @@ constructor(
      * A completed answer is announced by the engine like any background reply. A run that stopped at
      * its step limit or failed is announced here, so a task that ran while the user was away never ends silently.
      */
-    private suspend fun notifyUnfinished(sender: String, conversationId: String, answer: Message, status: String?) {
-        if (status == null || status == "COMPLETED" || status == "CANCELLED") return
-        val job = jobs.forMessage(answer.id) ?: return
-        if (job.notified || !shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, conversationId)) return
+    private suspend fun notifyUnfinished(sender: String, conversationId: String, answer: Message, status: String?) = announcing.withLock {
+        if (status == null || status == "COMPLETED" || status == "CANCELLED") return@withLock
+        val job = jobs.forMessage(answer.id) ?: return@withLock
+        if (job.notified || !shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, conversationId)) return@withLock
         if (status == "STEP_LIMIT" || status == AgentBudget.STATUS)
             Notifications.result(context, job.copy(state = JobState.COMPLETED.name, kind = GenerationJob.KIND_CHAT), sender,
                 AppLanguageSettings.text(context, if (status == AgentBudget.STATUS) R.string.agent_task_budget_notice else R.string.agent_task_step_limit_notice))
@@ -253,6 +272,14 @@ constructor(
     }
 
     private fun log(id: String, outcome: Outcome) = JobLog.event("AGENT_TASK_SKIPPED", detail = "schedule=$id $outcome")
+
+    private suspend fun skipped(id: String, sender: String, conversationId: String, outcome: Outcome, why: Int) {
+        log(id, outcome)
+        val text = AppLanguageSettings.text(context, why)
+        AgentSchedules.update(prefs, id) { it.copy(lastSkipped = text) }
+        if (shouldNotifyResult(visibility.visible.value, visibility.visibleChat.value, conversationId))
+            Notifications.result(context, GenerationJob(conversationId = conversationId, kind = GenerationJob.KIND_CHAT, state = JobState.COMPLETED.name), sender, text)
+    }
 }
 
 @EntryPoint

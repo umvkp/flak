@@ -164,6 +164,13 @@ constructor(@ApplicationContext private val context: Context, private val dao: L
         selection.value = emptySet()
     }
 
+    /** SCR-24 (audit 9.5.0): how many of the chosen files a chat still shows — deleting them takes them from the chat too. */
+    val inChats = MutableStateFlow(0)
+    fun countInChats() = viewModelScope.launch {
+        val ids = selection.value
+        inChats.value = raw.value.filter { it.id in ids }.count { dao.fileInChats(it.path) }
+    }
+
     fun deleteSelected() =
         viewModelScope.launch {
             val ids = selection.value
@@ -239,6 +246,8 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
         }
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Z7-10 (audit 9.5.0): an item ticked only to delete it from its details is unticked again on Cancel.
+    var tickedForDelete by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf<LibraryEntry?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -310,8 +319,12 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
             }
         }
     }
+    val inChats by vm.inChats.collectAsStateWithLifecycle()
+    LaunchedEffect(confirmDelete) { if (confirmDelete) vm.countInChats() }
     if (confirmDelete)
-        ConfirmDialog(pluralStringResource(R.plurals.lib_delete_items_title, selection.size, selection.size), stringResource(R.string.lib_delete_items_body), dismiss = { confirmDelete = false }) {
+        ConfirmDialog(pluralStringResource(R.plurals.lib_delete_items_title, selection.size, selection.size),
+            stringResource(R.string.lib_delete_items_body) + if (inChats > 0) "\n\n" + pluralStringResource(R.plurals.lib_delete_in_chats, inChats, inChats) else "", dismiss = { confirmDelete = false; tickedForDelete?.let { vm.toggle(it) }; tickedForDelete = null }) {
+            tickedForDelete = null
             vm.deleteSelected()
             confirmDelete = false
         }
@@ -324,7 +337,7 @@ fun LibraryRoute(onBack: () -> Unit, openImage: (String) -> Unit, openChat: (Str
             onShare = { scope.launch { shareFile(context, File(entry.path), entry.mime) } },
             onDelete = {
                 details = null
-                vm.toggle(entry.id)
+                if (entry.id !in selection) { vm.toggle(entry.id); tickedForDelete = entry.id }
                 confirmDelete = true
             },
         )

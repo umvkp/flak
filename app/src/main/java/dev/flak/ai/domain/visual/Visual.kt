@@ -1018,10 +1018,13 @@ constructor(
         val candidate = referenceHistory.resolve(scope.conversation, request, characterOnly = scope is ConversationScope.CharacterChat)
             .primary ?: throw ImageReferentMissing("У цьому чаті не знайдено потрібного успішного зображення")
         val state = visual.state(scope.conversation.id) ?: VisualState(conversationId = scope.conversation.id)
+        // Z4-08 (audit 9.5.0): the picture shown is the active one by its id too, as when it is selected; «покажи перше фото», then
+        // «зміни фон» changed another picture.
+        val imageId = dao.imagesAtPaths(listOf(candidate.image.substringAfter('|'))).firstOrNull()?.id.orEmpty()
         visual.save(if (scope is ConversationScope.CharacterChat)
-            state.copy(activeImage = candidate.image, activeSnapshotId = candidate.snapshotId,
+            state.copy(activeImage = candidate.image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId,
                 scene = VisualScene.parse(candidate.context).copy(updated = System.currentTimeMillis()).toJson().toString(), updated = System.currentTimeMillis())
-        else state.copy(activeImage = candidate.image, activeSnapshotId = candidate.snapshotId, context = candidate.context, updated = System.currentTimeMillis()))
+        else state.copy(activeImage = candidate.image, activeImageId = imageId, activeSnapshotId = candidate.snapshotId, context = candidate.context, updated = System.currentTimeMillis()))
         return candidate.image
     }
 

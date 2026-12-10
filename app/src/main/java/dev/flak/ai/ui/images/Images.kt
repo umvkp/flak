@@ -335,7 +335,7 @@ fun ImagesRoute(
                 refLimit,
                 onPrompt = vm::prompt,
                 onParam = vm::param,
-                onGenerate = { vm.generate() },
+                onGenerate = { text -> vm.generate(prompt = text) },
                 onCancel = vm::cancel,
                 onAddReference = { refPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 onRemoveReference = vm::removeReference,
@@ -372,7 +372,7 @@ private fun ImageComposer(
     refLimit: Int,
     onPrompt: (String) -> Unit,
     onParam: (String, Any?) -> Unit,
-    onGenerate: () -> Unit,
+    onGenerate: (String) -> Unit,
     onCancel: () -> Unit,
     onAddReference: () -> Unit,
     onRemoveReference: (Pair<String, String>) -> Unit,
@@ -382,10 +382,13 @@ private fun ImageComposer(
     val params = remember(draft.parameters) { runCatching { JSONObject(draft.parameters) }.getOrDefault(JSONObject()) }
     // Local text state avoids a DataStore round-trip per keystroke.
     var prompt by remember { mutableStateOf(draft.prompt) }
-    LaunchedEffect(draft.prompt) { if (draft.prompt != prompt) prompt = draft.prompt }
+    // SCR-08 (audit 9.5.0): what this field saved itself is not taken back into it — a letter typed between the save and its return
+    // was erased. Only a change from elsewhere («Як референс», «Редагувати опис») replaces the text.
+    var lastSaved by remember { mutableStateOf(draft.prompt) }
+    LaunchedEffect(draft.prompt) { if (draft.prompt != lastSaved && draft.prompt != prompt) { prompt = draft.prompt; lastSaved = draft.prompt } }
     LaunchedEffect(prompt) {
         delay(300)
-        if (prompt != draft.prompt) onPrompt(prompt)
+        if (prompt != draft.prompt) { lastSaved = prompt; onPrompt(prompt) }
     }
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).navigationBarsPadding().padding(bottom = 8.dp),
@@ -426,7 +429,8 @@ private fun ImageComposer(
                     (info?.param("resolution") as? ParamSpec.Choice)?.let { spec -> QuickChoice(stringResource(R.string.image_resolution), spec, params.optString("resolution"), onParam) }
                 }
                 if (busy) FilledTonalIconButton(onCancel, Modifier.padding(end = 4.dp)) { Icon(themedIcon("stop", Icons.Outlined.Stop), stringResource(R.string.research_stop)) }
-                else FilledIconButton(onGenerate, enabled = photoEnabled && prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), stringResource(R.string.project_create)) }
+                // SCR-08: the words in the field now, not the last saved draft.
+                else FilledIconButton({ if (prompt != draft.prompt) { lastSaved = prompt; onPrompt(prompt) }; onGenerate(prompt) }, enabled = photoEnabled && prompt.isNotBlank() && info != null, modifier = Modifier.padding(end = 4.dp).size(48.dp)) { Icon(themedIcon("image", Icons.Outlined.AutoAwesome), stringResource(R.string.project_create)) }
             }
             if (!photoEnabled) Text(stringResource(R.string.image_module_disabled),
                 Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,

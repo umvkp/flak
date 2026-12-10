@@ -84,7 +84,8 @@ constructor(
         val nextConfig = runCatching { JSONObject(fresh.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
             .put(CURSOR, lines.maxOf { it.created })
             .apply { if (roomVibe.isNotBlank()) put("roomVibe", roomVibe) }
-        dao.save(fresh.copy(memoryConfig = nextConfig.toString()))
+        // Z3-09: only the memory config is written; the whole row read here could undo a change made to the chat meanwhile.
+        dao.memoryConfig(c.id, nextConfig.toString())
         val source = lines.last { it.role == "assistant" }.id
         // What she already knows is not learned again: fifty lines are read six times (ROOM-05).
         for (m in moments.filter { m -> characters.knowledge(m.learnerId).none { k -> k.topic.equals(m.topic, ignoreCase = true) || k.content == m.content } }) {
