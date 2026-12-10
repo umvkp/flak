@@ -269,6 +269,13 @@ object PhotoPromptAssembler {
     internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
         "even skin tone across face, neck, and body, natural human anatomy and proportions"
 
+    /**
+     * PHO-03 (audit 9.5.0): [SEEDREAM_SKIN] for a character whose saved look has freckles. A `replace` of a phrase the constant no longer
+     * held (0d8a98a6) left «freckle-free skin» in her prompt.
+     */
+    internal const val SEEDREAM_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+
     /** A phone's honest light and optics: one light over the subject and the room, the background sharp, the frame a little imperfect. */
     internal const val SEEDREAM_CAMERA = "only the scene's own existing light with uneven real shadows, casual framing, " +
         "26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
@@ -355,7 +362,7 @@ object PhotoPromptAssembler {
         // The user, 2026-12-03: clean healthy skin; a character whose saved look has freckles or another tone keeps them.
         // Her tone comes from the reference (or her look); freckles only when her saved look has them.
         val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
-        append(", ").append(if (freckles) SEEDREAM_SKIN.replace("freckle-free skin with fine natural pores", "skin with fine natural pores and her natural freckles") else SEEDREAM_SKIN)
+        append(", ").append(if (freckles) SEEDREAM_SKIN_FRECKLED else SEEDREAM_SKIN)
         append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
         append(", ").append(SEEDREAM_CAMERA).append(".\n")

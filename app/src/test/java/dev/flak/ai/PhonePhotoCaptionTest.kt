@@ -108,6 +108,15 @@ class PhonePhotoCaptionTest {
         assertTrue(PhotoPromptAssembler.render(bathroom.copy(compact = false)).startsWith("Subject: Character 3"))
     }
 
+    /** PHO-03 (audit 9.5.0): a character whose saved look has freckles keeps them on Seedream; she was asked «freckle-free skin». */
+    @Test fun herFrecklesAreKeptOnSeedream() {
+        val freckled = bathroom.copy(identity = look.copy(skin = "fair skin with light freckles"))
+        val prompt = PhotoPromptAssembler.render(freckled)
+        assertFalse(prompt, prompt.contains("freckle-free"))
+        assertTrue(prompt, prompt.contains("her natural freckles"))
+        assertTrue("without freckles the text is as before", PhotoPromptAssembler.render(bathroom).contains(PhotoPromptAssembler.SEEDREAM_SKIN))
+    }
+
     @Test fun aStyleTheUserNamedKeepsTheEarlierLayout() {
         val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
         assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
