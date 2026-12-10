@@ -2127,6 +2127,9 @@ class AppUiTest {
         compose.onNodeWithContentDescription("Дії з файлом biography.md").performClick()
         compose.onNodeWithText("Замінити").assertIsDisplayed()
         compose.onNodeWithText("Видалити").performClick()
+        // SCR-20 (audit 9.5.0): a reference is removed after its own question.
+        waitFor { compose.onAllNodesWithText("Видалити «biography.md»?").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Видалити").performClick()
         waitFor { runBlocking { characters.references("mira").size == 1 } }
         waitFor { compose.onAllNodesWithText("biography.md").fetchSemanticsNodes().isEmpty() }
     }

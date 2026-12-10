@@ -193,7 +193,6 @@
     <string name="e9_settings_cleanup_also_chats">Also delete their conversations</string>
     <string name="e9_settings_privacy_no_tracking">No analytics, ads or hidden telemetry.</string>
     <string name="e9_settings_privacy_endpoints">Data leaves the device only to endpoints you configured:</string>
-    <string name="e9_settings_privacy_search">• Search: %1$s (only if a key is set)</string>
     <string name="e9_settings_privacy_sources">• Source pages: read directly over HTTPS during Deep Research and by the url_reader tool</string>
     <string name="e9_settings_privacy_no_moderation">The app adds no moderation, classifiers or hidden system prompts. Message text is sent to the selected model unchanged. Every request is visible in Network Inspector (unavailable only in the STABLE release) with masked keys.</string>
     <string name="e9_settings_privacy_no_backup">Android app backup is disabled: keys and history are not copied to the cloud by the system.</string>

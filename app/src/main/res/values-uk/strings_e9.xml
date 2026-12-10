@@ -186,7 +186,6 @@
     <string name="e9_settings_cleanup_also_chats">Також видалити їхні розмови</string>
     <string name="e9_settings_privacy_no_tracking">Без аналітики, реклами й прихованої телеметрії.</string>
     <string name="e9_settings_privacy_endpoints">Дані надсилаються з пристрою лише на адреси API (endpoint-и), які ви налаштували:</string>
-    <string name="e9_settings_privacy_search">• Пошук: %1$s (лише якщо задано ключ)</string>
     <string name="e9_settings_privacy_sources">• Сторінки-джерела: читаються напряму за HTTPS під час Deep Research і інструмента url_reader</string>
     <string name="e9_settings_privacy_no_moderation">Застосунок не додає модерації, класифікаторів чи прихованих системних промптів. Текст повідомлення надсилається вибраній моделі без змін. Кожен запит видно в Network Inspector (недоступно лише в STABLE-релізі) із замаскованими ключами.</string>
     <string name="e9_settings_privacy_no_backup">Резервне копіювання Android для застосунку вимкнено: ключі та історія не копіюються в хмару системою.</string>
