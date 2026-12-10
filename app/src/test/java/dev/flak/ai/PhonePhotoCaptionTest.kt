@@ -6,6 +6,7 @@ import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.domain.photo.PhotoPromptAssembler
 import dev.flak.ai.domain.photo.PhotoShotSpec
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
