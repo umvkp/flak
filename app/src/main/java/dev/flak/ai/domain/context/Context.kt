@@ -741,6 +741,12 @@ class CharacterContextProvider @Inject constructor(
                     // (a 2-on/2-off rotation replayed at Saturday 07:47: «працюю» 5 of 8, «вихідний» 3 of 8). Per turn; nothing when unset.
                     savedProfile.workSchedule.describe(c.name, java.time.Instant.ofEpochMilli(request.now).atZone(java.time.ZoneId.systemDefault()))
                         ?.let { append("\n").append(it) }
+                    // CHR-42 (TIME-U2; the owner, 2026-12-10: «Вона згадує це по-людськи, коли доречно («щойно з роботи, втомилася»), а не
+                    // звітує щоразу»): the reply that ends a pause of hours may touch, in passing, what her own hours were — never a report.
+                    // Only on that reply; the next ones are not told again, so it is never said twice.
+                    if (person && scope.conversation.kind != ConversationType.ROOM && request.previousAt > 0 &&
+                        request.now - request.previousAt >= dev.flak.ai.domain.character.HISTORY_GAP_MS)
+                        append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.afterPause(c.name))
                     // Positions carried over from earlier turns: the reply starts from them, not from the
                     // persona card alone. Only this chat's and those the character holds in every chat
                     // (StanceBook.visible). Said as what they are, read from earlier replies: the old

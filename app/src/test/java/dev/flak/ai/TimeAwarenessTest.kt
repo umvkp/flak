@@ -103,6 +103,23 @@ class TimeAwarenessTest {
         assertTrue("the device's local time", assembled.system.contains("Local time: "))
     }
 
+    /**
+     * CHR-42 (TIME-U2): the reply that ends a pause of hours may touch her own hours in passing, never as a report; the reply after
+     * it is not told again, so it is never said every time.
+     */
+    @Test fun onlyTheReplyAfterAPauseMayTouchHerOwnHours() {
+        say(chat, "user", "Йду спати", now - 9 * hour)
+        say(chat, "assistant", "Добраніч)", now - 9 * hour + 60_000)
+        say(chat, "user", "Привіт", now - 30_000)
+        val first = assemble(chat).system
+        assertTrue(first, first.contains("This reply ends a pause of hours"))
+        assertTrue(first, first.contains("Never an account of the day"))
+        say(chat, "assistant", "Привіт, щойно прокинулась", now - 20_000)
+        say(chat, "user", "Як спалося?", now - 10_000)
+        val next = assemble(chat).system
+        assertFalse(next, next.contains("This reply ends a pause of hours"))
+    }
+
     /** Agents and the main chat get the same compact local time, right before the message, never in the stable prefix. */
     @Test fun anAgentAndTheMainChatKnowTheLocalTime() {
         val agent = Agent(id = "time-agent", name = "Марк", instruction = "You are an assistant.").also { runBlocking { dao.save(it) } }
