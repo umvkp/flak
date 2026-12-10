@@ -440,8 +440,24 @@ object Notifications {
      * until the chat is opened. Pixel 10 (RC10): the result showed «FlaK — 1 нове повідомлення»
      * with the user's own request as its line, so nothing said who wrote or what.
      */
-    /** The app lock is on: what a notification may show is only that something came (DAT-10). Kept by LumaApplication. */
+    /** Set only by tests: the app lock as on, whatever the setting says. */
     @Volatile var appLocked = false
+
+    private const val LOCK_MIRROR = "flak_app_lock"
+
+    /**
+     * The app lock is on: what a notification may show is only that something came (DAT-10). Read from a synchronous mirror of the
+     * setting (LumaApplication keeps it): a process started for a background job posted its result before the setting was loaded,
+     * with her name and words (and a test's own lock was overwritten by that load).
+     */
+    fun locked(context: Context): Boolean = appLocked ||
+        context.getSharedPreferences(LOCK_MIRROR, Context.MODE_PRIVATE).getBoolean("on", false)
+
+    @android.annotation.SuppressLint("ApplySharedPref")
+    fun mirrorLock(context: Context, on: Boolean) {
+        val prefs = context.getSharedPreferences(LOCK_MIRROR, Context.MODE_PRIVATE)
+        if (prefs.getBoolean("on", false) != on) prefs.edit().putBoolean("on", on).commit()
+    }
 
     fun result(context: Context, job: GenerationJob, sender: String = "FlaK", visibleText: String = "", characterAvatar: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -449,7 +465,7 @@ object Notifications {
         fun str(id: Int) = AppLanguageSettings.text(context, id)
         // DAT-10 (audit 9.5.0; the owner, 2026-12-08): locked, it is «FlaK: a new message» — no name, avatar, words or Reply, which
         // answered a chat without unlocking FlaK; the lock-screen secrecy alone left all of it on an unlocked phone.
-        if (appLocked && job.jobState == JobState.COMPLETED) return lockedResult(context, job, str(R.string.notification_answer_ready))
+        if (locked(context) && job.jobState == JobState.COMPLETED) return lockedResult(context, job, str(R.string.notification_answer_ready))
         val name = sender.trim().ifBlank { APP }
         // ENG-06 (audit 9.5.0): a child job is also a voice message, or a photo that failed and she answered in words — then the reply
         // has its text, and the notification says it, with Reply, not «image ready».
@@ -559,7 +575,7 @@ object Notifications {
             else PendingIntent.getActivity(context, research.id.hashCode(), Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // DAT-10: locked, the research says only that it is ready.
-        val preview = if (appLocked) "" else research.summary.ifBlank { research.question }
+        val preview = if (locked(context)) "" else research.summary.ifBlank { research.question }
         val notification = NotificationCompat.Builder(context, RESULTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_notification)
