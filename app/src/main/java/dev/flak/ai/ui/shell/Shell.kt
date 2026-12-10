@@ -95,7 +95,7 @@ constructor(
     val confirmation = gate.pending
 
     /** Notes of the version just installed by an update, shown once ("Що нового"). */
-    val whatsNew = MutableStateFlow<dev.flak.ai.domain.ReleaseNote?>(null)
+    val whatsNew = MutableStateFlow<List<dev.flak.ai.domain.ReleaseNote>?>(null)
     val version = appInfo.build.versionName
 
     /** Routes asked for from outside the navigation graph (e.g. "Доступне оновлення" → Про FlaK). */
@@ -606,9 +606,9 @@ private fun Shell(shell: ShellViewModel) {
         }
     }
     val whatsNew by shell.whatsNew.collectAsStateWithLifecycle()
-    whatsNew?.let { note ->
+    whatsNew?.takeIf { it.isNotEmpty() }?.let { notes ->
         dev.flak.ai.ui.settings.WhatsNewDialog(
-            note,
+            notes,
             shell.version,
             onDismiss = shell::dismissWhatsNew,
             onAll = {

@@ -139,11 +139,6 @@ class DeviceMediaTest {
         assertTrue("and is told so", unseen.contains("cannot see images"))
     }
 
-    /**
-     * ACT-02: a character whose camera is off is told so, and where the user turns it on; one whose camera is on is not. ACT-04
-     * (Pixel 10, 7.0.4, 18:09, Character 1: «Сюрприз де?» → «Камера в мене зараз вимкнена, тож мусиш уявити все сам»): it is the
-     * user's phone camera and seeing the user through it, never «you cannot take a photo».
-     */
     /** BGA-04 (audit 9.5.0): the camera wrote the photo, but its answer was lost with a window recreated by a rotation — the photo stays. */
     @Test fun aPhotoWhoseAnswerWasLostWithTheWindowIsKept() = runBlocking {
         bridge.answer = { contract, input ->
@@ -154,6 +149,11 @@ class DeviceMediaTest {
         assertEquals(1, result.attachments.size)
     }
 
+    /**
+     * ACT-02: a character whose camera is off is told so, and where the user turns it on; one whose camera is on is not. ACT-04
+     * (Pixel 10, 7.0.4, 18:09, Character 1: «Сюрприз де?» → «Камера в мене зараз вимкнена, тож мусиш уявити все сам»): it is the
+     * user's phone camera and seeing the user through it, never «you cannot take a photo».
+     */
     @Test fun aCharacterKnowsWhetherHerCameraIsOn() {
         fun said(groups: List<String>, assistant: Boolean = true, tools: Boolean = true) = dev.flak.ai.domain.character.CharacterCapabilities.render(
             Character(name = "Character 1", assistantMode = assistant, autonomyConfig = JSONObject().put("androidTools", JSONArray(groups)).toString()),

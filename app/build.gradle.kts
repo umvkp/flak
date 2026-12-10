@@ -44,6 +44,11 @@ abstract class BundleReleaseNotes : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val notes: RegularFileProperty
 
+    /** RELEASE_NOTES.<lang>.md beside it (ARC-02): the notes in English and Russian; each holds the newest version of the Ukrainian file. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val translations: ConfigurableFileCollection
+
     @get:InputFiles
     @get:Optional
     @get:PathSensitive(PathSensitivity.NONE)
@@ -55,12 +60,23 @@ abstract class BundleReleaseNotes : DefaultTask() {
     fun bundle() {
         val text = notes.get().asFile.readText()
         val own = privateWords.files.filter { it.isFile }.flatMap { it.readLines() }.map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }
-        val found = (PUBLIC_LEAKS + own.map(::Regex)).mapNotNull { re -> re.find(text)?.let { text.substring(0, it.range.first).count { c -> c == '\n' } + 1 } }
-        if (found.isNotEmpty()) throw GradleException("RELEASE_NOTES.md goes into every APK and holds private data on line(s) ${found.distinct().sorted().joinToString()}; remove it before building.")
+        fun check(name: String, body: String) {
+            val found = (PUBLIC_LEAKS + own.map(::Regex)).mapNotNull { re -> re.find(body)?.let { body.substring(0, it.range.first).count { c -> c == '\n' } + 1 } }
+            if (found.isNotEmpty()) throw GradleException("$name goes into every APK and holds private data on line(s) ${found.distinct().sorted().joinToString()}; remove it before building.")
+        }
+        check("RELEASE_NOTES.md", text)
+        val newest = text.lineSequence().firstOrNull { it.startsWith("# ") }?.trim()
         val dir = output.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
         dir.resolve("release_notes.md").writeText(text)
+        translations.files.filter { it.isFile }.forEach { file ->
+            val lang = file.name.removePrefix("RELEASE_NOTES.").removeSuffix(".md")
+            val body = file.readText()
+            check(file.name, body)
+            if (newest != null && body.lineSequence().none { it.trim() == newest }) throw GradleException("${file.name} has no \"$newest\": write the newest notes in every language.")
+            dir.resolve("release_notes.$lang.md").writeText(body)
+        }
     }
 
     companion object {
@@ -74,6 +90,7 @@ abstract class BundleReleaseNotes : DefaultTask() {
 
 val bundleReleaseNotes = tasks.register<BundleReleaseNotes>("bundleReleaseNotes") {
     notes.set(rootProject.layout.projectDirectory.file("RELEASE_NOTES.md"))
+    translations.from(rootProject.layout.projectDirectory.file("RELEASE_NOTES.en.md"), rootProject.layout.projectDirectory.file("RELEASE_NOTES.ru.md"))
     privateWords.from(File(System.getProperty("user.home"), ".config/flak/private-words.txt"))
 }
 

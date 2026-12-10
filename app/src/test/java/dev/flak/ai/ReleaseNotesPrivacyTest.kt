@@ -10,7 +10,8 @@ import org.junit.Test
  */
 class ReleaseNotesPrivacyTest {
     @Test fun theNotesEveryApkCarriesHoldNoPrivateData() {
-        val notes = java.io.File("../RELEASE_NOTES.md").readLines()
+        // ARC-02: the notes in English and Russian go into every APK too.
+        val notes = listOf("RELEASE_NOTES.md", "RELEASE_NOTES.en.md", "RELEASE_NOTES.ru.md").flatMap { java.io.File("../$it").readLines() }
         val leaks = listOf(
             Regex("""(?:/Users|/home)/[A-Za-z]"""),
             Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),

@@ -139,7 +139,8 @@ val value = 1
 
     /** UIR-11 (audit 9.5.0): a line opening with a whole formula is no math block; the reply goes on in its own blocks. */
     @Test fun aLineStartingWithAWholeFormulaGluesNothing() {
-        assertEquals(listOf("$$v_0$$ — швидкість", "Абзац", "## Заголовок"), proseBlocks("$$v_0$$ — швидкість\n\nАбзац\n\n## Заголовок"))
+        val formula = "\$\$" + "v_0" + "\$\$"
+        assertEquals(listOf("$formula — швидкість", "Абзац", "## Заголовок"), proseBlocks("$formula — швидкість\n\nАбзац\n\n## Заголовок"))
     }
 
     /** UIR-08 (audit 9.5.0): a long list is split in linear time, and as before. */

@@ -120,6 +120,28 @@ object ReleaseNotes {
 
     /** The section whose heading is the app's display name ("FlaK 0.9.0 Dev 8"). */
     fun forVersion(notes: List<ReleaseNote>, displayName: String) = notes.firstOrNull { it.title.equals(displayName, ignoreCase = true) }
+
+    /** The notes in the app's language ([ASSET] with `.<lang>` before `.md`), each version missing there in Ukrainian (ARC-02). */
+    fun asset(language: String) = if (language == "uk") ASSET else ASSET.removeSuffix(".md") + ".$language.md"
+
+    fun merged(own: List<ReleaseNote>, ukrainian: List<ReleaseNote>): List<ReleaseNote> {
+        if (own.isEmpty()) return ukrainian
+        val titles = own.map { it.title.lowercase() }.toSet()
+        return own + ukrainian.filter { it.title.lowercase() !in titles }
+    }
+
+    /**
+     * ARC-03 (audit 9.5.0): every version since the one whose notes were last seen ([seen] is its versionName), newest first, at most
+     * [MAX_UNSEEN]; only the installed one when the seen one is not in the file. Updated from 9.3.28 to 9.5.0, the user was shown 9.5.0 alone.
+     */
+    fun since(notes: List<ReleaseNote>, current: ReleaseNote, seen: String?): List<ReleaseNote> {
+        val from = notes.indexOf(current).takeIf { it >= 0 } ?: return listOf(current)
+        fun key(v: String) = v.lowercase().removePrefix("flak").replace(Regex("[^a-z0-9]"), "")
+        val until = seen?.takeIf { it.isNotBlank() }?.let { s -> notes.indexOfFirst { key(it.title) == key(s) } }?.takeIf { it > from } ?: return listOf(current)
+        return notes.subList(from, until).take(MAX_UNSEEN)
+    }
+
+    const val MAX_UNSEEN = 5
 }
 
 @Singleton
@@ -127,26 +149,29 @@ class AppInfo @Inject constructor(@ApplicationContext private val context: Conte
     val build: BuildInfo = BuildInfo.current()
 
     val notes: List<ReleaseNote> by lazy {
-        runCatching { context.assets.open(ReleaseNotes.ASSET).bufferedReader().use { it.readText() } }.map(ReleaseNotes::parse).getOrDefault(emptyList())
+        fun read(name: String) = runCatching { context.assets.open(name).bufferedReader().use { it.readText() } }.map(ReleaseNotes::parse).getOrDefault(emptyList())
+        val language = dev.flak.ai.data.AppLanguageSettings.resolved(context).language
+        val ukrainian = read(ReleaseNotes.ASSET)
+        if (language == "uk") ukrainian else ReleaseNotes.merged(read(ReleaseNotes.asset(language)), ukrainian)
     }
 
     /** Notes of the installed version, or null when the build has none. */
     val currentNotes: ReleaseNote? get() = ReleaseNotes.forVersion(notes, BuildConfig.DISPLAY_NAME)
 
     /**
-     * The installed version's notes if the user has not seen them since an update; null on a fresh
-     * install (nothing "new" there) and once they were shown.
+     * The installed version's notes, and those of the versions skipped since the last seen ones (ARC-03), if the user has not
+     * seen them since an update; null on a fresh install (nothing "new" there) and once they were shown.
      */
-    suspend fun unseenNotes(): ReleaseNote? {
+    suspend fun unseenNotes(): List<ReleaseNote>? {
         val seen = prefs.values.first()[SEEN_KEY]
         if (seen == build.versionName) return null
-        val updated = seen != null || runCatching { context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }.getOrDefault(false)
-        val notes = currentNotes
-        if (!updated || notes == null) {
+        val updated = !seen.isNullOrBlank() || runCatching { context.packageManager.getPackageInfo(context.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }.getOrDefault(false)
+        val current = currentNotes
+        if (!updated || current == null) {
             markSeen()
             return null
         }
-        return notes
+        return ReleaseNotes.since(notes, current, seen)
     }
 
     suspend fun markSeen() = prefs.set(SEEN_KEY, build.versionName)

@@ -302,6 +302,45 @@ class ProductFeaturesTest {
         assertTrue("no version shows a rule", real.none { n -> n.lines.any { it.trim().matches(Regex("[-*_ ]{3,}")) } })
     }
 
+    /** ARC-03 (audit 9.5.0): updated across versions, «Що нового» shows each one since the last seen, newest first. */
+    @Test fun skippedVersionsAreShownToo() {
+        val notes = ReleaseNotes.parse("# FlaK 9.5.0\n- c\n# FlaK 9.4.0\n- b\n# FlaK 9.3.30\n- a\n# FlaK 9.3.28\n- old\n")
+        val current = notes.first()
+        assertEquals(listOf("FlaK 9.5.0", "FlaK 9.4.0", "FlaK 9.3.30"), ReleaseNotes.since(notes, current, "9.3.28").map { it.title })
+        assertEquals(listOf("FlaK 9.5.0"), ReleaseNotes.since(notes, current, "9.4.0").map { it.title })
+        assertEquals("an unknown seen version shows the installed one", listOf("FlaK 9.5.0"), ReleaseNotes.since(notes, current, "1.0").map { it.title })
+        assertEquals(listOf("FlaK 9.5.0"), ReleaseNotes.since(notes, current, null).map { it.title })
+    }
+
+    /** ARC-02 (audit 9.5.0): the notes come in the app's language; a version missing there stays in Ukrainian. */
+    @Test fun notesAreInTheAppsLanguage() {
+        val uk = ReleaseNotes.parse("# FlaK 2\n- нове\n# FlaK 1\n- старе\n")
+        val en = ReleaseNotes.parse("# FlaK 2\n- new\n")
+        assertEquals(listOf("new", "старе"), ReleaseNotes.merged(en, uk).map { it.items.single() })
+        assertEquals("release_notes.en.md", ReleaseNotes.asset("en"))
+        assertEquals(ReleaseNotes.ASSET, ReleaseNotes.asset("uk"))
+        val newest = java.io.File("../RELEASE_NOTES.md").readLines().first { it.startsWith("# ") }
+        listOf("en", "ru").forEach { lang ->
+            assertTrue("RELEASE_NOTES.$lang.md has \"$newest\"", java.io.File("../RELEASE_NOTES.$lang.md").readLines().any { it.trim() == newest })
+        }
+    }
+
+    /**
+     * ARC-01 (audit 9.5.0): the newest notes are for a user, in every language: sections, a short bold title per item, no code names
+     * (`CharacterWorld`, `movedFrom`), no wall of text.
+     */
+    @Test fun theNewestNotesReadAsNotesForAUser() {
+        listOf("RELEASE_NOTES.md", "RELEASE_NOTES.en.md", "RELEASE_NOTES.ru.md").forEach { name ->
+            val newest = ReleaseNotes.parse(java.io.File("../$name").readText()).first()
+            assertTrue("$name: sections", newest.rawLines.any { it.startsWith("### ") })
+            assertFalse("$name: no code names", newest.rawLines.any { it.contains('`') })
+            newest.rawLines.filter { it.startsWith("- ") }.forEach { item ->
+                assertTrue("$name: a bold title first: $item", item.startsWith("- **"))
+                assertTrue("$name: short: $item", item.length <= 300)
+            }
+        }
+    }
+
     @Test
     fun everyReleaseHasNotesAndAChangelogEntryForItsVersion() {
         val props = java.util.Properties().apply { java.io.File("../version.properties").inputStream().use { load(it) } }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -342,9 +344,9 @@ private fun AnnotatedString.Builder.appendNoteInlinePlainCode(segment: String, a
     }
 }
 
-/** Shown once after an update: the notes of the version that is now installed. */
+/** Shown once after an update: the notes of the version that is now installed, then those of the versions skipped, folded (ARC-03). */
 @Composable
-fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, onAll: () -> Unit) {
+fun WhatsNewDialog(notes: List<ReleaseNote>, version: String, onDismiss: () -> Unit, onAll: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.92f).heightIn(min = 240.dp, max = 640.dp).testTag("whats-new"),
@@ -369,7 +371,16 @@ fun WhatsNewDialog(note: ReleaseNote, version: String, onDismiss: () -> Unit, on
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 SelectionContainer(Modifier.weight(1f, fill = false)) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 14.dp)) {
-                        ReleaseNoteBody(note)
+                        ReleaseNoteBody(notes.first())
+                        notes.drop(1).forEach { earlier ->
+                            var open by remember(earlier.title) { mutableStateOf(false) }
+                            HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            TextButton({ open = !open }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                                Text(earlier.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                            }
+                            if (open) ReleaseNoteBody(earlier)
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))

@@ -15,6 +15,7 @@ import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import java.io.File
 import javax.inject.Inject
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -155,7 +156,7 @@ class CharacterFilesTest {
         val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         characters.save(dev.flak.ai.data.Character(id = "many-photos", name = "Оля"))
         kotlinx.coroutines.coroutineScope {
-            (1..5).map { n -> kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) { store.add("many-photos", "p$n.png", bytes, "image/png") } }.forEach { it.await() }
+            (1..5).map { n -> async(kotlinx.coroutines.Dispatchers.IO) { store.add("many-photos", "p$n.png", bytes, "image/png") } }.forEach { it.await() }
         }
         val refs = characters.references("many-photos")
         assertEquals(1, refs.count { it.role == "PRIMARY" })
