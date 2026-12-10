@@ -310,4 +310,19 @@ class SceneRestoreTest {
         assertNotNull("a photo was made", prompt)
         assertTrue(prompt, prompt!!.contains("годуєш качок"))
     }
+
+    /** PHO-05 (audit 9.5.0): a word of light or a thing in the turn does not override the light and the hands the brief wrote. */
+    @Test fun aPassingWordDoesNotOverrideTheBriefsLightOrHands() {
+        val c = chat()
+        val evening = ask(c, "Ти вранці обіцяла фото, скинь",
+            """{"photo_type":"PORTRAIT","taken_by":"UNSEEN","person":"a young adult woman","location":"her bedroom at night","lighting":"warm bedside lamp light","clothing":"an oversized grey t-shirt","posture":"sitting on the bed","composition":"a medium shot from the front"}""")
+        assertNotNull(evening)
+        assertTrue(evening, evening!!.contains("bedside lamp"))
+        assertFalse(evening, evening.contains("morning daylight"))
+        val tea = ask(c, "Скинь фото, поки телефон не сів",
+            """{"photo_type":"PORTRAIT","taken_by":"UNSEEN","person":"a young adult woman","location":"her kitchen","held_objects":"a cup of tea","clothing":"a soft beige sweater","posture":"leaning on the counter","composition":"a medium shot from the front"}""")
+        assertNotNull(tea)
+        assertTrue(tea, tea!!.contains("cup of tea"))
+        assertFalse(tea, Regex("(?i)holding (?:a |her )?phone").containsMatchIn(tea))
+    }
 }

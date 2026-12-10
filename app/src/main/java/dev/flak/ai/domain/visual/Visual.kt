@@ -1812,7 +1812,15 @@ constructor(
         // What the user's turn says of HER picture; their words about themselves are theirs (Speakers).
         val preserveSoftenedReplay = fromSnapshot && trace.afterRefusal && replay?.optJSONObject("providerPayload") == null
         val explicit = ExplicitAttributes.extract(Speakers.aboutCharacter(userText, Speakers.Speaker.USER))
-        val effectiveExplicit = if (preserveSoftenedReplay) explicit.copy(outfit = emptyList()) else explicit
+        // PHO-05 (audit 9.5.0): a word of light or a thing in the turn is only a fallback when this frame's scene says its own light and
+        // what is in her hands, having read those words. At 22:00 «Ти вранці обіцяла фото, скинь» made it «soft morning daylight» over the
+        // brief's bedside lamp and put the lamp in «Do not show»; «поки телефон не сів» put a phone in her hand.
+        val frameLight = update?.let { it.lighting.isNotBlank() || it.time.isNotBlank() } == true
+        val frameHeld = update?.heldObjects?.isNotBlank() == true
+        val effectiveExplicit = (if (preserveSoftenedReplay) explicit.copy(outfit = emptyList()) else explicit).let { e ->
+            if (!frameLight || e.lighting.isBlank()) e
+            else ExplicitAttributes.avoidFor(e.lighting).toSet().let { opposite -> e.copy(lighting = "", avoid = e.avoid.filterNot { it in opposite }) }
+        }.let { e -> if (frameHeld && e.props.isNotEmpty()) e.copy(props = emptyList()) else e }
         // The user named the clothes: those are the clothes, whatever the previous photo wore.
         // Pixel 10 rc.9: the scene brief chose CHANGE for a request that named the same sweater
         // and jeans as the previous photo, and the generator was told both «grey sweater, blue
