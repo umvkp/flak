@@ -222,7 +222,7 @@ object PhotoPromptAssembler {
     private val HANGING_WORD = Regex(
         "(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|their|its|from|by|is|are|was|were|coming|falling|illuminating|lighting|showing|casting|streaming|filtering|spilling|resting|leaning|sitting|standing|lying|wearing|holding|splayed|few|under|for|other|another|soft|slight|slightly|very|just|more|most|some|several|small|large|dark|warm|light|real|natural|one|two|both|each|this|that|these|those|still|already|nearly|almost|about|around|toward|towards|into|onto|over|between|through|across|along|behind|beside|against|such|likely)$"
     )
-    private val UNDRESSED = Regex("(?iu)^(none|nothing|bare)\\b|\\b(naked|nude|undressed|topless|no\\s+clothes|nothing\\s+on)\\b")
+    private val UNDRESSED = Regex("(?iu)^(none|nothing|bare)\\b|\\b(naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|undressed|topless|no\\s+clothes|nothing\\s+on)\\b")
     private val BRIEF_META_NOTE = Regex(
         "(?iu)\\b(?:user\\s+requests?(?:\\s+a\\s+(?:general|new)\\s+photo)?|in\\s+the\\s+process\\s+of\\s+being\\s+changed\\s+into|likely\\s+in\\s+motion|as\\s+requested)\\b[,;:\\s-]*"
     )
