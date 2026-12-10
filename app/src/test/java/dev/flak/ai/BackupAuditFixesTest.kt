@@ -102,6 +102,20 @@ class BackupAuditFixesTest {
         assertTrue(spec.description.contains("NEVER call proactively"))
     }
 
+    /** PHO-10 (audit 9.5.0): «nude» as a colour stays a colour; her dress is not undress, and a brick wall is not her skin. */
+    @Test fun nudeAsAColourIsNoUndress() {
+        val dressed = PoseWords.inCameraWords(JSONObject()
+            .put("clothing", "a black knee-length dress, nude tights and black heels")
+            .put("location", "a cafe with an exposed brick wall"))
+        assertEquals("a black knee-length dress, nude tights and black heels", dressed.getString("clothing"))
+        assertEquals("a cafe with an exposed brick wall", dressed.getString("location"))
+        assertFalse(dev.flak.ai.domain.character.BodyFrame.undressed("a black dress, nude tights, nude lipstick"))
+        assertFalse(dev.flak.ai.domain.character.isPrivateIntimateClothing("a nude-coloured slip dress"))
+        // The word of undress is still undress.
+        assertEquals("undressed under the blanket", PoseWords.inCameraWords(JSONObject().put("clothing", "nude under the blanket")).getString("clothing"))
+        assertTrue(dev.flak.ai.domain.character.BodyFrame.undressed("nude in the bath"))
+    }
+
     @Test fun poseWordsInCameraWordsRewritesTriggersAndKeepsVisibleScene() {
         val raw = JSONObject()
             .put("clothing", "naked under the running shower, towel removed")

@@ -1995,7 +1995,7 @@ private fun placeWords(location: String): Set<String> =
     }.filter { (it.length >= 4 || it in SHORT_PLACES) && it !in NOT_WHICH_PLACE }.toSet()
 
 private val PRIVATE_INTIMATE_CLOTHING_RX = Regex(
-    "(?iu)(?<![\\p{L}])(?:lingerie|panties|thong|briefs|bra|bralette|negligee|nightgown|babydoll|underwear|undressed|naked|nude|nothing\\s+on|no\\s+clothing|трусик\\p{L}*|стрінг\\p{L}*|білизн\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|без\\s+одяг\\p{L}*|гол[ао](?![\\p{L}]))(?![\\p{L}])"
+    "(?iu)(?<![\\p{L}])(?:lingerie|panties|thong|briefs|bra|bralette|negligee|nightgown|babydoll|underwear|undressed|naked|" + NUDE_WORD + "|nothing\\s+on|no\\s+clothing|трусик\\p{L}*|стрінг\\p{L}*|білизн\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|без\\s+одяг\\p{L}*|гол[ао](?![\\p{L}]))(?![\\p{L}])"
 )
 private val SWIMWEAR_RX = Regex("(?iu)(?<![\\p{L}])(?:bikini|swimsuit|swimwear|купальник\\p{L}*)(?![\\p{L}])")
 private val PUBLIC_PLACE_RX = Regex(

@@ -4,6 +4,14 @@ import dev.flak.ai.data.CharacterReference
 import dev.flak.ai.data.ReferenceTag
 
 /**
+ * PHO-10 (audit 9.5.0): «nude» as a word of undress, never the colour — «nude tights», «nude heels», «nude lipstick», «nude-coloured
+ * dress» were rewritten «undressed tights», a frame read as undressed, and her dress in a cafe became outerwear. For regex alternations.
+ */
+internal const val NUDE_WORD = "nude(?![\\s-]+(?:colou?r\\w*|tone\\w*|shade\\w*|tights|stockings|pantyhose|nylons|heels|pumps|shoes|sandals|flats|" +
+    "lipstick|lip\\w*|makeup|make-up|nail\\w*|polish|manicure|eyeshadow|palette|dress\\w*|top|slip|blouse|skirt|sweater|cardigan|trench|coat|knit|" +
+    "silk|satin|beige|pink|blush|bodysuit|leotard|bra|panties|lingerie|underwear)(?![\\p{L}]))"
+
+/**
  * IMG-147 (the user, 2026-11-15: «не прикріплюй зображувальні референси BODY та ANATOMY до звичайних одягнених і портретних кадрів»):
  * every enabled body reference went with every photo, a selfie in a t-shirt too. Seedream on OpenRouter checks the pictures it is
  * given: with an explicit anatomy reference beside her face a dressed selfie was refused in 3 s, 2 of 2, while the same prompt with
@@ -27,7 +35,7 @@ object BodyFrame {
             ")(?![\\p{L}])"
     )
     private val UNDRESSED = Regex(
-        "(?iu)(?<![\\p{L}])(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no bottoms?|no bra|no panties|no underwear|no clothing|no clothes|" +
+        "(?iu)(?<![\\p{L}])(undress\\w*|naked|" + NUDE_WORD + "|nudity|topless|bottomless|nothing on|no top|no bottoms?|no bra|no panties|no underwear|no clothing|no clothes|" +
             "without\\s+clothes|гола|голу|голі|голою|голая|голую|оголен\\p{L}*|обнажен\\p{L}*|без\\s+одягу|без\\s+одежды|без\\s+білизни|без\\s+трус\\p{L}*|без\\s+ліф\\p{L}*|" +
             "цицьк\\p{L}*|сиськ\\p{L}*|груди\\s+(?:голі|видно|без)|голої\\s+поп\\p{L}*|голу\\s+поп\\p{L}*|всю\\s+попу|поп\\p{L}*\\s+без|" +
             "bare (?:bottom|butt|buttocks|breasts?|chest|body|hips)|" +

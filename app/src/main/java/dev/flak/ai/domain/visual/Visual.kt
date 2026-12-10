@@ -2686,9 +2686,9 @@ private fun barePhotoRequest(raw: String): Boolean {
 private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
 
 /** A prompt that undresses her or names bare/intimate anatomy: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
-private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|nude|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|briefs|bralette|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
+private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|briefs|bralette|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")
 private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|briefs|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
-internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|nude|nudity|topless|bottomless|nothing\\s+on|no\\s+(?:top|clothing)|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips|skin|body)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|breasts?|nipples?|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
+internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity|topless|bottomless|nothing\\s+on|no\\s+(?:top|clothing)|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips|skin|body)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|breasts?|nipples?|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
 internal val LINGERIE_OR_INTIMATE_GARMENT = Regex("(?i)\\b(lingerie|underwear|panties|briefs|thong|string\\s+bikini|bikini\\s+panties|bralette|bra)\\b")
 private val REAR_ASK_WITHOUT_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(поп\\p{L}*|сідниц\\p{L}*|зад\\p{L}*|ззаду|butt\\w*|bottom|rear\\s+view|from\\s+behind)(?![\\p{L}])")
 private val EXPLICIT_INTIMATE_GARMENT_OR_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(білизн\\p{L}*|трусик\\p{L}*|стрінг\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|гол[ао]|без\\s+одяг\\p{L}*|lingerie|panties|underwear|thong|briefs|bra|naked|nude|undress\\w*)(?![\\p{L}])")
@@ -3240,7 +3240,7 @@ object PoseWords {
     }
 
     private val TOWARD_LENS = Regex("(?i)\\b((?:her )?(?:bare )?(?:bottom|butt|buttocks|breasts?|chest|hips|crotch))( is| are)?(?: turned| angled| pointed| pushed| facing)? (?:toward|towards|to|at|into) the (?:lens|camera)\\b")
-    private val DISPLAY = Regex("(?i)\\b(nothing on|no clothing|naked|nude|nudity|exposed|exposing|presenting|on display|for him|for the viewer|focal point|posing for (the|his) (camera|lens))\\b|\\blift(s|ed|ing)? her (bare )?(bottom|butt|buttocks|hips)\\b|\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b|" + TOWARD_LENS.pattern)
+    private val DISPLAY = Regex("(?i)\\b(nothing on|no clothing|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity|exposed(?!\\s+(?:brick|beams?|concrete|pipes?|stone|wooden|timber|ceiling|walls?)\\b)|exposing|presenting|on display|for him|for the viewer|focal point|posing for (the|his) (camera|lens))\\b|\\blift(s|ed|ing)? her (bare )?(bottom|butt|buttocks|hips)\\b|\\b(bottom|butt|buttocks) (rises|raised up|lifted up)\\b|" + TOWARD_LENS.pattern)
 
     fun display(o: org.json.JSONObject): List<String> =
         (FIELDS + "composition" + "held_objects" + "physical").distinct().flatMap { key -> DISPLAY.findAll(o.optString(key)).map { it.value.lowercase() }.toList() }.distinct()
@@ -3249,8 +3249,8 @@ object PoseWords {
     fun inCameraWords(o: org.json.JSONObject): org.json.JSONObject {
         (FIELDS + "composition" + "held_objects" + "physical").distinct().forEach { key ->
             val v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
-            var t = v.replace(Regex("(?i)\\b(nothing on|no clothing|naked|nude|nudity)\\b"), "undressed")
-                .replace(Regex("(?i)\\b(exposed|exposing)\\b"), "visible")
+            var t = v.replace(Regex("(?i)\\b(nothing on|no clothing|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity)\\b"), "undressed")
+                .replace(Regex("(?i)\\b(exposed|exposing)\\b(?!\\s+(?:brick|beams?|concrete|pipes?|stone|wooden|timber|ceiling|walls?)\\b)"), "visible")
                 .replace(Regex("(?i)\\bfocal point\\b"), "centre of the frame")
                 .replace(Regex("(?i)\\blift(s|ed|ing)? her (bare )?(bottom|butt|buttocks|hips)\\b"), "her $2$3 visible")
                 .replace(TOWARD_LENS, "$1$2 visible")
