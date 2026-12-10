@@ -1202,6 +1202,11 @@ data class PhotoContext(
     val check: (suspend (photo: String, face: String?, request: String) -> dev.flak.ai.domain.visual.PhotoVerdict?)? = null,
     /** Resolved target aspect ratio (`3:4`, `4:3`, `16:9`, `1:1`, etc.) carried from Visual into parameters and canvas. */
     val aspectRatio: String? = null,
+    /**
+     * PHO-07 (audit 9.5.0): the scene brief was asked and gave nothing. Seedream's short caption has no line for the user's words, so the
+     * photo then goes in the labelled layout with «Current request»; a paid photo without «як ти годуєш качок» had no ducks.
+     */
+    val briefFailed: Boolean = false,
 )
 
 /** Executes the character image action end-to-end with identity lock, continuity and metadata. */
@@ -1674,7 +1679,7 @@ constructor(
             age = dev.flak.ai.domain.visual.Signals.savedAge(character),
             presetStyle = presetStyle,
             aspectRatio = resolvedAspect,
-            compact = seedream,
+            compact = seedream && !context.briefFailed,
         )
         context.trace?.characterContext = true
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).

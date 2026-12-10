@@ -1675,6 +1675,8 @@ constructor(
         val briefAnyway = continueScene || timeGapEnded || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState
         val exchange = if (briefAnyway) conversation else conversation.takeUnless { TurnConstraints.aboutCharacter(Speakers.exchange(it)).isEmpty }.orEmpty()
         var source = "tool"
+        // PHO-07 (audit 9.5.0): the brief was asked for this photo and gave no scene (prose, a refusal, a broken answer).
+        var briefAsked = false
         var change = ""
         var shotRelation = routed.shotRelation
         var wardrobeRelation = if (shotRelation == ShotRelation.ANOTHER_FRAME) WardrobeRelation.FLEXIBLE else WardrobeRelation.KEEP
@@ -1725,6 +1727,7 @@ constructor(
                         (routed.takesUpOffer ?: barePhotoRequest(userText))) (mediaItem(scope, user) as? MediaItem.Offered)?.takeIf { it.held }?.scene.orEmpty() else ""
                     val c = async { if (toolArgs != null && userAction || toolArgs == null && (continueScene || timeGapEnded || !barePhotoRequest(userText) || !world.isEmpty || liveCharacterState || exchange.isNotBlank() || lookToTranslate || plan.isNotBlank()))
                         briefTarget?.let {
+                            briefAsked = true
                             val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
                             val recentSnapshots = visual.snapshots(scope.conversation.id, limit = 6).filter { s -> s.created > resetAt }
                             val priorExpressions = recentPhotoExpressions(
@@ -1776,7 +1779,7 @@ constructor(
                 ) shotRelation = compiled.shotRelation
                     compiled.wardrobeRelation?.let { wardrobeRelation = it }
                 } else {
-                    source = "fallback"
+                    source = if (briefAsked) "fallback_brief_failed" else "fallback"
                     update = null
                     change = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT) userText else ""
                     type = priorPhotoType ?: CharacterImagePromptCompiler.typeFor(userText)
@@ -1988,6 +1991,7 @@ constructor(
                         cast = cast,
                         check = if (userAction) photoCheck(character) else null,
                         aspectRatio = resolvedAspect,
+                        briefFailed = source == "fallback_brief_failed",
                     ),
             )
         if (outcome.images.isEmpty()) {

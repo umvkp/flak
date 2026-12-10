@@ -300,4 +300,14 @@ class SceneRestoreTest {
         "Скинь у майці фото з балкона",
         """{"photo_type":"PORTRAIT","taken_by":"UNSEEN","person":"a young adult woman","location":"her balcony in the evening, the city lights below","clothing":"a white ribbed cotton camisole and denim shorts","activity":"leaning on the balcony rail","posture":"leaning forward on the rail, looking at the camera","composition":"a medium shot from the front at her eye level"}""",
         listOf("a white ribbed cotton camisole and denim shorts", "leaning forward on the rail"), View.NOT_FRONT_CAMERA))
+
+    /**
+     * PHO-07 (audit 9.5.0): the brief answered in prose and gave no scene; Seedream's short caption has no line for the user's words,
+     * so the photo goes in the labelled layout with them — a paid photo of «як ти годуєш качок» without the ducks is no answer.
+     */
+    @Test fun aBriefThatGaveNoSceneStillSendsTheUsersWords() {
+        val prompt = ask(chat(), "Скинь фото, як ти годуєш качок", "I can't help with that.")
+        assertNotNull("a photo was made", prompt)
+        assertTrue(prompt, prompt!!.contains("годуєш качок"))
+    }
 }
