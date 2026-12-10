@@ -120,6 +120,31 @@ class TimeAwarenessTest {
         assertFalse(next, next.contains("This reply ends a pause of hours"))
     }
 
+    /**
+     * CHR-42: the first reply of a new chat is told she is in the middle of her day — the owner's new chat at 16:20 opened with
+     * «щойно прокинулася і про тебе думаю».
+     */
+    @Test fun aNewChatIsToldSheIsInTheMiddleOfHerDay() {
+        say(chat, "user", "Привіт", now - 10_000)
+        val system = assemble(chat).system
+        assertTrue(system, system.contains("This reply opens a new chat"))
+        assertTrue(system, system.contains("No stock opener"))
+    }
+
+    /**
+     * A scene of no known time, stored by an older version (updated 0), is from before the night: the owner's existing chat, updated
+     * to 9.5.1, answered «привіт» at 16:20 with «я сплю».
+     */
+    @Test fun aSceneOfNoKnownTimeIsOlderThanTheNight() {
+        val asleep = dev.flak.ai.domain.context.CharacterWorld(characterLocation = "у ліжку", characterActivity = "спить")
+        val morning = asleep.forChat(now - 13 * hour, now)
+        assertEquals("", morning.characterActivity)
+        assertEquals("у ліжку", morning.characterLocation)
+        assertTrue(morning.pausedHours > 0)
+        assertEquals("no pause: kept", "спить", asleep.forChat(0, now).characterActivity)
+        assertTrue("a clear drops it", asleep.sinceClear(now - hour).isEmpty)
+    }
+
     /** Agents and the main chat get the same compact local time, right before the message, never in the stable prefix. */
     @Test fun anAgentAndTheMainChatKnowTheLocalTime() {
         val agent = Agent(id = "time-agent", name = "Марк", instruction = "You are an assistant.").also { runBlocking { dao.save(it) } }

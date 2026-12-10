@@ -6,6 +6,8 @@
 - **She lives her own hours.** When you come back after a few hours, she may mention something of hers in passing — "just got home from work", "only just woke up" — like a real person, never a report.
 
 ### Fixed
+- **No stock openers.** In a new chat during the day she no longer "just woke up and was thinking about you" — she is in the middle of her day.
+- **Existing chats.** After the update, an old night scene ("I'm asleep") no longer carries into the day.
 - **Research.** After a stop, no source is left "being read".
 
 # FlaK 9.5.1

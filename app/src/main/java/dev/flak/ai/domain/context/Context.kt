@@ -744,9 +744,10 @@ class CharacterContextProvider @Inject constructor(
                     // CHR-42 (TIME-U2; the owner, 2026-12-10: «Вона згадує це по-людськи, коли доречно («щойно з роботи, втомилася»), а не
                     // звітує щоразу»): the reply that ends a pause of hours may touch, in passing, what her own hours were — never a report.
                     // Only on that reply; the next ones are not told again, so it is never said twice.
-                    if (person && scope.conversation.kind != ConversationType.ROOM && request.previousAt > 0 &&
-                        request.now - request.previousAt >= dev.flak.ai.domain.character.HISTORY_GAP_MS)
-                        append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.afterPause(c.name))
+                    // The first reply of a new chat too (the owner, 9.5.1, a new chat at 16:20: «щойно прокинулася і про тебе думаю»).
+                    if (person && scope.conversation.kind != ConversationType.ROOM &&
+                        (request.previousAt <= 0 || request.now - request.previousAt >= dev.flak.ai.domain.character.HISTORY_GAP_MS))
+                        append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.afterPause(c.name, opensChat = request.previousAt <= 0))
                     // Positions carried over from earlier turns: the reply starts from them, not from the
                     // persona card alone. Only this chat's and those the character holds in every chat
                     // (StanceBook.visible). Said as what they are, read from earlier replies: the old

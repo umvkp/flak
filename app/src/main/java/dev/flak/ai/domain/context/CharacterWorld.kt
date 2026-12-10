@@ -111,7 +111,7 @@ data class CharacterWorld(
      * brief. Before, a scene focus («догляд за попою і плани на посуд») travelled for 24 hours whatever the pause.
      */
     fun afterPause(lastMessageAt: Long, now: Long): CharacterWorld =
-        if (lastMessageAt <= 0 || now - lastMessageAt < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated !in 1..lastMessageAt) this
+        if (isEmpty || lastMessageAt <= 0 || now - lastMessageAt < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated > lastMessageAt) this
         else copy(characterClothing = "", characterClothingAt = 0L, characterActivity = "", present = "", pausedHours = ((now - lastMessageAt) / 3_600_000L).toInt())
 
     /**
@@ -120,7 +120,7 @@ data class CharacterWorld(
      * cleared at 17:59 while the afternoon's scene had Oleh at work; at 18:08 she said «ти на роботі залипаєш» and then called the
      * scene they had just played «свої фантазії».
      */
-    fun sinceClear(clearedAt: Long): CharacterWorld = if (updated in 1 until clearedAt) CharacterWorld() else this
+    fun sinceClear(clearedAt: Long): CharacterWorld = if (clearedAt > 0 && updated < clearedAt) CharacterWorld() else this
 
     /** «Now» after the last clear, next to her photo delivered at [photoAt] and after a pause since [lastMessageAt]. */
     fun now(photoAt: Long, lastMessageAt: Long, now: Long, clearedAt: Long = 0): CharacterWorld = sinceClear(clearedAt).since(photoAt).afterPause(lastMessageAt, now)
@@ -131,8 +131,10 @@ data class CharacterWorld(
      * [afterPause] took for newer than the pause, and on every line after the first of the morning, where [afterPause] saw no pause at
      * all (KON-01; the owner, 2026-12-09: «йду спати» in the evening, «привіт» in the morning, and she said good night).
      */
+    // A scene of no known time (updated 0: stored by a version before the scene kept its time) is older than any pause or clear: an
+    // existing chat kept «she is asleep» of a night long gone after the update (the owner, 9.5.1, 2026-12-10, «привіт» at 16:20).
     fun afterLatestPause(pauseStart: Long, pauseEnd: Long): CharacterWorld =
-        if (pauseStart <= 0 || pauseEnd - pauseStart < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated !in 1 until pauseEnd) this
+        if (isEmpty || pauseStart <= 0 || pauseEnd - pauseStart < dev.flak.ai.domain.character.HISTORY_GAP_MS || updated >= pauseEnd) this
         else copy(characterClothing = "", characterClothingAt = 0L, characterActivity = "", present = "", pausedHours = ((pauseEnd - pauseStart) / 3_600_000L).toInt())
 
     /** Text-chat «now»: preserves location, clothing and activity across delivered photos until a pause or transition changes them. */
