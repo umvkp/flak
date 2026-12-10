@@ -1,3 +1,20 @@
+# FlaK 9.5.1
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **She keeps track of time.** After a night, "hi" is the morning, not yesterday's "good night" going on; after you say you are leaving, she is no longer with you.
+- **More natural conversation.** Her own style and reply length come first, a quarrel does not turn into a scene, and making up really closes a hurt.
+- **Photos follow your words.** "Just not in the kitchen", "not at night", "cooking dinner in the kitchen", "together with a friend" — the photo shows what was said.
+- **"What's new" in your language.** In English, Ukrainian or Russian, with every version you skipped.
+
+### Fixed
+- **Backups and data.** Restoring keeps media and settings; with the app lock on, notifications show nothing of her.
+- **Character photos.** Freckles stay, "nude" is a colour, taking off a jacket keeps the jeans, a missing reference file no longer blocks every photo.
+- **Chat and voice.** Drafts, edits and long replies are not lost; reading aloud stops with the chat.
+- **Agents and research.** A task that could not run says why; a report keeps your own sources.
+- **Video.** Her face for a video is chosen by the same rules as for a photo.
+
 # FlaK 9.5.0
 
 > Your AI. Your rules. Your freedom.

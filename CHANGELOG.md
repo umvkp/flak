@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.5.1]
+
+### Fixed & Changed
+- Fixed the findings of the 9.5.0 audit (phases 0-4): backup/restore and data safety (DAT, Z1), chat input, voice, engine, network and protocol (CVM, ENG, NET, Z2), character continuity, time and psychology (KON, PSY, RTE-03..05), background agents, research and device actions (BGA, Z5), settings and screens (SCR, UIR), context assembly (Z4), routing (RTE-06/07/12).
+- Photo pipeline fixes under the owner's photo-freeze permission of 2026-12-08, one commit each: RTE-09, RTE-10, Z3-07, PHO-01..16; video references chosen by the photo rules (Z3-04, the owner's decision of 2026-12-10).
+- «Що нового» in the app's language (RELEASE_NOTES.en.md, RELEASE_NOTES.ru.md) with every skipped version (ARC-01..03); docs/BEHAVIOR_CONTRACTS.md generated from tests and main code by scripts/behavior_contracts.py (ARC-07).
+
 ## [9.5.0]
 
 ### Fixed & Changed
