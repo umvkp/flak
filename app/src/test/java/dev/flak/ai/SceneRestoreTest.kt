@@ -325,4 +325,12 @@ class SceneRestoreTest {
         assertTrue(tea, tea!!.contains("cup of tea"))
         assertFalse(tea, Regex("(?i)holding (?:a |her )?phone").containsMatchIn(tea))
     }
+
+    /** PHO-01 (audit 9.5.0): a room the user names is the place; the brief's action there stays her action. */
+    @Test fun aNamedRoomKeepsTheBriefsAction() {
+        val prompt = ask(chat(), "Скинь фото, як ти готуєш вечерю на кухні",
+            """{"photo_type":"PORTRAIT","taken_by":"UNSEEN","person":"a young adult woman","location":"her small kitchen in the evening","activity":"stirring a pot of soup at the stove","posture":"standing, weight on one hip","held_objects":"a wooden spoon","clothing":"a soft beige sweater","composition":"a medium shot from the side"}""")
+        assertNotNull(prompt)
+        assertTrue(prompt, prompt!!.contains("stirring a pot of soup"))
+    }
 }

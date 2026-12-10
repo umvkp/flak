@@ -1387,6 +1387,11 @@ constructor(
         var photoRequest = request
         if (lock != null) {
             val fromLock = { key: String -> lock.sources[key] == "user" || lock.sources[key] == "reference" }
+            // PHO-01 (audit 9.5.0): a room the user names («як ти готуєш вечерю на кухні») is the place, not her action. The brief's own
+            // action («stirring a pot of soup at the stove») gave way to her pose and her spoon: she just stood in the right kitchen.
+            // Her pose and props make the action only for a reference photo's scene or pose, or when this frame has no action of its own.
+            val lockAction = (lock.sources["scene"] == "reference" || lock.sources["pose"] == "reference" ||
+                (fromLock("scene") || fromLock("pose")) && scene.action.isBlank())
             scene =
                 scene.copy(
                     clothing = lock.outfit.ifBlank { scene.clothing },
@@ -1395,9 +1400,9 @@ constructor(
                     time = if (fromLock("lighting")) "" else scene.time,
                     posture = lock.pose.ifBlank { scene.posture },
                     heldObjects = lock.props.ifBlank { scene.heldObjects },
-                    action = if (fromLock("scene") || fromLock("pose")) listOf(lock.pose, lock.props.takeIf { it.isNotBlank() }?.let { "with $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" ").ifBlank { "a casual moment" } else scene.action,
+                    action = if (lockAction) listOf(lock.pose, lock.props.takeIf { it.isNotBlank() }?.let { "with $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" ").ifBlank { "a casual moment" } else scene.action,
                 )
-            if (fromLock("scene") || fromLock("pose")) photoRequest = request.copy(scene = scene.action)
+            if (lockAction) photoRequest = request.copy(scene = scene.action)
         }
         // IMG-117: at another place the previous one's light, action and things around her stay behind; the photo is a new scene there.
         val moved = !context.freshScene && scene.movedFrom(carried)
