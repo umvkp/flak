@@ -220,7 +220,7 @@ object PhotoPromptAssembler {
         spec.natural && spec.presetStyle == null && RequestedStyle.words(spec.style) == null && spec.style !in setOf("CINEMATIC", "EDITORIAL")
 
     private val HANGING_WORD = Regex(
-        "(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|their|its|from|by|is|are|was|were|coming|falling|illuminating|lighting|showing|casting|streaming|filtering|spilling|resting|leaning|sitting|standing|lying|wearing|holding|splayed|few|under|for|other|another|soft|slight|slightly|very|just|more|most|some|several|small|large|dark|warm|light|real|natural|one|two|both|each|this|that|these|those|still|already|nearly|almost|about|around|toward|towards|into|onto|over|between|through|across|along|behind|beside|against|such|likely)$"
+        "(?iu)\\s+(the|a|an|of|and|with|to|in|on|at|her|his|their|its|from|by|is|are|was|were|coming|falling|illuminating|lighting|showing|casting|streaming|filtering|spilling|resting|leaning|sitting|standing|lying|wearing|holding|splayed|few|under|for|other|another|soft|slight|slightly|very|just|more|most|some|several|small|large|dark|warm|light|real|natural|one|two|both|each|this|that|these|those|still|already|nearly|almost|about|around|toward|towards|into|onto|over|between|through|across|along|behind|beside|against|such|likely|while|as|when|where|which|who|but|or)$"
     )
     private val UNDRESSED = Regex("(?iu)^(none|nothing|bare)\\b|\\b(naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|undressed|topless|no\\s+clothes|nothing\\s+on)\\b")
     private val BRIEF_META_NOTE = Regex(
@@ -251,8 +251,12 @@ object PhotoPromptAssembler {
         } else {
             taken.joinToString(" ").trimEnd(',', ' ')
         }
-        // «parked cars and wet» — a cut inside an «and» pair keeps only its first part.
-        Regex("(?iu)\\s+and\\s+[^,]*$").find(cut)?.let { m -> if (m.range.first > 0) cut = cut.substring(0, m.range.first) }
+        // «parked cars and wet» — a cut inside an «and» pair keeps only its first part. PHO-11 (audit 9.5.0): only when the pair starts
+        // late in the limit; «standing at the stove and stirring a pot of borscht with a wooden spoon while …» was cut to «standing at
+        // the stove», her action gone.
+        Regex("(?iu)\\s+and\\s+[^,]*$").find(cut)?.let { m ->
+            if (m.range.first > 0 && cut.substring(0, m.range.first).split(Regex("\\s+")).size >= (words * 3) / 5) cut = cut.substring(0, m.range.first)
+        }
         while (HANGING_WORD.containsMatchIn(cut)) cut = cut.replace(HANGING_WORD, "").trimEnd(',', ' ')
         return cut
     }

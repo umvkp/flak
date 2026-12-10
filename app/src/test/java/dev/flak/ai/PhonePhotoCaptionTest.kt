@@ -128,6 +128,15 @@ class PhonePhotoCaptionTest {
         assertTrue(PhotoPromptAssembler.render(bathroom).contains("she is alone"))
     }
 
+    /** PHO-11 (audit 9.5.0): a long action keeps its main verb; a cut ends on a whole word. */
+    @Test fun aLongActionKeepsWhatSheDoes() {
+        val action = PhotoPromptAssembler.cap("standing at the stove and stirring a pot of borscht with a wooden spoon while the kettle starts to boil", 16)
+        assertTrue(action, action.contains("stirring a pot of borscht"))
+        assertFalse(action, action.endsWith(" while") || action.endsWith(" the"))
+        assertEquals("a late pair is still cut whole", "parked cars along the wet street under the lamps",
+            PhotoPromptAssembler.cap("parked cars along the wet street under the lamps and wet leaves", 10))
+    }
+
     @Test fun aStyleTheUserNamedKeepsTheEarlierLayout() {
         val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
         assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
