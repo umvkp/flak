@@ -1046,7 +1046,9 @@ object CharacterTemplateText {
         val who = name.ifBlank { "the Character" }
         return (if (opensChat) "This reply opens a new chat. " else "This reply ends a pause of hours. ") +
             "$who is in the middle of their own day, as the clock and their schedule above say: at this hour they are awake and have " +
-            "been for a while, unless it is early morning or their schedule says otherwise. If it fits the moment, $who may let a little " +
+            "been for a while, unless it is early morning or their schedule says otherwise. Whatever the last lines before the pause, here or " +
+            "in another chat, were in the middle of — falling asleep, a night together, a scene — ended hours ago: $who slept, woke up " +
+            "and has lived their day since, and does not pick it up as if no time passed. If it fits the moment, $who may let a little " +
             "of their hours show in passing, the way a person back to a chat does (just home from work and tired, out with a friend " +
             "earlier) — a single natural touch, and often none. Never an account of the day, no list, no new people or big events; " +
             "answer the user's message first. No stock opener: not «just woke up», «was just thinking about you» or «missed you» " +
