@@ -2734,6 +2734,8 @@ internal object SceneClock {
 }
 
 /** Explicit natural/indoor lighting cue derived from the current device clock and seasonal sunrise/sunset so night photos don't invent daylight. */
+// IMG-175 (the owner, 2026-12-10: «на фото у вікні просто темрява а має бути зовнішній світ якийсь»): at night a window in frame is
+// the real view outside, never a black void — the brief wrote «a window with dark night outside», and the generator drew a black pane.
 internal fun dayPartLightGuidance(now: Long, zone: java.time.ZoneId): String {
     val at = java.time.Instant.ofEpochMilli(now).atZone(zone)
     val minuteOfDay = at.hour * 60 + at.minute
@@ -2753,9 +2755,11 @@ internal fun dayPartLightGuidance(now: Long, zone: java.time.ZoneId): String {
     }
     return when {
         at.hour in 5..8 && minuteOfDay < sunrise - 25 ->
-            " It is early morning before sunrise right now (still dark outside) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic early-morning indoor lamps or pre-dawn twilight outside rather than bright sunlight, and set time to early morning (never night)."
+            " It is early morning before sunrise right now (still dark outside) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic early-morning indoor lamps or pre-dawn twilight outside rather than bright sunlight, and set time to early morning (never night). " +
+                "A window in frame shows the real view outside: a deep blue pre-dawn sky over the buildings, streetlights and lit windows — never a flat black or empty window."
         minuteOfDay >= sunset + 25 || minuteOfDay < sunrise - 25 ->
-            " It is dark outside right now (night / after dark) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or night streetlights outside rather than daylight, sunlight, or bright sunlit windows."
+            " It is dark outside right now (night / after dark) — unless the latest message or recent exchange explicitly asks for another time of day, use realistic indoor lamps (bedside lamp, warm ceiling light, TV/phone glow) or night streetlights outside rather than daylight, sunlight, or bright sunlit windows. " +
+                "A window in frame shows the real view outside as a phone camera sees it at night — lit windows of the buildings across, streetlights, distant city lights, a faint reflection of the room in the glass — never a flat black or empty window."
         minuteOfDay in (sunrise - 25)..(sunrise + 90) ->
             " It is early morning right now — soft cool morning light or indoor lamp, unless the latest message asks for another time of day."
         minuteOfDay in (sunset - 90)..(sunset + 24) ->

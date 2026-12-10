@@ -42,3 +42,9 @@ A failing fingerprint is never fixed by copying the new value without permission
 | Date | Version | Fingerprint | Scope |
 | --- | --- | --- | --- |
 | 2026-12-06 | 9.5.0 | `5339abfa4fa16ca1cce94317ed953752c53e5ceba1258fcbc0a8e2fcfc699ddd` | The state the 9.5.0 audit started from |
+
+## Permitted changes with the same fingerprint
+
+| Date | ID | Owner's words | Change |
+| --- | --- | --- | --- |
+| 2026-12-10 | IMG-175 | «на фото у вікні просто темрява а має бути зовнішній світ якийсь» | At night and before dawn the brief is told that a window in frame shows the real view outside (lit windows across, streetlights, city lights, a faint reflection), never a black pane. Daytime text unchanged. |

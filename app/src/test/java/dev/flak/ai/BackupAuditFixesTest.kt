@@ -212,6 +212,17 @@ class BackupAuditFixesTest {
         assertTrue(dayPartLightGuidance(juneLateAfternoonMs, zone).contains("daytime"))
     }
 
+    /** IMG-175 (the owner, 2026-12-10): at night a window in her photo is the real view outside, never a black pane; daytime is unchanged. */
+    @Test fun aNightWindowShowsTheWorldOutside() {
+        val zone = ZoneId.of("Europe/Kyiv")
+        val night = dayPartLightGuidance(ZonedDateTime.of(2026, 12, 10, 21, 0, 0, 0, zone).toInstant().toEpochMilli(), zone)
+        assertTrue(night, night.contains("real view outside") && night.contains("never a flat black or empty window"))
+        val preDawn = dayPartLightGuidance(ZonedDateTime.of(2026, 12, 10, 6, 30, 0, 0, zone).toInstant().toEpochMilli(), zone)
+        assertTrue(preDawn, preDawn.contains("real view outside"))
+        val noon = dayPartLightGuidance(ZonedDateTime.of(2026, 12, 10, 13, 0, 0, 0, zone).toInstant().toEpochMilli(), zone)
+        assertFalse(noon, noon.contains("window in frame"))
+    }
+
     @Test fun referenceModesIsolateTryOnOutfitAndPoseFromStudioOrDaylight() {
         assertEquals(listOf(ReferenceRole.OUTFIT), ReferenceModes.of("Вдягни цю", characterHasOwnReferences = true))
         assertEquals(listOf(ReferenceRole.OUTFIT), ReferenceModes.of("Оця дашуль. Я цю хочу", characterHasOwnReferences = true))
