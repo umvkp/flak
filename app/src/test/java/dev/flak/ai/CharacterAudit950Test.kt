@@ -175,6 +175,23 @@ class CharacterAudit950Test {
         assertEquals("Outfit continuity moment window is 30 min", 30 * 60_000L, OutfitContinuity.MOMENT_WINDOW_MS)
     }
 
+    /** PHO-04 (audit 9.5.0): taking out people nobody asked for keeps her place, her action and her clothes. */
+    @Test fun withoutOthersKeepsHerPlaceActionAndClothes() {
+        val home = PoseWords.withoutOthers(JSONObject().put("location", "the user's kitchen").put("others_in_frame", "Oleh"), "Dasha")
+        assertEquals("the kitchen", home.optString("location"))
+        assertEquals("inside the car at night", PoseWords.withoutOthers(JSONObject().put("location", "inside his car at night"), "Dasha").optString("location"))
+        val evening = JSONObject().put("activity", "watching Netflix under a blanket").put("clothing", "red Christmas pajamas")
+            .put("location", "living room, a Christmas tree by the window").put("held_objects", "decorating the Christmas tree")
+        assertFalse(PoseWords.namesSomeone(JSONObject(evening.toString()), "Dasha"))
+        val kept = PoseWords.withoutOthers(evening, "Dasha")
+        assertEquals("watching Netflix under a blanket", kept.optString("activity"))
+        assertEquals("red Christmas pajamas", kept.optString("clothing"))
+        assertEquals("living room, a Christmas tree by the window", kept.optString("location"))
+        assertEquals("decorating the Christmas tree", kept.optString("held_objects"))
+        // Someone she holds is still someone.
+        assertFalse(PoseWords.withoutOthers(JSONObject().put("activity", "on the couch, cuddling Oleh"), "Dasha").optString("activity").contains("Oleh"))
+    }
+
     @Test fun contextAndPoseWordsPreserveAddressableWarmthAndStopFalseUndressedState() {
         val json = JSONObject().put("emotional", "warm teasing gaze for him").put("activity", "leaning for the viewer")
         val cleaned = PoseWords.inCameraWords(PoseWords.withoutOthers(json, "Dasha"))

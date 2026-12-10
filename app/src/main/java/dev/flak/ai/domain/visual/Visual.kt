@@ -3170,12 +3170,26 @@ object PoseWords {
                 val follower = value.substring((m.range.last + 1).coerceAtMost(value.length))
                 val isBrandPair = (base.equals("levi", ignoreCase = true) && LEVI_FOLLOWERS.containsMatchIn(follower)) ||
                     BRAND_PAIR_FOLLOWERS.containsMatchIn(follower)
-                if (base.lowercase() in NON_PERSON_PROPER_NOUNS || isBrandPair || (!possessive && NON_PERSON_FOLLOWERS.containsMatchIn(follower))) null
+                // PHO-04 (audit 9.5.0): a capital after a small letter is a person only as an owner («Maks's hoodie») or after a word of
+                // contact («hugging Maksym», «close to Oleh») and not as a modifier («Christmas tree»); «watching Netflix under a blanket»,
+                // «decorating the Christmas tree» and «red Christmas pajamas» lost their whole clause.
+                val contact = CONTACT_BEFORE.containsMatchIn(value.substring(0, m.range.first).takeLast(32))
+                val modifier = Regex("^\\s+(\\p{Ll}+)").find(follower)?.groupValues?.get(1)?.let { it !in AFTER_A_PERSON } == true
+                if (base.lowercase() in NON_PERSON_PROPER_NOUNS || isBrandPair || (!possessive && NON_PERSON_FOLLOWERS.containsMatchIn(follower)) ||
+                    (!possessive && (!contact || modifier))) null
                 else raw
             }
         }
         return (listed + named).map { it.removeSuffix("'s").removeSuffix("’s") }.filter { it.length > 1 && !hers(it, character) }.toSet()
     }
+
+    private val CONTACT_BEFORE = Regex(
+        "(?i)(?:\\bwith|\\bbeside|\\bnext\\s+to|\\bclose\\s+to|\\bnear|\\bbehind|\\bbetween|\\band|\\bagainst|\\bhugg\\w*|\\bhold\\w*|\\bkiss\\w*|" +
+            "\\bcuddl\\w*|\\bembrac\\w*|\\bsnuggl\\w*|\\bkiss\\w*|\\b(?:talk|whisper|smil|look|glanc|wav|lean|turn|cling|press|lying|sitting|standing)\\w*\\s+(?:to|at|toward|towards|against|on|beside|next\\s+to|with))\\s+$"
+    )
+    private val AFTER_A_PERSON = setOf("on", "in", "at", "by", "and", "while", "who", "as", "from", "near", "under", "behind", "beside", "next",
+        "close", "to", "for", "with", "after", "before", "in", "into", "onto", "over", "across", "around", "holding", "hugging", "kissing", "smiling",
+        "laughing", "looking", "sitting", "standing", "lying", "leaning")
 
     private fun namesSomeone(clause: String, names: Set<String>) =
         SOMEONE.containsMatchIn(clause) || names.any { n -> Regex("(?<![\\p{L}])" + Regex.escape(n) + "(?![\\p{L}])").containsMatchIn(clause) }
@@ -3199,6 +3213,9 @@ object PoseWords {
             var v = o.optString(key).takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
             if (key == "clothing")
                 v = (names.map { Regex.escape(it) + "['’]s" } + "his").fold(v) { acc, who -> acc.replace(Regex("(?i)(?<![\\p{L}])$who(?=\\s)"), "a") }
+            // PHO-04: a place keeps itself without its owner — «the user's kitchen» and «inside his car» were emptied whole.
+            if (key == "location")
+                v = (names.map { Regex.escape(it) + "['’]s" } + "the user['’]s" + "his").fold(v) { acc, who -> acc.replace(Regex("(?i)(?<![\\p{L}])$who(?=\\s)"), "the") }
             if (key != "emotional") {
                 v = v.replace(Regex("(?i)\\s*\\bfor\\s+(?:him|the\\s+user)\\b"), "")
                 val t = Regex("[^,;]+[,;]?").findAll(v).map { it.value }.filterNot { namesSomeone(it, names) }.joinToString("").trim().trimEnd(',', ';').trim()
