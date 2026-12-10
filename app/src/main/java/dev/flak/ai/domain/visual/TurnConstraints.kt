@@ -22,9 +22,12 @@ data class TurnConstraints(private val explicit: ExplicitAttributes.Found) {
     }
 
     fun scene(old: VisualScene): VisualScene {
-        val placeChanged = explicit.scene.isNotBlank() && !old.location.contains(explicit.scene, ignoreCase = true)
+        // PHO-01 (audit 9.5.0): «на кухні» and the brief's «her small kitchen in the evening» are one place (IMG-117): its look and her
+        // action there stay; a bare «home kitchen» erased «stirring a pot of soup at the stove».
+        val samePlace = explicit.scene.isNotBlank() && SameThing.covers(explicit.scene, old.location)
+        val placeChanged = explicit.scene.isNotBlank() && !old.location.contains(explicit.scene, ignoreCase = true) && !samePlace
         return old.copy(
-            location = explicit.scene.ifBlank { old.location.takeUnless(::rejected).orEmpty() },
+            location = if (samePlace) old.location else explicit.scene.ifBlank { old.location.takeUnless(::rejected).orEmpty() },
             clothing = explicit.outfit.joinToString(", ").ifBlank { old.clothing.takeUnless(::rejected).orEmpty() },
             lighting = explicit.lighting.ifBlank { old.lighting.takeUnless(::rejected).orEmpty() },
             heldObjects = explicit.props.joinToString(", ").ifBlank { old.heldObjects.takeUnless(::rejected).orEmpty() },
