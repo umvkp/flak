@@ -362,8 +362,17 @@ object ExplicitAttributes {
             }
         }
         fun first(list: List<Term>): Term? = list.firstOrNull { it.pattern.containsMatchIn(text) }
-        val s = first(scenes)?.also { avoid += it.avoid }
-        val l = first(light)?.also { avoid += it.avoid }
+        // RTE-09 (audit 9.5.0): «Скинь фото, тільки не на кухні», «не вночі» — a place or a light the user says no to is avoided, never
+        // the frame's place or light; it was set as the place and replaced the one the brief had chosen.
+        fun unnegated(list: List<Term>): Term? {
+            for (t in list) {
+                val m = t.pattern.find(text) ?: continue
+                if (negation.containsMatchIn(text.substring(0, m.range.first).takeLast(28))) avoid += t.value else return t
+            }
+            return null
+        }
+        val s = unnegated(scenes)?.also { avoid += it.avoid }
+        val l = unnegated(light)?.also { avoid += it.avoid }
         val f = first(framing)?.also { avoid += it.avoid }
         val p = props.mapNotNull { term ->
             val match = term.pattern.find(text) ?: return@mapNotNull null

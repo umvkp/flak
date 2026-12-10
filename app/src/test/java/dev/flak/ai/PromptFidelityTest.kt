@@ -17,6 +17,25 @@ import org.junit.Test
 class PromptFidelityTest {
     private val adult = Signals(adultStated = true, minorPossible = false, explicitContent = false)
 
+    /** RTE-09 (audit 9.5.0): a place or light the user says no to is avoided, never set as the frame's place or light. */
+    @Test
+    fun aPlaceOrLightTheUserSaysNoToIsNotTheFrames() {
+        listOf("Скинь фото, тільки не на кухні" to "home kitchen", "Фото не в спальні" to "bedroom", "Скинь фото не на дивані" to "on the couch").forEach { (text, place) ->
+            val f = ExplicitAttributes.extract(text)
+            assertEquals(text, "", f.scene)
+            assertTrue("$text: ${f.avoid}", place in f.avoid)
+        }
+        val night = ExplicitAttributes.extract("Скинь фото, але не вночі")
+        assertEquals("", night.lighting)
+        assertTrue(night.avoid.toString(), "night" in night.avoid)
+        val other = ExplicitAttributes.extract("Скинь фото не на кухні, а у спальні")
+        assertEquals("bedroom", other.scene)
+        assertTrue("home kitchen" in other.avoid)
+        assertEquals("a place said plainly stays", "home kitchen", ExplicitAttributes.extract("Ні, на кухні").scene)
+        val kept = dev.flak.ai.domain.visual.TurnConstraints.from("Скинь фото, тільки не на кухні").scene(dev.flak.ai.domain.character.VisualScene(location = "her bedroom"))
+        assertEquals("the brief's own place stays", "her bedroom", kept.location)
+    }
+
     @Test
     fun explicitAttributesAreReadFromTheLatestRequest() {
         val f = ExplicitAttributes.extract("зроби фото у білій майці і шортах на кухні вранці, з чашкою, по пояс")
