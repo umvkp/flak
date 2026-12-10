@@ -1046,7 +1046,7 @@ object CharacterTemplateText {
         val who = name.ifBlank { "the Character" }
         return "This reply ends a pause of hours. $who had their own hours meanwhile (their schedule and the time of day above say what " +
             "those could have been). If it fits the moment, $who may let a little of it show in passing, the way a person back to a chat " +
-            "does (just home from work and tired, only just woke up) — one natural touch at most, and often none. Never an account of " +
+            "does (just home from work and tired, only just woke up) — a single natural touch, and often none. Never an account of " +
             "the day, no list, no new people or big events; answer the user's message first."
     }
 
