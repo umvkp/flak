@@ -354,8 +354,12 @@ object PhotoPromptAssembler {
         }
         append(shot).append(" of ").append(spec.name.trim().ifBlank { "the character" })
         if (subject.isNotEmpty()) append(", ").append(subject.joinToString(", "))
+        // PHO-06 (audit 9.5.0): someone the user asked to be in the frame is named in Seedream's caption too; only the labelled layout said
+        // them, and «Сфоткай нас разом з подругою» came as a wide frame of her alone.
+        val others = spec.cast?.others?.trim().orEmpty()
+        if (others.isNotBlank()) append(", together with ").append(cap(others, 14))
         // Live check 2026-12-03: a mirror selfie with her reference came as two of her side by side; one person and her reflection.
-        if (mirror) append(", phone in hand, she is alone, only her own reflection in the mirror")
+        if (mirror) append(if (others.isBlank()) ", phone in hand, she is alone, only her own reflection in the mirror" else ", phone in hand")
         append("; ").append(background.ifBlank { "the place's own light" })
         val hair = cap(scene.hair, 10).let { if (bound) it.replace(HAIR_COLOUR, "").replace(Regex("\\s+"), " ").trim().trimStart(',', ' ') else it }
         append("; ").append(hair.takeIf { Regex("(?iu)\\b(hair|bun|ponytail|braid|strands|curls|clip)\\b").containsMatchIn(it) } ?: "loose flyaway hair strands")

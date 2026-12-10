@@ -117,6 +117,17 @@ class PhonePhotoCaptionTest {
         assertTrue("without freckles the text is as before", PhotoPromptAssembler.render(bathroom).contains(PhotoPromptAssembler.SEEDREAM_SKIN))
     }
 
+    /** PHO-06 (audit 9.5.0): someone asked into the frame is in Seedream's caption; a frame without others reads as before. */
+    @Test fun othersInTheFrameAreNamedOnSeedream() {
+        val together = cafe.copy(cast = cafe.cast!!.copy(others = "her friend, a young woman with short red hair"))
+        val prompt = PhotoPromptAssembler.render(together)
+        assertTrue(prompt, prompt.contains("together with her friend, a young woman with short red hair"))
+        assertFalse(PhotoPromptAssembler.render(cafe).contains("together with"))
+        val mirrorWithFriend = PhotoPromptAssembler.render(bathroom.copy(cast = bathroom.cast!!.copy(others = "her friend")))
+        assertFalse("a friend in the mirror shot: she is not alone", mirrorWithFriend.contains("she is alone"))
+        assertTrue(PhotoPromptAssembler.render(bathroom).contains("she is alone"))
+    }
+
     @Test fun aStyleTheUserNamedKeepsTheEarlierLayout() {
         val prompt = PhotoPromptAssembler.render(cafe.copy(style = "CINEMATIC"))
         assertTrue(prompt, prompt.startsWith("Subject: Character 3"))
