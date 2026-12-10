@@ -584,10 +584,15 @@ class VeniceUiDeliveryAuditTest {
             parameters = JSONObject(),
             referenceLabels = listOf("face"),
             intentName = "CHARACTER_PHOTO",
+            request = JSONObject().put("photoType", "SELFIE").put("scene", JSONObject().put("location", "a rooftop cafe at sunset").put("clothing", "a red summer dress")),
         )
         assertEquals(1, outcome.images.size)
         val snap = visualDao.snapshotFor(answer.id)
         assertEquals(ch.id, snap?.characterId)
+        // PHO-14 (audit 9.5.0): the recovered photo's scene is the chat's now, as a delivered one's is.
+        assertTrue(snap!!.context, snap.context.contains("a rooftop cafe at sunset"))
+        val saved = dev.flak.ai.domain.character.VisualScene.parse(visualDao.state(chat.id)!!.scene)
+        assertEquals("a red summer dress", saved.clothing)
         val photos = characters.recentPhotos(ch.id, 10)
         assertEquals(1, photos.size)
         assertEquals(dao.imagesForTurn(answer.id).single().id, photos.single().imageId)

@@ -1872,6 +1872,7 @@ constructor(
                 parameters = frozenPayload?.optJSONObject("parameters") ?: JSONObject(),
                 referenceLabels = frozenPayload?.optJSONArray("referenceLabels")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty(),
                 intentName = intent.name,
+                request = failure.optJSONObject("request"),
             )
             working.put(PHOTO_ATTEMPTS, keptAttempts(working.optJSONArray(PHOTO_ATTEMPTS), failure, "recovered"))
             working.remove("imageFailure")

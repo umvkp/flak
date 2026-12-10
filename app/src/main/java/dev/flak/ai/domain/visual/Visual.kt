@@ -224,6 +224,8 @@ constructor(
         parameters: JSONObject,
         referenceLabels: List<String>,
         intentName: String,
+        /** The failed attempt's replay request (its `scene`, `photoType`), for her chat's scene (PHO-14). */
+        request: JSONObject? = null,
     ): VisualOutcome {
         val trace = ImageTrace(requestId = requestId).apply {
             this.turnId = answerId
@@ -249,6 +251,10 @@ constructor(
         val values = generated.map { "${it.mime}|${it.path}" }
         requireCurrentArtifacts(generated.map { it.id }, values, trace)
         val characterScope = scope as? ConversationScope.CharacterChat
+        // PHO-14 (audit 9.5.0): a photo picked up at its status address is her latest photo as a delivered one is: its scene becomes the
+        // chat's, or «Ще одне» went on from the photo before it.
+        val recoveredScene = request?.optJSONObject("scene")?.let { VisualScene.from(it) }?.takeIf { characterScope != null && !it.isEmpty }
+        val photoType = request?.optString("photoType").orEmpty()
         val snapshot = VisualSnapshot(
             conversationId = scope.conversation.id,
             messageId = answerId,
@@ -256,7 +262,7 @@ constructor(
             intent = intentName,
             characterId = characterScope?.character?.id,
             subject = prompt.take(500),
-            context = state.context,
+            context = recoveredScene?.let { sc -> sc.toJson().put("photoType", photoType).put("aspect_ratio", parameters.optString("aspect_ratio")).toString() } ?: state.context,
             prompt = prompt,
             references = JSONArray(referenceLabels).toString(),
             images = JSONArray(generated.map { it.id }).toString(),
@@ -272,7 +278,7 @@ constructor(
                         imageId = g.id,
                         characterId = characterScope.character.id,
                         conversationId = scope.conversation.id,
-                        photoType = "recovered",
+                        photoType = photoType.ifBlank { "recovered" },
                         scene = prompt.take(300),
                         promptVersion = CharacterImagePromptCompiler.VERSION,
                         referenceIds = JSONArray(referenceLabels).toString(),
@@ -281,6 +287,8 @@ constructor(
                 )
             }
         }
+        if (characterScope != null && recoveredScene != null)
+            photos.saveScene(characterScope.character, scope.conversation.id, recoveredScene, incognito = scope.conversation.incognito)
         visual.upsertDelivery(
             conversationId = scope.conversation.id,
             characterId = characterScope?.character?.id ?: state.characterId,
