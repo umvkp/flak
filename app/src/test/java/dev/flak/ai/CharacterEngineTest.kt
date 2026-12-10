@@ -389,6 +389,18 @@ class CharacterEngineTest {
         assertEquals(naturalChosen["gaze"], naturalAgain["gaze"])
     }
 
+    /** PHO-15 (audit 9.5.0): a face reference whose file is gone is left out while another face is there; with none, as before. */
+    @Test
+    fun aMissingReferenceFileDoesNotBlockHerOtherFaces() {
+        val refs = listOf("PRIMARY", "FACE").mapIndexed { i, r -> CharacterReference(id = "r$i", characterId = "a", path = "/p$i", role = r, sortOrder = i, created = i.toLong()) }
+        val (kept, skipped) = ReferenceSelection.forChatWithFiles(refs, dev.flak.ai.data.ChatConfig(), exists = { it.id != "r0" })
+        assertEquals("r1", kept.identity.primaryFace?.id)
+        assertEquals(1, skipped)
+        val (none, noneSkipped) = ReferenceSelection.forChatWithFiles(refs, dev.flak.ai.data.ChatConfig(), exists = { false })
+        assertEquals("r0", none.identity.primaryFace?.id)
+        assertEquals(0, noneSkipped)
+    }
+
     @Test
     fun referencesAreChosenByRoleAndLimited() {
         val refs =

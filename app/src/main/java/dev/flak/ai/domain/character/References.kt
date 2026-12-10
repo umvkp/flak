@@ -230,6 +230,26 @@ data class ReferenceSelection(val references: List<CharacterReference>, val expl
             else ReferenceSelection(photos, explicit = false, identity = identity)
         }
 
+        /**
+         * PHO-15 (audit 9.5.0): [forChat] without the references whose file is gone (the record stayed), while another face is there.
+         * PRIMARY first, a missing file failed every photo of hers «Не вдалося підготувати референс» though her other face photos were
+         * fine. With no other face the selection is as before, and so is the failure. The second value: how many were left out.
+         */
+        fun forChatWithFiles(
+            all: List<CharacterReference>,
+            config: ChatConfig,
+            generated: (CharacterReference) -> Boolean = { false },
+            faceScore: (CharacterReference) -> Int = { 0 },
+            hasFace: (CharacterReference) -> Boolean = { true },
+            exists: (CharacterReference) -> Boolean = { java.io.File(it.path).isFile },
+        ): Pair<ReferenceSelection, Int> {
+            val missing = all.filter { !it.isDocument && it.enabled && !exists(it) }.map { it.id }.toSet()
+            val full = { forChat(all, config, generated, faceScore, hasFace) }
+            if (missing.isEmpty()) return full() to 0
+            val kept = forChat(all.filterNot { it.id in missing }, config, generated, faceScore, hasFace)
+            return if (kept.identity.primaryFace != null) kept to missing.size else full() to 0
+        }
+
         fun tagCounts(refs: List<CharacterReference>): Map<String, Int> =
             refs.flatMap { r -> r.tagList.ifEmpty { listOf(ReferenceTag.OTHER) }.take(1) }.groupingBy { it.name }.eachCount()
     }

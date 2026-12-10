@@ -1451,13 +1451,15 @@ constructor(
             },
         )
         val (faceless, faceScores) = faceCheckResult
-        val selection = ReferenceSelection.forChat(
+        // PHO-15 (audit 9.5.0): a reference whose file is gone is left out while another face is there.
+        val (selection, skippedMissing) = ReferenceSelection.forChatWithFiles(
             profileRefs,
             dev.flak.ai.data.ChatConfig.of(scope.conversation),
             generated = { it.id in made },
             faceScore = { faceScores[it.id] ?: 0 },
             hasFace = { it.id !in faceless },
         )
+        if (skippedMissing > 0) dev.flak.ai.domain.background.JobLog.event("REFERENCE_FILE_MISSING", context.trace?.requestId.orEmpty(), "character=${character.id} skipped=$skippedMissing")
         val identitySet = selection.identity
         // IMG-135 (the user, 2026-11-14: «цим 4 можна дозволити робити без але тоді поставити позначки в списку моделей що вони чи інші не
         // можуть читати референси»): a generator that publishes no image input (Venice's lustify-v8, chroma, krea-2-turbo, wai-Illustrious)
