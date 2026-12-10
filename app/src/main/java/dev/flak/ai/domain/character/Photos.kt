@@ -2200,7 +2200,7 @@ internal val WIDER_SELFIE_REQUEST = Regex(
         "waist[- ]up|three[- ]quarter|3/4|full[- ]?body|full[- ]?length|thighs|knees|hips|vulva|pussy|vagina|crotch|genitals|bottom|butt|buttocks|" +
         "(?:spread|parted|open)\\s+legs|" +
         "по\\s+пояс|в\\s+повний\\s+зріст|на\\s+весь\\s+зріст|три\\s+чверті|до\\s+стегон|до\\s+колін|" +
-        "поп\\p{L}*|сідниц\\p{L}*|пізд\\p{L}*|пизд\\p{L}*|вагін\\p{L}*|вульв\\p{L}*|клітор\\p{L}*|розсун\\p{L}*|позстав\\p{L}*" +
+        "поп(?:а|у|и|і|ою|е)|попк(?:а|у|и|і|ою|ой)|попочк\\p{L}*|попц(?:і|ю)|сідниц\\p{L}*|пізд\\p{L}*|пизд\\p{L}*|вагін\\p{L}*|вульв\\p{L}*|клітор\\p{L}*|розсун\\p{L}*|позстав\\p{L}*" +
         ")(?![\\p{L}])"
 )
 internal val WIDER_SELFIE_COMPOSITION = Regex("(?iu)\\b((?:three[- ]quarter|3/4)\\s+(?:shot|view|length|body|figure|framing|portrait)|full[- ]?body|full[- ]?length|from\\s+(?:the\\s+|her\\s+)?(?:waist|hips)\\s+down|thighs|knees)\\b")

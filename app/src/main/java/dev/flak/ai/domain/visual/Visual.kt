@@ -2691,7 +2691,9 @@ private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|" + dev.flak.ai.domain.ch
 private val INTIMATE_TRIGGER = Regex("(?i)\\b(panties|thong|briefs|string\\s+bikini|bikini\\s+panties|lingerie|underwear|bralette|bra|cleavage|buttocks|bottom|breasts?|nipples?|chest|undressed|bare\\s+(?:torso|back|chest|breasts?|buttocks|bottom|hips|skin)|exposed|pooled\\s+around|pulled\\s+down|slid\\s+down)\\b")
 internal val STILL_TRIGGERING = Regex("(?i)\\b(?:undressed(?:\\s+from\\s+the\\s+waist\\s+(?:up|down))?|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity|topless|bottomless|nothing\\s+on|no\\s+(?:top|clothing)|bare\\s+(?:buttocks|bottom|breasts?|chest|torso|hips|skin|body)|exposed\\s+(?:buttocks|bottom|breasts?|chest|torso|skin)|breasts?|nipples?|pooled\\s+around\\s+her\\s+ankles|string\\s+bikini|bikini\\s+panties|thong|panties(?:\\s+(?:visible|peeking|underneath))?)\\b")
 internal val LINGERIE_OR_INTIMATE_GARMENT = Regex("(?i)\\b(lingerie|underwear|panties|briefs|thong|string\\s+bikini|bikini\\s+panties|bralette|bra)\\b")
-private val REAR_ASK_WITHOUT_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(поп\\p{L}*|сідниц\\p{L}*|зад\\p{L}*|ззаду|butt\\w*|bottom|rear\\s+view|from\\s+behind)(?![\\p{L}])")
+// PHO-09 (audit 9.5.0): the words themselves, never any word that begins so — «Попробуй», «Попозуй мені», «задоволена» read as a view
+// from behind and changed her clothes; «попробуй» is a retry.
+private val REAR_ASK_WITHOUT_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(поп(?:а|у|и|і|ою|е)|попк(?:а|у|и|і|ою|ой)|попочк\\p{L}*|попц(?:і|ю)|сідниц\\p{L}*|зад(?:ок|ку|ка|ом|у|і|а)?|задн\\p{L}*|задниц\\p{L}*|ззаду|butt\\w*|bottom|rear\\s+view|from\\s+behind)(?![\\p{L}])")
 private val EXPLICIT_INTIMATE_GARMENT_OR_UNDRESS_RX = Regex("(?iu)(?<![\\p{L}])(білизн\\p{L}*|трусик\\p{L}*|стрінг\\p{L}*|ліфчик\\p{L}*|бюстгальт\\p{L}*|гол[ао]|без\\s+одяг\\p{L}*|lingerie|panties|underwear|thong|briefs|bra|naked|nude|undress\\w*)(?![\\p{L}])")
 private val WARM_CHEMISTRY_ASK_RX = Regex("(?iu)(?<![\\p{L}])(для\\s+мене|порадуй\\p{L}*|перчинк\\p{L}*|скучив\\p{L}*|спокус\\p{L}*|еротич\\p{L}*|сексуальн\\p{L}*|гаряч\\p{L}*|пристрас\\p{L}*|наречен\\p{L}*|кохан\\p{L}*|красун\\p{L}*|for\\s+me|tease|teasing|flirty|sexy|hot\\s+photo)(?![\\p{L}])")
 
@@ -2776,7 +2778,7 @@ internal fun continuesScene(text: String, intent: ImageIntent, afterHerPhoto: Bo
 }
 
 /** Words that ask for the undelivered photo itself: again, rework it, the same one, it did not come. */
-private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз(?:ок|очок)?|знову|спробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
+private val RETRY_WORDS = Regex("(?iu)(?<![\\p{L}])(повтор\\p{L}*|ще\\s+раз(?:ок|очок)?|знову|спробу\\p{L}*|попробу\\p{L}*|перероб\\p{L}*|переделай|повтори|ещё\\s+раз|еще\\s+раз|це\\s+саме|те\\s+саме|той\\s+самий|ту\\s+саму|так\\s+само|не\\s+(?:пішло|прийшло|дійшло|вийшло|вийде)|again|retry|try\\s+again|redo|rework|same\\s+(?:photo|one|picture))(?![\\p{L}])")
 
 /**
  * The turn asks for a photo of its own rather than for the undelivered one again: it names a photo and says none of the words

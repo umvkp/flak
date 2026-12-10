@@ -175,6 +175,14 @@ class CharacterAudit950Test {
         assertEquals("Outfit continuity moment window is 30 min", 30 * 60_000L, OutfitContinuity.MOMENT_WINDOW_MS)
     }
 
+    /** PHO-09 (audit 9.5.0): «Попробуй» is a retry, «Попозуй мені» and «задоволена» no view from behind; «покажи попку» still is. */
+    @Test fun wordsThatBeginLikeARearAskAreNotOne() {
+        assertTrue(dev.flak.ai.domain.visual.asksAgain("Попробуй"))
+        assertFalse(dev.flak.ai.domain.visual.asksForANewPhotoNotARetry("Попробуй ще"))
+        listOf("Попозуй мені", "Я задоволена", "Попробуй інакше", "Попкорн будеш?").forEach { assertFalse(it, isRearBodyAskWithoutUndress(it)) }
+        listOf("Покажи попку", "Скинь фото ззаду", "А попу покажеш?", "фото задом до камери").forEach { assertTrue(it, isRearBodyAskWithoutUndress(it)) }
+    }
+
     /** PHO-04 (audit 9.5.0): taking out people nobody asked for keeps her place, her action and her clothes. */
     @Test fun withoutOthersKeepsHerPlaceActionAndClothes() {
         val home = PoseWords.withoutOthers(JSONObject().put("location", "the user's kitchen").put("others_in_frame", "Oleh"), "Dasha")

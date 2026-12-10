@@ -632,7 +632,7 @@ object PhotoPromptAssembler {
         "(?iu)\\b(mini[- ]?skirts?|skirts?|tights|stockings|pantyhose|leggings|trousers|pants|jeans|shorts|bare\\s+legs?|bare\\s+thighs?|bare\\s+feet|ankle\\s+boots?|boots?|shoes?|sneakers?|heels?|sandals?|socks?|barefoot|underwear|panties)\\b"
     )
     private val WIDER_LOWER_GARMENT_ASK = Regex(
-        "(?iu)(?<![\\p{L}])(трусик\\p{L}*|шорт\\p{L}*|джинс\\p{L}*|спідниц\\p{L}*|юбк\\p{L}*|стрінг\\p{L}*|легінс\\p{L}*|лосін\\p{L}*|білизн\\p{L}*|поп\\p{L}*|сідниц\\p{L}*|зад\\p{L}*|panties|thong|shorts|jeans|skirt|underwear|lingerie|leggings|butt\\w*|bottom|rear|behind)(?![\\p{L}])"
+        "(?iu)(?<![\\p{L}])(трусик\\p{L}*|шорт\\p{L}*|джинс\\p{L}*|спідниц\\p{L}*|юбк\\p{L}*|стрінг\\p{L}*|легінс\\p{L}*|лосін\\p{L}*|білизн\\p{L}*|поп(?:а|у|и|і|ою|е)|попк(?:а|у|и|і|ою|ой)|попочк\\p{L}*|попц(?:і|ю)|сідниц\\p{L}*|зад(?:ок|ку|ка|ом|у|і|а)?|задн\\p{L}*|задниц\\p{L}*|panties|thong|shorts|jeans|skirt|underwear|lingerie|leggings|butt\\w*|bottom|rear|behind)(?![\\p{L}])"
     )
     private val UPPER_GARMENT = Regex(
         "(?iu)\\b(tops?|t-?shirts?|shirts?|blouses?|sweaters?|jumpers?|cardigans?|hoodies?|sweatshirts?|jackets?|coats?|blazers?|trench(?:\\s+coat)?|vests?|camisoles?|tank\\s+tops?|crop[- ]?tops?|turtlenecks?|bodices?|collars?|scarfs?|scarves|bras?|bralettes?|aprons?|robes?|dress(?:es)?|gowns?|nightgowns?|pajamas|lingerie|bodysuits?|swimsuits?|bikinis?|towels?|undressed|naked)\\b"
