@@ -15,6 +15,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Opt-in voice delivery for an already finalized Character transcript. It uses the existing turn. */
+/** How long the «voice or text» decision may take before her reply goes as text (ENG-07). */
+const val VOICE_DECISION_MS = 8_000L
+
 /** Message meta: the voice message this reply was to be could not be made (PSY-13). */
 const val VOICE_FAILURE = "voiceFailure"
 
@@ -122,11 +125,15 @@ class CharacterVoiceTurn @Inject constructor(
         val turns = JSONArray().put(JSONObject().put("role", "user").put("content", instruction))
         val raw = StringBuilder()
         try {
-            dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.VOICE_DECISION) {
-                client.helperChat(provider, model, turns, stream = true).collect { event ->
-                    if (event is StreamEvent.Text) raw.append(event.value)
+            // ENG-07 (audit 9.5.0): her reply is ready; a hung decision held it behind «typing…» up to the network's minutes. Without
+            // an answer in time the reply stays text.
+            kotlinx.coroutines.withTimeoutOrNull(VOICE_DECISION_MS) {
+                dev.flak.ai.domain.metered(dev.flak.ai.domain.CallCost.VOICE_DECISION) {
+                    client.helperChat(provider, model, turns, stream = true).collect { event ->
+                        if (event is StreamEvent.Text) raw.append(event.value)
+                    }
                 }
-            }
+            } ?: return null
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Throwable) { return null }
         val json = raw.toString().substringAfter('{', "").substringBeforeLast('}', "")

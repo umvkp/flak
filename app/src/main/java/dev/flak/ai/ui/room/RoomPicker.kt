@@ -37,7 +37,8 @@ const val ROOM_MAX_MEMBERS = 4
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun RoomPicker(all: List<Character>, onCreate: (List<String>) -> Unit, dismiss: () -> Unit, initial: List<String> = emptyList(), save: Boolean = false) {
-    var chosen by remember { mutableStateOf(initial) }
+    // CVM-15: a member deleted since is not chosen: it could not be unticked and still counted against the four.
+    var chosen by remember(initial, all) { mutableStateOf(initial.filter { id -> all.any { it.id == id } }) }
     FlakBottomSheet(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = 16.dp).testTag("room-picker")) {
             FlakSheetTitle(stringResource(R.string.room_pick_title))

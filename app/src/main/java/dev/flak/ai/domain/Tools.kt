@@ -565,10 +565,33 @@ interface DocumentParser {
     fun parse(name: String, bytes: ByteArray): String
 }
 
+/**
+ * A document the chat cannot read, and why ([kind]): the chat says it in the app's language (CVM-14, audit 9.5.0); the English
+ * [message] stays for the logs and for the callers that read it.
+ */
+class DocumentUnreadable(val kind: Kind, message: String) : IllegalArgumentException(message) {
+    enum class Kind { BINARY, NO_TEXT, PDF_NEEDS_ANDROID_15, PDF_NO_TEXT_LAYER }
+}
+
 class TextDocumentParser : DocumentParser {
-    override fun parse(name: String, bytes: ByteArray): String {
-        require(!bytes.contains(0.toByte())) { "Binary document: import as text first" }
-        return bytes.toString(Charsets.UTF_8)
+    override fun parse(name: String, bytes: ByteArray): String = decodeText(bytes)
+
+    companion object {
+        /**
+         * CVM-13 (audit 9.5.0): the text in its own encoding. A BOM says it; otherwise strict UTF-8, and an old Cyrillic file that is
+         * no valid UTF-8 is windows-1251 — read as UTF-8 it reached the model as «�». UTF-16 with a BOM is text, not «binary».
+         */
+        fun decodeText(bytes: ByteArray): String {
+            fun starts(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
+            if (starts(0xEF, 0xBB, 0xBF)) return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+            if (starts(0xFF, 0xFE)) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            if (starts(0xFE, 0xFF)) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            if (bytes.contains(0.toByte())) throw DocumentUnreadable(DocumentUnreadable.Kind.BINARY, "Binary document: import as text first")
+            return runCatching {
+                Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            }.getOrElse { String(bytes, charset("windows-1251")) }
+        }
     }
 }
 

@@ -43,6 +43,8 @@ class LumaApplication : Application(), Configuration.Provider {
         )
         // «Метадані файлів»: the switches are read on every file, so a change applies at once. Until they are read, everything is
         // cleaned (the default). Cleaned copies a share of an earlier process left behind are wiped.
+        // DAT-10 (the owner, 2026-12-08): with the app lock on, notifications show no character's name, photo or words.
+        appScope.launch { preferences.values.collect { dev.flak.ai.domain.background.Notifications.appLocked = it["appLockEnabled"] == "true" } }
         appScope.launch {
             java.io.File(cacheDir, "exports/clean").listFiles()?.filter { it.lastModified() < startedAt }?.forEach { dir ->
                 dir.walkBottomUp().forEach { if (it.isFile) dev.flak.ai.domain.privacy.wipeFile(it) else it.delete() }

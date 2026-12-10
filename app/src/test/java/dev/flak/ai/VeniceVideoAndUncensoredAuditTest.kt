@@ -293,6 +293,8 @@ class VeniceVideoAndUncensoredAuditTest {
         }
 
         withTimeout(15_000) { engine.generateVideo(conv, venice, model, userMsg)!!.join() }
+        // ENG-08: the server clean-up runs beside the chat, after the video is saved.
+        withTimeout(10_000) { while (dao.history(conv.id).lastOrNull { it.role == "assistant" }?.meta?.contains("videoCompleted") != true) kotlinx.coroutines.delay(20) }
 
         assertEquals(listOf("quote", "queue", "retrieve", "retrieve", "retrieve", "complete"), callOrder)
         val savedMsgs = dao.history(conv.id)

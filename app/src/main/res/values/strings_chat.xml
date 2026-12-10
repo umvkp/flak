@@ -525,4 +525,12 @@
     <string name="chat_retry_wider_framing">Wider frame</string>
     <string name="chat_vm_wider_framing_prompt">Make a wider frame of the same scene and pose: pull the camera further back so the whole subject fits completely without cropping, keeping the same face, appearance, outfit, lighting, and setting</string>
     <string name="chat_vm_wider_framing_prompt_parts">Make a wider frame of the same scene and pose: pull the camera further back so %1$s fit completely inside the frame without cropping, keeping the same face, appearance, outfit, lighting, and setting</string>
+    <string name="chat_doc_binary">This file isn\'t text. Open it in another app and save it as text, then attach it again.</string>
+    <string name="chat_doc_no_text">There\'s no text in this document to read.</string>
+    <string name="chat_doc_pdf_android">Reading PDF text needs Android 15 or newer. Copy the text or save it as .txt.</string>
+    <string name="chat_doc_pdf_scanned">This PDF is scanned pages without a text layer, so its text can\'t be read.</string>
+    <string name="chat_mode_attachments_not_sent">This mode can\'t take these attachments. Remove them or send in a regular chat.</string>
+    <string name="chat_vm_system_voice_unavailable">The phone\'s voice isn\'t available. Choose a voice in Settings → Voice.</string>
+    <string name="room_members_count">A shared chat has %1$d to %2$d characters.</string>
+    <string name="chat_video_already_making">A video is already being made in this chat. Try again when it is ready.</string>
 </resources>

@@ -531,4 +531,12 @@
     <string name="chat_retry_wider_framing">Ширший кадр</string>
     <string name="chat_vm_wider_framing_prompt">Зроби ширший кадр цієї самої сцени й пози: відведи камеру далі, щоб постать і вся композиція повністю вмістилися без обрізання, зберігаючи те саме обличчя, зовнішність, одяг, світло й оточення</string>
     <string name="chat_vm_wider_framing_prompt_parts">Зроби ширший кадр цієї самої сцени й пози: відведи камеру далі, щоб у кадр повністю вмістилися %1$s без обрізання, зберігаючи те саме обличчя, зовнішність, одяг, світло й оточення</string>
+    <string name="chat_doc_binary">Цей файл не текстовий. Відкрийте його в іншому застосунку, збережіть як текст і додайте знову.</string>
+    <string name="chat_doc_no_text">У цьому документі немає тексту, який можна прочитати.</string>
+    <string name="chat_doc_pdf_android">Читати текст PDF вміє лише Android 15 і новіший. Скопіюйте текст або збережіть як .txt.</string>
+    <string name="chat_doc_pdf_scanned">Цей PDF — скановані сторінки без текстового шару, тож його текст не прочитати.</string>
+    <string name="chat_mode_attachments_not_sent">Цей режим не приймає ці вкладення. Приберіть їх або надішліть у звичайному чаті.</string>
+    <string name="chat_vm_system_voice_unavailable">Системний голос телефона недоступний. Виберіть голос у Налаштуваннях → Голос.</string>
+    <string name="room_members_count">У спільному чаті від %1$d до %2$d персонажів.</string>
+    <string name="chat_video_already_making">У цьому чаті вже створюється відео. Спробуйте, коли воно буде готове.</string>
 </resources>

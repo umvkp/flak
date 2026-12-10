@@ -45,7 +45,8 @@ data class ReplyTiming(
             if (firstText < 0 || finished < 0 || sent < 0 || headers < 0) return null
             val usage = meta.optJSONObject("usage")
             val reasoning = usage?.optJSONObject("completion_tokens_details")?.optInt("reasoning_tokens") ?: 0
-            val completion = usage?.optInt("completion_tokens") ?: 0
+            // Z2-05: Anthropic names its output «output_tokens».
+            val completion = usage?.let { u -> u.optInt("completion_tokens").takeIf { it > 0 } ?: u.optInt("output_tokens") } ?: 0
             return ReplyTiming(
                 flakMs = sent.coerceAtLeast(0),
                 providerWaitMs = (headers - sent).coerceAtLeast(0),

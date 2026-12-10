@@ -308,7 +308,8 @@ fun ChatScreen(
         else LazyListState((items.size - 1).coerceAtLeast(0), if (items.isEmpty()) 0 else Int.MAX_VALUE / 4)
     }
     val scope = rememberCoroutineScope()
-    var editing by remember { mutableStateOf<Message?>(null) }
+    // CVM-12 (audit 9.5.0): kept by id through a rotation, which recreates the activity; the dialog closed and the edit was lost.
+    var editingId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val motion = LocalMotion.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     // Real measured composer height (grows with multiline input, attachments, Send↔Stop never changes it).
@@ -401,7 +402,7 @@ fun ChatScreen(
                             list,
                             onRetry,
                             onContinue,
-                            onEdit = { editing = it },
+                            onEdit = { editingId = it.id },
                             onBranch,
                             { path ->
                                 onViewportChange(conversationId, currentViewport())
@@ -507,13 +508,13 @@ fun ChatScreen(
             }
         }
     }
-    editing?.let { message ->
+    editingId?.let { id -> state.messages.firstOrNull { it.id == id } }?.let { message ->
         // What the edit does, said before it is done (after ChatGPT's «Editing this message will restart the conversation from
         // here»): ChatViewModel.edit removes this message's reply and everything after it.
         EditTextDialog(stringResource(R.string.chat_edit_message), message.text, singleLine = false,
-            note = stringResource(R.string.chat_edit_restarts_here), dismiss = { editing = null }) {
+            note = stringResource(R.string.chat_edit_restarts_here), dismiss = { editingId = null }) {
             onEdit(message, it)
-            editing = null
+            editingId = null
         }
     }
 }

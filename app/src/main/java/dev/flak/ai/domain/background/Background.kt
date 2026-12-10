@@ -440,12 +440,20 @@ object Notifications {
      * until the chat is opened. Pixel 10 (RC10): the result showed «FlaK — 1 нове повідомлення»
      * with the user's own request as its line, so nothing said who wrote or what.
      */
+    /** The app lock is on: what a notification may show is only that something came (DAT-10). Kept by LumaApplication. */
+    @Volatile var appLocked = false
+
     fun result(context: Context, job: GenerationJob, sender: String = "FlaK", visibleText: String = "", characterAvatar: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channels(context)
         fun str(id: Int) = AppLanguageSettings.text(context, id)
+        // DAT-10 (audit 9.5.0; the owner, 2026-12-08): locked, it is «FlaK: a new message» — no name, avatar, words or Reply, which
+        // answered a chat without unlocking FlaK; the lock-screen secrecy alone left all of it on an unlocked phone.
+        if (appLocked && job.jobState == JobState.COMPLETED) return lockedResult(context, job, str(R.string.notification_answer_ready))
         val name = sender.trim().ifBlank { APP }
-        val image = job.kind == GenerationJob.KIND_IMAGE || job.childJobId.isNotBlank()
+        // ENG-06 (audit 9.5.0): a child job is also a voice message, or a photo that failed and she answered in words — then the reply
+        // has its text, and the notification says it, with Reply, not «image ready».
+        val image = job.kind == GenerationJob.KIND_IMAGE || (job.childJobId.isNotBlank() && visibleText.isBlank())
         val ok = job.jobState == JobState.COMPLETED
         // One root cause → one line (e.g. "Немає з’єднання з OpenRouter"), no raw exception text.
         val text =
@@ -494,6 +502,23 @@ object Notifications {
         updateSummary(context)
     }
 
+    private fun lockedResult(context: Context, job: GenerationJob, text: String) {
+        val id = resultId(job.conversationId)
+        val notification = NotificationCompat.Builder(context, RESULTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(APP)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(openChat(context, job.conversationId, job.messageId, id))
+            .setGroup(GROUP_AI_MESSAGES)
+            .addExtras(android.os.Bundle().apply { putString(EXTRA_SUMMARY_LINE, "$APP: $text") })
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+        updateSummary(context)
+    }
+
     /** Character photo or emoji, rendered into a bounded icon for SystemUI. */
     private fun avatarIcon(emoji: String): IconCompat {
         dev.flak.ai.domain.character.CharacterAvatarStore.path(emoji)?.let { path ->
@@ -532,7 +557,8 @@ object Notifications {
         val open = if (chatId != null) openChat(context, chatId, "", research.id.hashCode())
             else PendingIntent.getActivity(context, research.id.hashCode(), Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val preview = research.summary.ifBlank { research.question }
+        // DAT-10: locked, the research says only that it is ready.
+        val preview = if (appLocked) "" else research.summary.ifBlank { research.question }
         val notification = NotificationCompat.Builder(context, RESULTS)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSmallIcon(R.drawable.ic_notification)

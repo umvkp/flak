@@ -31,6 +31,14 @@ class DuckDuckGoParserTest {
         assertEquals("https://en.wikipedia.org/wiki/Jetpack_Compose", hits[1].url)
     }
 
+    /** NET-04 (audit 9.5.0): results whose snippets say «captcha» or «too many requests» are results, not a block. */
+    @Test
+    fun resultsAboutCaptchaOrRateLimitsAreResults() {
+        val page = ddg("normal.html").replace("modern toolkit", "modern toolkit; how captcha works; HTTP 429 too many requests")
+        val result = DuckDuckGoParser.parse(page, limit = 10)
+        assertTrue("$result", result is DuckDuckGoParser.Result.Hits)
+    }
+
     // Real page captured from html.duckduckgo.com on 2026-09-24 with FlaK's User-Agent (device FAIL follow-up).
     @Test
     fun parsesTheLiveResultsPageCapturedToday() {

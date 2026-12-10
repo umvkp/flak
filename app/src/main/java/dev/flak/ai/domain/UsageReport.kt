@@ -91,6 +91,9 @@ object UsageReport {
         val ticks = if (o.has("cost_in_usd_ticks") && !o.isNull("cost_in_usd_ticks")) {
             o.optLong("cost_in_usd_ticks", -1L).takeIf { it >= 0L }?.let { it / 10_000_000_000.0 }
         } else null
+        // NET-10 (audit 9.5.0): with the user's own key (BYOK) OpenRouter's «cost» is only its fee; the provider's own charge is
+        // «upstream_inference_cost», paid on top. Only with that mark are they added, never doubling an ordinary request.
+        if (o.optBoolean("is_byok") && direct != null && upstream != null) return direct + upstream
         return (if (upstream != null && (direct == null || direct == 0.0)) upstream else direct) ?: upstream ?: ticks
     }
 

@@ -196,7 +196,7 @@ class CharacterClearAuditTest {
         release!!.countDown(); release = null
         running.join(20_000)
         assertTrue("no orphan memories", runBlocking { memory.active("CHARACTER", CH) }.isEmpty())
-        assertTrue("no orphan topics", runBlocking { characters.liveOpenLoops(CH, System.currentTimeMillis()) }.isEmpty())
+        assertTrue("no orphan topics", runBlocking { characters.openLoops(CH, 50) }.isEmpty())
     }
 
     /** «Очистити пам'ять і контекст» with a chat kept: its lines are context afterwards, never material again. */

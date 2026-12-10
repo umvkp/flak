@@ -60,9 +60,7 @@ class OfficeDocumentParser(private val context: Context) : DocumentParser {
         when (kindOf(name, bytes)) {
             "pdf" -> {
                 if (Build.VERSION.SDK_INT < 35)
-                    throw IllegalArgumentException(
-                        "PDF text extraction requires Android 15 or newer"
-                    )
+                    throw DocumentUnreadable(DocumentUnreadable.Kind.PDF_NEEDS_ANDROID_15, "PDF text extraction requires Android 15 or newer")
                 val file = File.createTempFile("document-", ".pdf", context.cacheDir)
                 try {
                     file.writeBytes(bytes)
@@ -76,7 +74,7 @@ class OfficeDocumentParser(private val context: Context) : DocumentParser {
                         }
                     }
                         .also {
-                            require(it.isNotBlank()) { "PDF has no text layer; OCR is required" }
+                            if (it.isBlank()) throw DocumentUnreadable(DocumentUnreadable.Kind.PDF_NO_TEXT_LAYER, "PDF has no text layer; OCR is required")
                         }
                 } finally {
                     file.delete()
@@ -148,7 +146,7 @@ internal fun officeText(kind: String, bytes: ByteArray): String {
         else -> parts.keys.sortedBy { SLIDE_PART.matchEntire(it)!!.groupValues[1].toLongOrNull() ?: Long.MAX_VALUE }
             .joinToString("\n") { paragraphs(parts.getValue(it), setOf("p")).trim() }
     }
-    return text.also { require(it.isNotBlank()) { "Document contains no supported text" } }
+    return text.also { if (it.isBlank()) throw DocumentUnreadable(DocumentUnreadable.Kind.NO_TEXT, "Document contains no supported text") }
 }
 
 private val SHEET_PART = Regex("xl/worksheets/sheet([0-9]+)\\.xml")

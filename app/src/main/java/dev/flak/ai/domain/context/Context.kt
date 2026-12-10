@@ -910,8 +910,15 @@ class CharacterContextProvider @Inject constructor(
         val day = java.text.SimpleDateFormat("EEEE, d MMMM yyyy 'at' HH:mm", java.util.Locale.ENGLISH)
         val blocks = others.reversed().mapNotNull { chat ->
             // Only what was said after the user last cleared the character's memory (MEMORY_CLEARED_AT).
-            val clearedAt = runCatching { JSONObject(chat.memoryConfig.ifBlank { "{}" }).optLong(dev.flak.ai.domain.character.MEMORY_CLEARED_AT) }.getOrDefault(0L)
-            val summary = summaries.valid(chat.id)?.takeIf { it.text.isNotBlank() && it.createdAt > clearedAt }?.text
+            // KON-07 (audit 9.5.0): a shared chat keeps one mark per member — the room is also the others' — and a summary that
+            // begins before the clear retells what was cleared, whenever its last part was added.
+            val clearedAt = runCatching { JSONObject(chat.memoryConfig.ifBlank { "{}" }).let { cfg ->
+                maxOf(cfg.optLong(dev.flak.ai.domain.character.MEMORY_CLEARED_AT), cfg.optLong(dev.flak.ai.domain.character.MEMORY_CLEARED_AT + ":" + c.id))
+            } }.getOrDefault(0L)
+            val summary = summaries.valid(chat.id)?.takeIf { s ->
+                s.text.isNotBlank() && s.createdAt > clearedAt &&
+                    (clearedAt <= 0L || (s.sourceStartMessageId.isNotBlank() && (dao.message(s.sourceStartMessageId)?.created ?: 0L) > clearedAt))
+            }?.text
             // A room is told longer: its lines are several people's, and its last six were only the end of what she knew (ROOM-13).
             val room = chat.kind == ConversationType.ROOM
             val count = if (room) EARLIER_ROOM_LINES else EARLIER_CHAT_LINES
@@ -2621,7 +2628,9 @@ constructor(
                 here = if (elsewhere.isEmpty()) null else here.map { HiddenBlocks.visible(it.text) }, suppressedStems = suppressedStems)
                 ?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Repeated words", origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }
         }
-        val rawTail = if (o.throughLatest) turns.drop(currentIndex + 1).takeLast(24) else emptyList()
+        // KON-10 (audit 9.5.0): a room talks on by itself up to [dev.flak.ai.domain.room.RoomTurns.MAX_AUTONOMOUS] lines after the user's; with a
+        // fixed 24 the first of them went neither to the request nor to the summary. The token budget below bounds it.
+        val rawTail = if (o.throughLatest) turns.drop(currentIndex + 1).takeLast(dev.flak.ai.domain.room.RoomTurns.MAX_AUTONOMOUS + 10) else emptyList()
         val rawTailMessages = if (o.throughLatest) history.drop(currentIndex + 1).takeLast(rawTail.size) else emptyList()
         val requiredTokens = parts.filter { it.required }.sumOf { it.tokens }
         val keptTail = if (rawTail.isEmpty()) emptyList() else {

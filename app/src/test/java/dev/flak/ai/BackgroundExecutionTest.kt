@@ -895,6 +895,22 @@ class BackgroundExecutionTest {
         assertTrue(TestServer.requests.isEmpty())
     }
 
+    /** ENG-09 (audit 9.5.0): stopped after the photo left for the provider, then the process died — its delivery is unknown, never NOT_SENT. */
+    @Test
+    fun aStopAfterThePhotoWasSentSurvivesProcessDeathAsUnknownDelivery() = runBlocking {
+        val c = chat()
+        val card = Message(conversationId = c.id, role = "assistant", status = "ToolCall", created = 1_001,
+            meta = JSONObject().put("mode", "image").put("imagePhase", "PROVIDER_WAIT").put("route", JSONObject().put("intent", "GENERATE_IMAGE")).toString())
+        dao.save(card)
+        jobs.save(GenerationJob(id = "sent-child", conversationId = c.id, messageId = card.id,
+            kind = GenerationJob.KIND_IMAGE, state = JobState.GENERATING.name, created = 1_001, updated = 1_001))
+        jobs.requestCancel(c.id, System.currentTimeMillis())
+        engine.reconcileInterrupted()
+        val failure = JSONObject(dao.message(card.id)!!.meta).getJSONObject("imageFailure")
+        assertEquals("UNKNOWN", failure.getString("remoteRequestState"))
+        assertTrue(TestServer.requests.isEmpty())
+    }
+
     @Test
     fun interruptedImageChildOwnsTheSharedCardFailure() = runBlocking {
         val c = chat()

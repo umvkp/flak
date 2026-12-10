@@ -146,7 +146,11 @@ constructor(
         val a = dao.agent(id) ?: return null
         val avatarCopy = copyAvatar(a.avatar)
         val copy = a.copy(id = uid(), avatar = avatarCopy, name = a.name + " · " + ui(dev.flak.ai.R.string.copy_suffix), updated = System.currentTimeMillis())
-        dao.save(copy)
+        database.withTransaction {
+            dao.save(copy)
+            // DAT-11 (audit 9.5.0): its files (instructions, canon, knowledge) go with it, each its own copy.
+            copyAgentReferences(context, database, id, copy.id)
+        }
         return copy
     }
 
@@ -457,27 +461,9 @@ constructor(
         }
     }
 
-    private fun copyMedia(path: String): String? {
-        if (path.isBlank()) return null
-        val source = File(path)
-        if (!source.isFile) return null
-        val target = File(context.filesDir, "media/${uid()}-${source.name.takeLast(40)}").apply { parentFile!!.mkdirs() }
-        source.copyTo(target)
-        return target.absolutePath
-    }
+    private fun copyMedia(path: String): String? = copyOwnerMedia(context, path)
 
-    private fun copyAvatar(value: String): String {
-        val avatarPath = dev.flak.ai.domain.character.CharacterAvatarStore.path(value)
-        if (avatarPath != null) {
-            val source = File(avatarPath)
-            val ext = source.extension.ifBlank { "png" }
-            val target = File(context.filesDir, "character-avatars/${uid()}.$ext").apply { parentFile!!.mkdirs() }
-            source.copyTo(target)
-            return "avatar:" + target.absolutePath
-        }
-        if ('/' !in value && '\\' !in value) return value
-        return copyMedia(value).orEmpty()
-    }
+    private fun copyAvatar(value: String): String = copyOwnerAvatar(context, value)
 
     private fun ui(id: Int, vararg args: Any) = dev.flak.ai.data.AppLanguageSettings.text(context, id, *args)
 
@@ -547,4 +533,35 @@ constructor(
             return profile
         }
     }
+}
+
+/** A file of an owner copied for its duplicate: the copy is the duplicate's own, deleting one never takes the other's (DAT-08, DAT-11). */
+internal fun copyOwnerMedia(context: Context, path: String): String? {
+    if (path.isBlank()) return null
+    val source = File(path)
+    if (!source.isFile) return null
+    val target = File(context.filesDir, "media/${uid()}-${source.name.takeLast(40)}").apply { parentFile!!.mkdirs() }
+    source.copyTo(target)
+    return target.absolutePath
+}
+
+/** An avatar copied for a duplicate: a stored photo is copied, an emoji stays as it is. */
+internal fun copyOwnerAvatar(context: Context, value: String): String {
+    val avatarPath = dev.flak.ai.domain.character.CharacterAvatarStore.path(value)
+    if (avatarPath != null) {
+        val source = File(avatarPath)
+        if (!source.isFile) return ""
+        val ext = source.extension.ifBlank { "png" }
+        val target = File(context.filesDir, "character-avatars/${uid()}.$ext").apply { parentFile!!.mkdirs() }
+        source.copyTo(target)
+        return "avatar:" + target.absolutePath
+    }
+    if ('/' !in value && '\\' !in value) return value
+    return copyOwnerMedia(context, value).orEmpty()
+}
+
+/** An agent's files for its duplicate, each a copy of its own (DAT-11). */
+internal suspend fun copyAgentReferences(context: Context, database: LumaDatabase, from: String, to: String) {
+    val refs = database.agentReferences()
+    refs.references(from).forEach { r -> copyOwnerMedia(context, r.path)?.let { refs.save(r.copy(id = uid(), agentId = to, path = it)) } }
 }

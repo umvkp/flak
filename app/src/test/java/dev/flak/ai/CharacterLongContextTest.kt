@@ -226,9 +226,14 @@ class CharacterLongContextTest {
         }
         assertFalse("memory off: nothing between chats", send(offNext, "Привіт").toString().contains("FACT_OFFCHAT"))
 
+        // A shared chat she is in, said before the clear (KON-07).
+        val room = Conversation.room("Вечірка", listOf(ch.id)).also { runBlocking { dao.save(it); dao.save(Message(conversationId = it.id, role = "user", text = "FACT_ROOMCHAT давня таємниця", status = "Completed", created = System.currentTimeMillis() - 60_000)) } }
         // «Очистити пам'ять» of the character: what was said before it is not told in her other chats again.
         runBlocking { continuity.clearMemory("CHARACTER", ch.id) }
-        assertFalse("after a memory clear the earlier chat is not told again", send(next, "А зараз?").toString().contains("FACT_PICNIC"))
+        val afterClear = send(next, "А зараз?").toString()
+        assertFalse("after a memory clear the earlier chat is not told again", afterClear.contains("FACT_PICNIC"))
+        assertFalse("nor the shared chat she is in (KON-07)", afterClear.contains("FACT_ROOMCHAT"))
+        assertTrue("the room's mark is hers alone", runBlocking { dao.conversation(room.id)!! }.memoryConfig.contains("${dev.flak.ai.domain.character.MEMORY_CLEARED_AT}:${ch.id}"))
         runBlocking { dao.save(Message(conversationId = earlier.id, role = "user", text = "FACT_AFTERCLEAR нове після очищення", status = "Completed")) }
         assertTrue("what is said after the clear is", send(next, "А тепер?").toString().contains("FACT_AFTERCLEAR"))
         runBlocking { dao.deleteChat(earlier.id) }

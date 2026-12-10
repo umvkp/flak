@@ -1026,6 +1026,11 @@ constructor(
             if (memoryCleared) config.put(MEMORY_CLEARED_AT, at)
             if (config.optLong("lastExtraction") < at || memoryCleared) dao.memoryConfig(c.id, config.put("lastExtraction", maxOf(at, config.optLong("lastExtraction"))).apply { remove(EXTRACTION_FAILURES) }.toString())
         }
+        // KON-07: the shared chats she is in are read as her earlier chats too; their mark is hers alone.
+        if (memoryCleared && ownerType == "CHARACTER") dao.rooms().filter { ownerId in (it.config.room?.members ?: emptyList()) }.forEach { room ->
+            val config = runCatching { JSONObject(room.memoryConfig.ifBlank { "{}" }) }.getOrDefault(JSONObject())
+            dao.memoryConfig(room.id, config.put("$MEMORY_CLEARED_AT:$ownerId", at).toString())
+        }
     }
 
     /** «Очистити пам'ять» of a character or an agent: its memory records, and nothing learned again from before. */

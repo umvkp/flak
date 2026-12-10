@@ -168,6 +168,25 @@ class ChatProtocolTest {
         assertEquals("Answer", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.value })
     }
 
+    /** NET-09 (audit 9.5.0): two calls sent at «index: 0» with their own ids stay two; a bare delta continues the latest call. */
+    @Test
+    fun parallelToolCallsWithOneIndexStayApart() {
+        val p = StreamParser(Dialect.OPENROUTER)
+        val events = mutableListOf<StreamEvent>()
+        listOf(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"web_search","arguments":"{\"query\":\"a\"}"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_b","function":{"name":"calculator","arguments":"{\"expr"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"ession\":\"2+2\"}"}}]}}]}""",
+            """{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""",
+            "[DONE]",
+        ).forEach { events += p.accept(it) }
+        events += p.finish()
+        val calls = events.filterIsInstance<StreamEvent.Tool>().map { it.call }
+        assertEquals(listOf("web_search", "calculator"), calls.map { it.name })
+        assertEquals("{\"query\":\"a\"}", calls[0].arguments)
+        assertEquals("{\"expression\":\"2+2\"}", calls[1].arguments)
+    }
+
     @Test
     fun openAiStreamParsesTextReasoningCitationsToolCallsAndFinish() {
         val p = StreamParser(Dialect.OPENROUTER)
@@ -205,6 +224,20 @@ class ChatProtocolTest {
         assertTrue(events.any { it is StreamEvent.Finish })
         assertFalse(events.filterIsInstance<StreamEvent.Text>().any { it.value.contains("private") })
         assertTrue(p.finished)
+        // Z2-02: the thinking block is kept for the next tool step, as with streaming.
+        assertEquals("thinking", events.filterIsInstance<StreamEvent.Opaque>().single().block.getString("type"))
+    }
+
+    /** Z2-04: OpenAI's o-series and gpt-5 get max_completion_tokens from the direct API, which publishes no parameter list. */
+    @Test
+    fun openAiReasoningModelsGetMaxCompletionTokens() {
+        val turns = turnsJson(listOf(Turn("user", "q")), false)
+        val o3 = buildChatBody(Dialect.OPENAI_COMPATIBLE, ChatRequest("o3-mini", turns, options = GenerationOptions(maxTokens = 500)))
+        assertEquals(500, o3.getInt("max_completion_tokens")); assertFalse(o3.has("max_tokens"))
+        val gpt5 = buildChatBody(Dialect.OPENAI_COMPATIBLE, ChatRequest("gpt-5-mini", turns, options = GenerationOptions(maxTokens = 500)))
+        assertTrue(gpt5.has("max_completion_tokens"))
+        val other = buildChatBody(Dialect.OPENAI_COMPATIBLE, ChatRequest("llama-3", turns, options = GenerationOptions(maxTokens = 500)))
+        assertEquals(500, other.getInt("max_tokens"))
     }
 
     @Test
@@ -261,6 +294,10 @@ class ChatProtocolTest {
         assertEquals(ErrorKind.NetworkError, java.net.UnknownHostException("h").normalized().kind)
         assertEquals(ErrorKind.ContextLengthExceeded, ErrorKind.of(errorKind(400, "maximum context length exceeded")))
         assertEquals(ErrorKind.UnsupportedFeature, ErrorKind.of(errorKind(404, "")))
+        // NET-03 (audit 9.5.0): a rate limit, a balance and a context overflow that name tokens are what they are, not «prompt too long».
+        assertEquals(ErrorKind.RateLimited, ErrorKind.of(errorKind(429, "This request would exceed your organization's rate limit of 30,000 input tokens per minute")))
+        assertNotEquals(ErrorKind.PromptTooLong, ErrorKind.of(errorKind(402, "Prompt tokens limit exceeded: 12000 > 8000")))
+        assertEquals(ErrorKind.ContextLengthExceeded, ErrorKind.of(errorKind(400, "This model's maximum context length is 128000 tokens. However, your text input is too long")))
         val roundTrip = NormalizedError.from(NormalizedError(ErrorKind.Unauthorized, "bad key", "P", "e", 401, "r").toJson())!!
         assertEquals(401, roundTrip.status)
         assertEquals("bad key", roundTrip.message)

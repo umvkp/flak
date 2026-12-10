@@ -52,6 +52,29 @@ class OwnersTest {
         return c
     }
 
+    /** DAT-08, DAT-11 (audit 9.5.0): a duplicate's avatar and an agent's files are its own copies; deleting the copy keeps the original's. */
+    @Test
+    fun duplicatesOwnTheirAvatarAndFiles() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val avatar = java.io.File(ctx.filesDir, "character-avatars/orig.png").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+        val file = java.io.File(ctx.filesDir, "media/agent-instructions.txt").apply { parentFile!!.mkdirs(); writeText("Будь коротким") }
+        val project = Project(name = "Робота").also { dao.save(it) }
+        characters.save(Character(id = "p-char", name = "Оля", projectId = project.id, avatar = "avatar:" + avatar.absolutePath))
+        val agent = Agent(name = "Помічник", instruction = "", projectId = project.id).also { dao.save(it) }
+        database.agentReferences().save(AgentReference(agentId = agent.id, path = file.absolutePath, name = "instructions.txt"))
+
+        val agentCopy = owners.duplicateAgent(agent.id)!!
+        val copied = database.agentReferences().references(agentCopy.id)
+        assertEquals("the duplicate agent has its files", 1, copied.size)
+        assertNotEquals(file.absolutePath, copied.single().path)
+
+        val projectCopy = projects.duplicate(project.id)
+        val charCopy = characters.characters().first().first { it.projectId == projectCopy.id }
+        assertNotEquals("the copy's avatar is its own file", "avatar:" + avatar.absolutePath, charCopy.avatar)
+        owners.deleteCharacter(charCopy.id, deleteChats = true)
+        assertTrue("the original's avatar stays", avatar.isFile)
+    }
+
     @Test
     fun duplicateConfigOnlyCopiesNoMemoryStateOrChats() = runBlocking {
         seedCharacter("a")

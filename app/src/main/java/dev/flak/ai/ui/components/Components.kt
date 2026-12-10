@@ -245,7 +245,8 @@ fun FlakBottomSheet(
 
 @Composable
 fun EditTextDialog(title: String, initial: String = "", label: String = "", singleLine: Boolean = true, note: String = "", dismiss: () -> Unit, save: (String) -> Unit) {
-    var value by remember { mutableStateOf(initial) }
+    // CVM-12: the text typed so far survives a rotation.
+    var value by androidx.compose.runtime.saveable.rememberSaveable(initial) { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },

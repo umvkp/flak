@@ -17,6 +17,7 @@ import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
 import dev.flak.ai.testing.TestServer
 import dev.flak.ai.ui.chat.ChatViewModel
+import dev.flak.ai.ui.chat.ComposerMode
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -186,15 +187,26 @@ class AttachmentHandlingTest {
         assertEquals("reuse the one durable original", original.path,
             runBlocking { dao.libraryItems().first().single { it.displayName == "Звіт.docx" }.path })
 
-        assertRefused(picked("backup.zip", zip("a.txt" to "секрет")), "Binary document")
-        assertRefused(picked("tool.bin", byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 0, 0, 1)), "Binary document")
+        assertRefused(picked("backup.zip", zip("a.txt" to "секрет")), "Цей файл не текстовий")
+        assertRefused(picked("tool.bin", byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 0, 0, 1)), "Цей файл не текстовий")
+    }
+
+    /** CVM-13 (audit 9.5.0): an old Cyrillic file in windows-1251, and UTF-16 with its BOM, reach the model as their text. */
+    @Test
+    fun oldCyrillicAndUtf16TextFilesAreReadInTheirOwnEncoding() {
+        val text = "Привіт, це старий файл: їжак, ґанок, Єва"
+        attach(picked("old.txt", text.toByteArray(charset("windows-1251"))))
+        attach(picked("wide.txt", byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + text.toByteArray(Charsets.UTF_16LE)))
+        val files = draft().filter { it.getString("name") in setOf("old.txt", "wide.txt") }
+        assertEquals(2, files.size)
+        files.forEach { assertEquals(it.getString("name"), text, File(it.getString("value").substringAfter('|')).readText()) }
     }
 
     @Test
     fun aTruncatedOfficeDocumentIsRefusedWithoutAPartialAttachment() {
         val whole = docx("Повний текст документа ".repeat(200))
         assertRefused(picked("cut.docx", whole.copyOf(whole.size / 2)), "")
-        assertRefused(picked("empty.docx", zip("[Content_Types].xml" to "<Types/>")), "no supported text")
+        assertRefused(picked("empty.docx", zip("[Content_Types].xml" to "<Types/>")), "немає тексту")
     }
 
     /**
@@ -217,6 +229,24 @@ class AttachmentHandlingTest {
         try {
             assertRefused(big, "максимум 100 МБ")
         } finally { big.delete() }
+    }
+
+    /** CVM-04 (audit 9.5.0): research with a document attached says it cannot take it and keeps the draft; nothing paid starts. */
+    @Test
+    fun aModeThatCannotTakeTheAttachmentSaysSoAndKeepsTheDraft() {
+        attach(picked("Звіт.docx", docx("ТЕКСТ_ДОКУМЕНТА")))
+        posted.clear()
+        val before = TestServer.requests.size
+        runBlocking {
+            vm.setMode(ComposerMode.RESEARCH)
+            vm.updateDraft("Проаналізуй документ")
+            withTimeout(20_000) { vm.send().join() }
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { while (posted.none { it.contains("не приймає") }) kotlinx.coroutines.delay(20) }
+        }
+        assertTrue("told: $posted", posted.any { it.contains("не приймає") })
+        assertTrue("the document stays in the draft", draft().any { it.getString("name") == "Звіт.docx" })
+        assertEquals("no request", before, TestServer.requests.size)
+        vm.setMode(ComposerMode.CHAT)
     }
 
     @Test

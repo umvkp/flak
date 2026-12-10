@@ -126,7 +126,9 @@ class ResearchWorker(context: Context, params: WorkerParameters) :
                 val finished = dao.research(taskId)
                 if (finished != null && dev.flak.ai.domain.research.ResearchStatus.of(finished.state) == dev.flak.ai.domain.research.ResearchStatus.COMPLETED) {
                     val chatId = finished.conversationId
-                    if (!deps.visibility().visible.value && (chatId == null || dev.flak.ai.domain.background.shouldNotifyResult(
+                    // DAT-09 (audit 9.5.0): a temporary chat's research shows nothing outside FlaK, as its replies do not.
+                    val incognito = chatId?.let { dao.conversation(it)?.incognito } == true
+                    if (!incognito && !deps.visibility().visible.value && (chatId == null || dev.flak.ai.domain.background.shouldNotifyResult(
                             false, deps.visibility().visibleChat.value, chatId,
                         ))) {
                         dev.flak.ai.domain.background.Notifications.researchResult(applicationContext, finished)

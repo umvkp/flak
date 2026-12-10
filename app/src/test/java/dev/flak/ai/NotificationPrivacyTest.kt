@@ -32,4 +32,26 @@ class NotificationPrivacyTest {
         }
         manager.cancelAll()
     }
+
+    /** DAT-10 (audit 9.5.0; the owner, 2026-12-08): with the app lock on, nothing of her shows — no name, words or Reply. */
+    @Test fun withTheAppLockOnANotificationShowsOnlyThatSomethingCame() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        Notifications.appLocked = true
+        try {
+            Notifications.result(app, GenerationJob(conversationId = "locked-chat", state = "COMPLETED"), "Оля", "Приватна відповідь", null)
+            Notifications.researchResult(app, Research(question = "Приватне питання", providerId = "p", model = "m", summary = "Приватний підсумок"))
+            manager.activeNotifications.forEach { n ->
+                val extras = n.notification.extras
+                val shown = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).joinToString(" ") { extras.getCharSequence(it)?.toString().orEmpty() }
+                assertFalse(shown, shown.contains("Оля") || shown.contains("Приватн"))
+                assertTrue("no Reply: ${n.notification.actions?.size}", n.notification.actions.isNullOrEmpty())
+            }
+        } finally {
+            Notifications.appLocked = false
+            manager.cancelAll()
+        }
+    }
 }

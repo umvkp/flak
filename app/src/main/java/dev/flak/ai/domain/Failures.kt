@@ -222,7 +222,8 @@ object FailurePresenter {
             e.kind == ErrorKind.Cancelled -> FailureCategory.CANCELLED
             e.kind == ErrorKind.Interrupted -> FailureCategory.INTERRUPTED
             e.kind == ErrorKind.RecoveryRequired -> FailureCategory.RECOVERY_REQUIRED
-            e.kind == ErrorKind.PromptTooLong || dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw) -> FailureCategory.PROMPT_TOO_LONG
+            e.kind == ErrorKind.PromptTooLong || (e.status !in setOf(402, 429) && e.kind !in setOf(ErrorKind.RateLimited, ErrorKind.ContextLengthExceeded, ErrorKind.Unauthorized) &&
+                dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(raw)) -> FailureCategory.PROMPT_TOO_LONG
             e.kind == ErrorKind.ReferenceTransportFailed -> FailureCategory.REFERENCE_TRANSPORT_FAILED
             e.kind == ErrorKind.ReferenceUnsupported -> FailureCategory.REFERENCE_NOT_SUPPORTED
             e.kind == ErrorKind.ReferentNotFound -> FailureCategory.REFERENT_NOT_FOUND

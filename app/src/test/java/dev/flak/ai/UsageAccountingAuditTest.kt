@@ -85,6 +85,11 @@ class UsageAccountingAuditTest {
             .put("cost", 0.0)
             .put("cost_details", JSONObject().put("upstream_inference_cost", 0.0145))
         assertEquals(0.0145, UsageReport.reportedCost(byokRaw)!!, 1e-9)
+        // NET-10 (audit 9.5.0): BYOK with a fee — the fee and the provider's charge together.
+        val byokFee = JSONObject().put("is_byok", true).put("cost", 0.95).put("cost_details", JSONObject().put("upstream_inference_cost", 19.0))
+        assertEquals(19.95, UsageReport.reportedCost(byokFee)!!, 1e-9)
+        val ordinary = JSONObject().put("cost", 0.95).put("cost_details", JSONObject().put("upstream_inference_cost", 0.9))
+        assertEquals("without the mark nothing is doubled", 0.95, UsageReport.reportedCost(ordinary)!!, 1e-9)
 
         val xaiRaw = JSONObject().put("prompt_tokens", 200).put("completion_tokens", 20).put("cost_in_usd_ticks", 250_000_000L)
         assertEquals(0.025, UsageReport.reportedCost(xaiRaw)!!, 1e-9)

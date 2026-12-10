@@ -207,8 +207,10 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
         val thinking = anthropicThinking
         temperature?.let { body.put("temperature", it) }
         if (thinking) {
-            val budget = GenerationOptions.anthropicBudget(effort!!)
-            if (maxTokens <= budget) maxTokens = budget + 4096
+            // Z2-06: the thinking budget and the answer never above what the model can write.
+            val ceiling = info?.maxOutput?.takeIf { it > 0 }
+            val budget = GenerationOptions.anthropicBudget(effort!!).let { b -> ceiling?.let { minOf(b, (it - 1024).coerceAtLeast(1024)) } ?: b }
+            if (maxTokens <= budget) maxTokens = (budget + 4096).let { m -> ceiling?.let { minOf(m, it) } ?: m }
             body.put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
         } else {
             o.topP?.let { body.put("top_p", it) }
@@ -238,7 +240,9 @@ fun buildChatBody(dialect: Dialect, request: ChatRequest): JSONObject {
         temperature?.let { body.put("temperature", it) }
         o.topP?.takeIf { ok("top_p") }?.let { body.put("top_p", it) }
         o.maxTokens?.let {
-            val preferCompletion =
+            // Z2-04: OpenAI's own o-series and gpt-5 take only max_completion_tokens, and the direct API publishes no parameter list.
+            val openAiReasoner = dialect == Dialect.OPENAI_COMPATIBLE && Regex("^(?:o\\d|gpt-5)").containsMatchIn(request.model.substringAfterLast('/'))
+            val preferCompletion = openAiReasoner ||
                 info != null && "max_completion_tokens" in info.capabilities.parameters &&
                     "max_tokens" !in info.capabilities.parameters
             body.put(if (preferCompletion) "max_completion_tokens" else "max_tokens", it)
@@ -375,7 +379,8 @@ class StreamParser(private val dialect: Dialect) {
             when (block.optString("type")) {
                 "text" -> block.optString("text").takeIf { it.isNotEmpty() }?.let { out += StreamEvent.Text(it) }
                 "tool_use" -> calls[i] = Triple(block.optString("id"), block.optString("name"), StringBuilder(block.optJSONObject("input")?.toString() ?: "{}"))
-                "thinking", "redacted_thinking" -> out += StreamEvent.Reasoning(0)
+                // Z2-02: kept whole, as the stream keeps them, so the next tool step sends them back (Anthropic requires it).
+                "thinking", "redacted_thinking" -> { anthropicBlocks[i] = JSONObject(block.toString()); out += StreamEvent.Reasoning(block.optString("thinking").length) }
             }
         }
         event.optString("stop_reason").takeIf { it.isNotBlank() }?.let { finishReason = it; out += StreamEvent.Finish(it) }
@@ -467,14 +472,15 @@ class StreamParser(private val dialect: Dialect) {
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     val incomingId = item.optString("id").takeIf { it.isNotBlank() && it != "null" }
-                    val idx = if (item.has("index") && !item.isNull("index")) {
-                        item.optInt("index", i)
-                    } else if (incomingId != null) {
-                        calls.entries.firstOrNull { it.value.first == incomingId }?.key
-                            ?: calls[i]?.takeIf { it.first.isNotBlank() }?.let { (calls.keys.maxOrNull() ?: -1) + 1 }
-                            ?: i
-                    } else {
-                        i
+                    // NET-09 (audit 9.5.0): a new id is a new call, whatever index a server gave it (two calls at «index: 0» were merged,
+                    // the second's arguments appended to the first's); a delta with neither index nor id continues the latest call.
+                    val given = if (item.has("index") && !item.isNull("index")) item.optInt("index", i) else null
+                    val idx = when {
+                        incomingId != null -> calls.entries.firstOrNull { it.value.first == incomingId }?.key
+                            ?: given?.takeIf { g -> calls[g]?.first.isNullOrBlank() }
+                            ?: ((calls.keys.maxOrNull() ?: -1) + 1)
+                        given != null -> given
+                        else -> calls.keys.maxOrNull() ?: i
                     }
                     val old = calls[idx]
                     val fn = item.optJSONObject("function")

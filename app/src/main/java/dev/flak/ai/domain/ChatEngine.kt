@@ -466,9 +466,14 @@ constructor(
             val stopRequested = job.state == JobState.CANCEL_REQUESTED.name
             // A stop requested after the request may have reached the provider is still AMBIGUOUS:
             // only preparation (GENERATING) is safely cancellable.
+            // ENG-09 (audit 9.5.0): a stop is CANCEL_REQUESTED whatever came before it, so the state alone never said whether the
+            // request had left; the message's own image phase does. A photo past its send was recorded NOT_SENT, and Retry paid again.
+            val messagePhase = job.messageId.takeIf { it.isNotBlank() }?.let { dao.message(it) }
+                ?.let { m -> runCatching { JSONObject(m.meta.ifBlank { "{}" }).optString("imagePhase") }.getOrDefault("") }.orEmpty()
             val remoteUnknown = job.kind in setOf(GenerationJob.KIND_IMAGE, GenerationJob.KIND_VIDEO) && job.remoteJobId.isBlank() &&
-                job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name, JobState.GENERATING.name) &&
-                (!stopRequested || job.state != JobState.GENERATING.name)
+                (job.state in setOf(JobState.SENDING.name, JobState.RUNNING.name) ||
+                    (stopRequested && messagePhase in postSubmitImagePhases) ||
+                    (!stopRequested && job.state == JobState.GENERATING.name))
             val recoveredKind = when {
                 remoteUnknown -> ErrorKind.RecoveryRequired
                 stopRequested -> ErrorKind.Cancelled
@@ -1329,6 +1334,16 @@ constructor(
                     var videoUsage: JSONObject? = meta.optDouble("videoQuoteUsd").takeIf { !it.isNaN() && it > 0.0 }
                         ?.let { JSONObject().put("cost", it).put(UsageMath.COST_SOURCE, UsageMath.SOURCE_ESTIMATED) }
                     suspend fun recordVideoUsage(status: String) {
+                        // Z2-03 (audit 9.5.0): one usage row per remote video. A failed or stopped poll recorded it, and resuming the same
+                        // remote job recorded it again: one video counted twice.
+                        val remote = record.remoteJobId
+                        val already = remote.isNotBlank() && (meta.optString(VIDEO_USAGE_FOR) == remote ||
+                            dao.message(answer.id)?.meta?.let { m -> runCatching { JSONObject(m).optString(VIDEO_USAGE_FOR) }.getOrNull() } == remote)
+                        if (already) return
+                        if (remote.isNotBlank()) {
+                            meta.put(VIDEO_USAGE_FOR, remote)
+                            dao.message(answer.id)?.let { m -> dao.messageMeta(m.id, runCatching { JSONObject(m.meta) }.getOrDefault(JSONObject()).put(VIDEO_USAGE_FOR, remote).toString()) }
+                        }
                         val rawUsage = (videoUsage ?: JSONObject()).let { JSONObject(it.toString()) }.apply {
                             put(UsageMath.REQUESTS, 1)
                             if (status.isNotBlank()) put(UsageMath.STATUS, status)
@@ -1546,11 +1561,15 @@ constructor(
                         jobDao.save(record)
                     }
                     saved = true
-                    if (venice) {
-                        val completedRemote = runCatching { client.completeVideo(provider, model.id, record.remoteJobId) }.getOrDefault(false)
-                        if (completedRemote) {
-                            meta.put("videoCompleted", true)
-                            dao.save(answer.copy(status = GenerationState.Completed.name, diagnostics = "", meta = meta.toString()))
+                }
+                // ENG-08 (audit 9.5.0): Venice's server clean-up runs beside the chat with a limit of its own — under NonCancellable it held
+                // Stop and the next message for the network — and marks only the row still there, never writing back a deleted one.
+                if (venice) {
+                    val remoteId = record.remoteJobId
+                    scope.launch {
+                        val completedRemote = withTimeoutOrNull(20_000) { runCatching { client.completeVideo(provider, model.id, remoteId) }.getOrDefault(false) } == true
+                        if (completedRemote) dao.message(answer.id)?.let { m ->
+                            dao.messageMeta(m.id, runCatching { JSONObject(m.meta) }.getOrDefault(JSONObject()).put("videoCompleted", true).toString())
                         }
                     }
                 }
@@ -4020,6 +4039,9 @@ object ToolCallShape {
         return call.copy(name = name, arguments = args)
     }
 }
+
+/** Message meta: the remote video job whose cost is already recorded (Z2-03). */
+const val VIDEO_USAGE_FOR = "videoUsageFor"
 
 fun toolRecord(name: String, arguments: String, result: String, status: String): String =
     JSONObject().put("tool", name).put("arguments", arguments.take(4000)).put("result", result.take(12000)).put("status", status).toString()

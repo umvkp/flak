@@ -434,14 +434,18 @@ fun providerMessage(raw: String): String =
 
 fun errorKind(code: Int, body: String): String =
     when {
-        dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(body) -> "PromptTooLong"
+        // NET-03 (audit 9.5.0): the status and a context overflow first. «…rate limit of 30,000 input tokens per minute» (429), «Prompt
+        // tokens limit exceeded» (402) and «maximum context length … tokens» read as «the prompt is too long for the image generator».
         // A 401/403 that refuses the content is the provider's decision on the request, never a bad key
         // (Gemini's in-stream 403 PROHIBITED_CONTENT marked the model «Недійсний API-ключ», FAIL-02).
         (code == 401 || code == 403) && !FailurePresenter.refusesContent(body) -> "Unauthorized"
         code == 429 -> "RateLimited"
+        code == 402 -> "InvalidRequest"
         body.contains("context_length", true) ||
             body.contains("maximum context", true) ||
+            body.contains("context window", true) ||
             body.contains("too many tokens", true) -> "ContextLengthExceeded"
+        dev.flak.ai.domain.visual.ImagePromptBudget.isLengthRejection(body) -> "PromptTooLong"
         code == 408 || code == 504 -> "Timeout"
         code == 404 || code == 405 || code == 501 -> "UnsupportedFeature"
         code >= 500 -> "ServerError"

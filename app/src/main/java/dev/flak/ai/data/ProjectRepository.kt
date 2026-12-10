@@ -31,7 +31,9 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
             val agentIds =
                 dao.projectAgents(id).associate { agent ->
                     val newId = uid()
-                    dao.save(agent.copy(id = newId, projectId = copy.id))
+                    // DAT-08/11 (audit 9.5.0): the copy's avatar and files are its own; shared, deleting one took the other's.
+                    dao.save(agent.copy(id = newId, projectId = copy.id, avatar = dev.flak.ai.domain.copyOwnerAvatar(context, agent.avatar)))
+                    dev.flak.ai.domain.copyAgentReferences(context, database, agent.id, newId)
                     agent.id to newId
                 }
             // Characters copy configuration, canon and instructions only — never state or memories.
@@ -39,7 +41,7 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
                 database.query(androidx.sqlite.db.SimpleSQLiteQuery("SELECT id FROM Character WHERE projectId=?", arrayOf(id))).use { cursor ->
                     buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
                 }.forEach { characterId ->
-                    chars.character(characterId)?.let { chars.save(it.copy(id = uid(), projectId = copy.id, created = System.currentTimeMillis(), updated = System.currentTimeMillis())) }
+                    chars.character(characterId)?.let { chars.save(it.copy(id = uid(), projectId = copy.id, avatar = dev.flak.ai.domain.copyOwnerAvatar(context, it.avatar), created = System.currentTimeMillis(), updated = System.currentTimeMillis())) }
                 }
             }
             dao.projectDocuments(id).forEach {
@@ -291,5 +293,5 @@ constructor(private val database: LumaDatabase, @ApplicationContext private val 
             } ?: error(ui(dev.flak.ai.R.string.project_export_open_failed))
         }
 
-    private val activeStatuses = setOf("Connecting", "Preparing", "Streaming", "ToolCall")
+    private val activeStatuses = setOf("Connecting", "Preparing", "Streaming", "ToolCall", "Thinking") // Z1-05: a copied reply still thinking spun for ever
 }

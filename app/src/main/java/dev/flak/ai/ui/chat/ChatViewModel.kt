@@ -27,6 +27,22 @@ import org.json.JSONObject
 /** Where the camera writes a photo until it is attached (cache; `paths.xml`). */
 internal const val CAMERA_DIR = "camera"
 
+/** [text] in parts of at most [max] characters, cut after a sentence (or a line, a space) where it can be (CVM-05). */
+internal fun speechChunks(text: String, max: Int): List<String> {
+    val limit = max.coerceAtLeast(100)
+    val out = mutableListOf<String>()
+    var rest = text.trim()
+    while (rest.length > limit) {
+        val window = rest.substring(0, limit)
+        val cut = listOf(Regex("[.!?…]\\s").findAll(window).lastOrNull()?.range?.last, window.lastIndexOf('\n').takeIf { it > 0 }, window.lastIndexOf(' ').takeIf { it > 0 })
+            .firstOrNull { it != null && it > limit / 3 } ?: limit
+        out += rest.substring(0, cut).trim()
+        rest = rest.substring(cut).trim()
+    }
+    if (rest.isNotBlank()) out += rest
+    return out
+}
+
 enum class ComposerMode(@StringRes val labelRes: Int) {
     CHAT(R.string.chat_mode_chat),
     IMAGE(R.string.chat_mode_image),
@@ -327,7 +343,7 @@ constructor(
             combine(session.current, window, ::Pair).flatMapLatest { (id, limit) ->
                 resetPrewarmIfChatChanged(id)
                 if (id == null) flowOf(emptyList())
-                else dao.recentMessages(id, limit).onEach { prewarmImageBounds(it) }
+                else dao.recentMessages(id, limit).onEach { loadedRows = it.size; prewarmImageBounds(it) }
             },
             session.current,
             pendingTurn,
@@ -355,8 +371,20 @@ constructor(
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    /** How many rows the window holds now: fewer than it asks for means the whole chat is loaded (CVM-09). */
+    @Volatile private var loadedRows = 0
+
+    /**
+     * CVM-09 (audit 9.5.0): the window grows only while there is more to load, and starts again for each chat. It grew by 150 at every
+     * new message near the top of a short chat and was never reset, so a long chat opened later read thousands of rows each write.
+     */
     fun loadEarlier() {
+        if (loadedRows < window.value) return
         window.update { it + PAGE }
+    }
+
+    init {
+        viewModelScope.launch { session.current.drop(1).distinctUntilChanged().collect { loadedRows = 0; window.value = PAGE } }
     }
 
     /** Owner of the open conversation, derived only from its type and ownerId. */
@@ -671,6 +699,16 @@ constructor(
     private fun fail(e: Throwable) {
         if (e is CancellationException) throw e
         if (e is NoTextModelChosen) return
+        // CVM-14 (audit 9.5.0): why a document cannot be read, in the app's language.
+        if (e is dev.flak.ai.domain.DocumentUnreadable) {
+            notices.post(str(when (e.kind) {
+                dev.flak.ai.domain.DocumentUnreadable.Kind.BINARY -> R.string.chat_doc_binary
+                dev.flak.ai.domain.DocumentUnreadable.Kind.NO_TEXT -> R.string.chat_doc_no_text
+                dev.flak.ai.domain.DocumentUnreadable.Kind.PDF_NEEDS_ANDROID_15 -> R.string.chat_doc_pdf_android
+                dev.flak.ai.domain.DocumentUnreadable.Kind.PDF_NO_TEXT_LAYER -> R.string.chat_doc_pdf_scanned
+            }), e.message.orEmpty())
+            return
+        }
         val n = e.normalized()
         notices.post(n.message, n.raw)
     }
@@ -1019,10 +1057,13 @@ constructor(
         val c = session.current.value?.let { dao.conversation(it) }?.takeIf { it.kind == ConversationType.ROOM } ?: return@launch
         val setup = c.config.room ?: return@launch
         val members = ids.distinct().mapNotNull { characters.character(it) }
-        if (members.size !in dev.flak.ai.ui.room.ROOM_MIN_MEMBERS..dev.flak.ai.ui.room.ROOM_MAX_MEMBERS) return@launch
+        // CVM-15 (audit 9.5.0): never a silent no — and only the members and the title are written, not the whole row read before.
+        if (members.size !in dev.flak.ai.ui.room.ROOM_MIN_MEMBERS..dev.flak.ai.ui.room.ROOM_MAX_MEMBERS) {
+            notices.post(str(R.string.room_members_count, dev.flak.ai.ui.room.ROOM_MIN_MEMBERS, dev.flak.ai.ui.room.ROOM_MAX_MEMBERS)); return@launch
+        }
         val named = setup.members.mapNotNull { characters.character(it)?.name }.joinToString(", ")
-        dao.save(c.copy(title = if (c.title == named) members.joinToString(", ") { it.name } else c.title,
-            chatConfig = c.config.copy(room = setup.copy(members = members.map { it.id })).toJson()))
+        dao.editChatConfig(c.id) { cfg -> cfg.room?.let { cfg.copy(room = it.copy(members = members.map { m -> m.id })) } ?: cfg }
+        if (c.title == named) dao.renameConversation(c.id, members.joinToString(", ") { it.name })
     }
 
     /** Whether the members of a shared chat learn from each other (ROOM-05): read by the room on its next line. */
@@ -1426,6 +1467,11 @@ constructor(
     private var speaking: kotlinx.coroutines.Job? = null
     private val clip = ClipPlayer()
 
+    init {
+        // CVM-06 (audit 9.5.0): another chat opened — the reply read aloud in the last one stops with it (here, after the fields it uses).
+        viewModelScope.launch { session.current.drop(1).distinctUntilChanged().collect { if (_readingMessageId.value != null) stopReadingAloud() } }
+    }
+
     private fun play(messageId: String, path: String) {
         val started = clip.play(path) { if (_readingMessageId.value == messageId) _readingMessageId.value = null }
         if (!started && _readingMessageId.value == messageId) _readingMessageId.value = null
@@ -1442,28 +1488,39 @@ constructor(
         if (engine == null) {
             tts =
                 android.speech.tts.TextToSpeech(context) { status ->
-                    if (status == android.speech.tts.TextToSpeech.SUCCESS && _readingMessageId.value == id) speak(id, text) else _readingMessageId.value = null
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) { if (_readingMessageId.value == id) speak(id, text) }
+                    else {
+                        // CVM-05: a failed start is not kept: every later «Озвучити» returned an error with no callback, the Stop icon hung.
+                        tts?.shutdown(); tts = null
+                        _readingMessageId.value = null
+                        notices.post(str(R.string.chat_vm_system_voice_unavailable))
+                    }
                 }
         } else speak(id, text)
     }
 
     private fun speak(messageId: String, text: String) {
         val engine = tts ?: return
+        engine.stop()
+        // CVM-05 (audit 9.5.0): the system voice takes at most getMaxSpeechInputLength() (4000) characters at once; a longer reply
+        // was refused whole, silently. It goes sentence by sentence, and only the last part ends the reading.
+        val parts = speechChunks(text, runCatching { android.speech.tts.TextToSpeech.getMaxSpeechInputLength() }.getOrDefault(4000) - 100)
+        val last = "$messageId#${parts.lastIndex}"
         engine.setOnUtteranceProgressListener(
             object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
-
-                override fun onDone(utteranceId: String?) {
-                    if (_readingMessageId.value == messageId) _readingMessageId.value = null
-                }
-
-                @Deprecated("required override") override fun onError(utteranceId: String?) {
-                    if (_readingMessageId.value == messageId) _readingMessageId.value = null
-                }
+                override fun onDone(utteranceId: String?) { if (utteranceId == last && _readingMessageId.value == messageId) _readingMessageId.value = null }
+                @Deprecated("required override") override fun onError(utteranceId: String?) { if (_readingMessageId.value == messageId) _readingMessageId.value = null }
             }
         )
-        engine.stop()
-        engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, messageId)
+        parts.forEachIndexed { i, part ->
+            val queued = engine.speak(part, if (i == 0) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null, "$messageId#$i")
+            if (queued != android.speech.tts.TextToSpeech.SUCCESS) {
+                if (_readingMessageId.value == messageId) _readingMessageId.value = null
+                notices.post(str(R.string.chat_vm_system_voice_unavailable))
+                return
+            }
+        }
     }
 
     fun stopReadingAloud() {
@@ -1610,6 +1667,8 @@ constructor(
     /** Starts a voice message (RECORD_AUDIO is the screen's to ask for first). */
     fun startVoice() {
         if (recorder != null) return
+        // CVM-06: a reply read aloud stops when the user starts to speak; the microphone heard it.
+        stopReadingAloud()
         // Asked before anything is said: after the recording it cost the user the recording (CVM-08).
         if (state.value.conversation?.let { it.config.chooseModel == true && it.modelOverride.isBlank() } == true) {
             notices.post(str(R.string.chat_vm_choose_model_first), str(R.string.chat_vm_pick_model_action)) { _effects.tryEmit(ChatEffect.PickModel) }
@@ -1716,6 +1775,14 @@ constructor(
         // Only a missing or unusable video model is FlaK's notice here, as before; video turned off is answered in role.
         if (videoAsked && characterChat && !characterVideoOff() && MediaModule.VIDEO.enabled(prefs.values.first()) && !videoModelUsable()) return false
         val requestedMode = if (videoAsked && !characterChat) ComposerMode.VIDEO else mode.value
+        // CVM-04 (audit 9.5.0): a mode that cannot take what is attached says so and keeps the draft; the files went silently, and a
+        // paid research ran without the document it was asked about.
+        val unsent = when (requestedMode) {
+            ComposerMode.AUDIO, ComposerMode.RESEARCH -> files.isNotEmpty()
+            ComposerMode.IMAGE -> files.any { !it.isImage }
+            else -> false
+        }
+        if (unsent) { notices.post(str(R.string.chat_mode_attachments_not_sent)); return false }
         when (requestedMode) {
             ComposerMode.CHAT -> return sendChat(text, files, sent, from = from)
             ComposerMode.IMAGE -> sendImage(text, files)
@@ -1914,12 +1981,14 @@ constructor(
                 visualMeta?.optString("snapshotId")?.takeIf { it.isNotBlank() }?.let { put("sceneSnapshotId", it) }
                 sourceAspect?.let { put("sourceAspectRatio", it) }
             }
-        engine.generateVideo(
+        val started = engine.generateVideo(
             conv, provider, video.entity, userReq,
             own = character != null,
             explicitReferences = listOf(sourceValue),
             metaExtras = extras,
         )
+        // CVM-17 (audit 9.5.0): one video of hers is made at a time; a second «Оживити» said nothing.
+        if (started == null) notices.post(str(R.string.chat_video_already_making))
     }
 
     /** Empties the composer (text and attachments); the field keeps focus (keyed replacement, as before). */

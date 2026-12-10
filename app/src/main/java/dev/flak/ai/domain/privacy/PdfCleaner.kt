@@ -205,7 +205,8 @@ internal object PdfCleaner {
         val keys = entries.associateBy { it.key }
         val type = keys["Type"]?.let { text.substring(it.valueAt, it.end).trim() }
         val subtype = keys["Subtype"]?.let { text.substring(it.valueAt, it.end).trim() }
-        if (type == "/Annot" || subtype in MARKUP) {
+        // DAT-12 (audit 9.5.0): only markup carries an author in /T; a form field's (/Widget) /T is its name, and blanking it merged fields.
+        if (subtype in MARKUP || (type == "/Annot" && subtype == null)) {
             for (k in listOf("T", "M", "CreationDate")) keys[k]?.let { e ->
                 val v = text.substring(e.valueAt, e.end).trim()
                 if (v.length > 2 && (v[0] == '(' || v[0] == '<')) {
