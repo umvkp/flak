@@ -1515,7 +1515,9 @@ constructor(
             room -= refs.size
             // Reserve 1 image slot for NEW_PHOTO_CANVAS on Venice multi-edit models without aspect_ratio parameter,
             // so optional scene hints or user attachments do not push the canvas out and force a square face-crop base.
-            if (veniceCanvasNeeded && refs.isNotEmpty() && room > 0) room -= 1
+            // PHO-16 (audit 9.5.0): only a slot the user's own photos do not need — two faces, «одягни цю сукню» and a 3-image model
+            // failed «Модель не вміщує всі потрібні фото-референси» though all three fit; the canvas then stays out (below).
+            if (veniceCanvasNeeded && refs.isNotEmpty() && room > userRefs.size) room -= 1
             userRefs = userRefs.take(room.coerceAtLeast(0))
             room -= userRefs.size
             if (previous != null && !context.edit && room < 1) previous = null
