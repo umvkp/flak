@@ -3079,9 +3079,20 @@ internal fun reconcilePulledDownGarments(
         Regex("(?iu)\\b${mod}bra\\b"),
         Regex("(?iu)\\b${mod}(bikini|swimsuit|swimwear|leggings|tights|stockings|robe|towel|dress)\\b"),
     )
+    // PHO-08 (audit 9.5.0): a garment goes only where its own words say it was taken off — in one clause, a few words from the verb.
+    // «jacket removed, now just the sweater and jeans» took the jeans away; «in her dress, the curtain pulled aside» took the dress.
+    val clauses = context.split(Regex("[,;.]"))
+    fun takenOff(g: Regex) = clauses.any { clause ->
+        val garment = g.find(clause) ?: return@any false
+        pulledDownRx.findAll(clause).any { verb ->
+            val between = if (verb.range.first > garment.range.last) clause.substring(garment.range.last + 1, verb.range.first)
+                else clause.substring(verb.range.last + 1, garment.range.first.coerceAtLeast(verb.range.last + 1))
+            Regex("\\S+").findAll(between).count() <= 6
+        }
+    }
     var updated = scene.clothing
     for (g in garments) {
-        if (g.containsMatchIn(context) && g.containsMatchIn(updated) && !pulledDownRx.containsMatchIn(updated)) {
+        if (takenOff(g) && g.containsMatchIn(updated) && !pulledDownRx.containsMatchIn(updated)) {
             updated = g.replace(updated, "")
         }
     }

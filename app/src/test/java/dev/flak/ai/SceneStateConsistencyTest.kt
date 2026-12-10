@@ -65,6 +65,17 @@ class SceneStateConsistencyTest {
         assertTrue("unaffected panties stay: ${reconciled.clothing}", reconciled.clothing.contains("lace panties"))
     }
 
+    /** PHO-08 (audit 9.5.0): taking off one garment leaves the others she still wears. */
+    @Test
+    fun takingOffAJacketKeepsHerJeans() {
+        val jeans = reconcilePulledDownGarments(VisualScene(clothing = "a grey sweater and blue jeans"), "", "jacket removed, now just the sweater and jeans")
+        assertEquals("a grey sweater and blue jeans", jeans.clothing)
+        val dress = reconcilePulledDownGarments(VisualScene(clothing = "a black slip dress", action = "in her dress, the curtain pulled aside"), "", "")
+        assertEquals("a black slip dress", dress.clothing)
+        val both = reconcilePulledDownGarments(VisualScene(clothing = "a white top, blue jeans", posture = "her jeans pulled down to her knees"), "", "")
+        assertFalse(both.clothing, both.clothing.contains("jeans"))
+    }
+
     @Test
     fun aspectRatioContinuityKeepsPortraitDefaultAndAdaptsToLandscapeScenes() {
         assertEquals("3:4", CharacterImagePromptCompiler.resolveAspectRatio("SELFIE", userText = "Скинь селфі"))
