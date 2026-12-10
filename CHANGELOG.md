@@ -5,6 +5,7 @@
 ### Fixed & Changed
 - After a pause of hours the first reply may touch her own hours in passing, never a report (CHR-42, TIME-U2, the owner's choice of 2026-12-10); no extra model call.
 - The first reply of a new chat gets the same line (no stock opener such as «just woke up, was thinking about you» at 16:20); a scene stored without a time (updated 0, older versions) counts as older than any pause or clear, so existing chats drop last night's «asleep».
+- IMG-175: at night and before dawn the photo brief is told a window in frame shows the real view outside, never a black pane (owner's request; frozen daytime fingerprint unchanged).
 - A stopped research run requeues every source still marked as being read (ResearchAcceptanceTest flake).
 - Image eval: the slow qwen model is dropped and a failed run prints a safe failure summary (PR #26).
 

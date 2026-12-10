@@ -7,6 +7,7 @@
 
 ### Fixed
 - **No stock openers.** In a new chat during the day she no longer "just woke up and was thinking about you" — she is in the middle of her day.
+- **Windows in night photos.** The window shows the evening city — lights, streetlamps, the windows across — not a black pane.
 - **Existing chats.** After the update, an old night scene ("I'm asleep") no longer carries into the day.
 - **Research.** After a stop, no source is left "being read".
 
