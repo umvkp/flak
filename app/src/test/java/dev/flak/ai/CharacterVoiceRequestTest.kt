@@ -90,6 +90,15 @@ class CharacterVoiceRequestTest {
     /** The voice job is what the chat shows as «Створюю голосове…» and then the voice card
      * (VoiceMessageTest). The mock's bytes are not playable on the JVM, so the job ends FAILED here;
      * what this test pins is the decision: one speech request, with the character's voice. */
+    /** PSY-13 (audit 9.5.0): the asked-for voice message failed — the text stays and says so, and the next turn is told. */
+    @Test fun aFailedVoiceMessageIsMarkedOnTheReply() = runBlocking {
+        val before = TestServer.handler
+        TestServer.handler = { r -> if (r.path!!.endsWith("/audio/speech")) MockResponse().setResponseCode(429).setBody("{\"error\":{\"message\":\"rate limited\"}}") else before(r) }
+        val reply = turn("Запиши мені голосове")
+        assertEquals("Some days the quiet says more than any recording could.", reply.text)
+        assertTrue(reply.meta, JSONObject(reply.meta).optBoolean(dev.flak.ai.domain.character.VOICE_FAILURE))
+    }
+
     @Test fun anEnglishRussianOrMixedRequestStartsTheVoiceMessage() = runBlocking {
         for ((i, text) in listOf("Send me a voice message with one short sentence.", "Скинь мне голосовое", "Send мені голосове").withIndex()) {
             val reply = turn(text)

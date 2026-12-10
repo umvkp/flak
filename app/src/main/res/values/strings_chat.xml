@@ -111,6 +111,7 @@
     <string name="chat_play_voice">Play voice message</string>
     <string name="chat_save_voice">Save voice message</string>
     <string name="chat_voice_failed">Couldn\'t make the voice message</string>
+    <string name="chat_voice_not_made">The voice message couldn\'t be made — shown as text</string>
     <string name="chat_voice_generating">Making a voice message…</string>
     <string name="chat_voice_unavailable">Voice message file is unavailable</string>
     <string name="chat_voice_playback_failed">Couldn\'t play</string>

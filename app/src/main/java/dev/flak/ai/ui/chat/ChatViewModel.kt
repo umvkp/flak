@@ -2402,7 +2402,11 @@ constructor(
         val history = dao.history(old.id)
         val upTo = history.indexOfFirst { it.id == message.id }.let { if (it < 0) history.lastIndex else it }
         dao.copyChat(fresh, history.take(upTo + 1).map { m ->
-            m.copy(id = uid(), conversationId = fresh.id, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status)
+            // KON-09 (audit 9.5.0): what a reply changed belongs to the original chat; a Retry in the branch took back its topics and state.
+            val meta = runCatching { JSONObject(m.meta.ifBlank { "{}" }) }.getOrNull()?.apply {
+                remove(dev.flak.ai.domain.character.CONTINUITY_UNDO); remove(dev.flak.ai.domain.character.TRANSITION_UNDO)
+            }?.toString() ?: m.meta
+            m.copy(id = uid(), conversationId = fresh.id, meta = meta, status = if (m.status in activeStates) GenerationState.Cancelled.name else m.status)
         })
         visual.copyStateForBranch(old.id, fresh.id)
         session.open(fresh.id)

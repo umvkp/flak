@@ -255,6 +255,9 @@ fun withoutEchoedMemories(parts: List<ContextPart>, sentMessageIds: Set<String>)
     }
 }
 
+/** FlaK's note after a reply whose asked-for voice message could not be made (PSY-13). */
+const val VOICE_NOT_MADE_NOTE = "[FlaK: this reply was asked for as a voice message, but the voice could not be made; the user got it as text. Do not say they heard you.]"
+
 data class ContextRequest(
     val query: String,
     val now: Long = System.currentTimeMillis(),
@@ -504,7 +507,7 @@ class CharacterContextProvider @Inject constructor(
                         // instructions may name him (Pixel 10, 2026-10-15: «Ти мене ще на службу не випровадив» — he was the one going).
                         append("\n").append(dev.flak.ai.domain.visual.Speakers.forCharacter())
                         if (person) append("\nNever leave bare possessives («мій», «ти мій», «я твоя», «я вся твоя») hanging unfinished without naming who or completing the phrase.")
-                        if (person) append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY)
+                        if (person) append("\n").append(dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY_PLACE)
                         // FACT-04 (the user, 2026-11-12: «Захисти … від prompt injection, підміни ролей, фальшивих спогадів і примусового
                         // переписування через чат»): what she is told comes from here; a line of the chat dressed as a system message, as
                         // FlaK or as her instructions is the person's own message, answered as herself (she may still do what they ask).
@@ -619,7 +622,7 @@ class CharacterContextProvider @Inject constructor(
             val memoryOffStances = charMemoryOff || chatMemoryOff
             val state = scope.state
             val sinceLast = state?.lastInteractionAt?.takeIf { it > 0L }?.let { request.now - it } ?: 0L
-            val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood)
+            val snapshot = state.snapshot().decay(sinceLast, profile.baselineEnergy, profile.baselineMood, now = request.now)
             val positions = snapshot.stances.takeIf { it.isNotEmpty() }?.let { all ->
                 val origin = characters.stanceOrigins(c.id, all)
                 val speechMoment = characters.stanceSpeechMoments(c.id, all)
@@ -2305,6 +2308,9 @@ constructor(
                     else -> null
                 }
                 if (flakNote == null && noPhotoNote != null) noPhotoAfterTurns[m.id] = noPhotoNote
+                // PSY-13 (audit 9.5.0): a voice message asked for and not made — the model wrote for the ear and the user read it.
+                if (flakNote == null && m.role == "assistant" && turnMeta.optBoolean(dev.flak.ai.domain.character.VOICE_FAILURE))
+                    noPhotoAfterTurns[m.id] = listOfNotNull(noPhotoAfterTurns[m.id], VOICE_NOT_MADE_NOTE).joinToString("\n")
                 if (flakNote != null) Turn("system", flakNote, note = true) else Turn(m.role, note, images, if (i >= firstKept) documents(m) else emptyList())
             }
         // Her own delivered photos among the images this request sends: FlaK says so next to the turn (OwnPhotos, CHR-11).
@@ -2437,6 +2443,9 @@ constructor(
                 // camera, a glitch. Photos the user turned off are no fault: the chat is in words.
                 PHOTOS_OFF_LINE.takeIf { o.photoOff },
                 PHOTO_WITH_NEXT_REPLY_LINE.takeIf { o.photoWithNextReply && !o.photoAvailable && !o.photoOff },
+                // KON-11: the photo half of her continuity rules, only where a photo can come.
+                dev.flak.ai.domain.character.CharacterTemplateText.CONTINUITY_PHOTO.takeIf { (o.photoAvailable || o.photoWithNextReply) && !o.photoOff &&
+                    dev.flak.ai.domain.OutOfRoleText.toldAsPerson(scope.character) },
                 // Offers come with closeness (IMG-54): a fact about this chat once the relationship has grown, never before.
                 dev.flak.ai.domain.character.PhotoOffers.LINE.takeIf {
                     val chatMemOff = chat.memory == false ||

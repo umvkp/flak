@@ -73,6 +73,7 @@ constructor(
     private val jobs: GenerationJobDao,
     private val visibility: AppVisibility,
     private val voiceTurn: dev.flak.ai.domain.character.CharacterVoiceTurn,
+    private val visual: dev.flak.ai.data.VisualDao,
 ) {
     sealed interface Outcome {
         data object Off : Outcome
@@ -226,8 +227,10 @@ constructor(
             )
             val loops = characters.liveOpenLoops(character.id, now)
             val hasPromiseOrConflict = loops.any { it.type.equals("PROMISE", ignoreCase = true) || it.type.equals("CONFLICT", ignoreCase = true) }
-            val together = assembled.system.contains("Current scene", ignoreCase = true) && assembled.system.contains("together", ignoreCase = true) ||
-                assembled.turns.any { it.text.contains("same place", ignoreCase = true) }
+            // KON-12 / PSY-09 (audit 9.5.0): together as the scene says it, the rule its «together in person» line uses. The word
+            // «together» stood in every person's request (the texting voice), and a second message never went.
+            val together = dev.flak.ai.domain.context.CharacterWorld.parse(visual.state(conversation.id)?.world)
+                .forChat(pulse.lastMessageAt, now, clearedAt).together(character.name)
             if (ProactivePolicy.shouldSkipLocally(character.autonomy, pulse, snapNow, hasPromiseOrConflict, together)) {
                 JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=local_pregate")
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
@@ -277,7 +280,9 @@ constructor(
             val keepsActions = character.fictionMode == "story" || dev.flak.ai.domain.character.StageDirections.styleWritesActions(character)
             val text = if (keepsActions) visible else dev.flak.ai.domain.character.StageDirections.strip(visible)
             val selfIsAi = !dev.flak.ai.domain.OutOfRoleText.toldAsPerson(character)
-            if (finish in dev.flak.ai.domain.OUT_OF_ROLE_FINISHES || dev.flak.ai.domain.OutOfRoleText.matches(text, selfIsAi)) {
+            // The model's own English refusal («I'm sorry, but I can't…»); in her language «Вибач, не можу заснути» is her line.
+            val modelRefusal = text.firstOrNull { it.isLetter() }?.let { it in 'A'..'Z' || it in 'a'..'z' } == true && dev.flak.ai.domain.HelperRefusal.matches(text)
+            if (finish in dev.flak.ai.domain.OUT_OF_ROLE_FINISHES || dev.flak.ai.domain.OutOfRoleText.matches(text, selfIsAi) || modelRefusal) {
                 JobLog.event("PROACTIVE_SKIPPED", detail = "character=${character.id} reason=out_of_role")
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
             }

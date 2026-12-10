@@ -1605,7 +1605,8 @@ class ImageRoutingTest {
         chatAnswer = { TestServer.sse(Fixtures.chunk(echoed), Fixtures.finish(), "[DONE]") }
         val before = bodies.size
         val reply = send(c, "як тобі вдалось?")
-        val sent = bodies.drop(before).first { it.first.endsWith("/chat/completions") && it.second.contains("як тобі вдалось?") }.second
+        // RTE-05: a question right after her photo may first go to the decision; the reply's own request is the one with the history.
+        val sent = bodies.drop(before).first { it.first.endsWith("/chat/completions") && it.second.contains("як тобі вдалось?") && !it.second.contains("CHARACTER_TURN_DECISION") }.second
         val messages = JSONObject(sent).getJSONArray("messages").let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
         assertTrue("the model still gets the delivery fact, as FlaK's note", messages.any { it.getString("role") != "assistant" && it.optString("content").contains("[FlaK delivered a successful photo") })
         assertTrue("never as the assistant's own turn", messages.none { it.getString("role") == "assistant" && it.optString("content").contains("FlaK delivered") })

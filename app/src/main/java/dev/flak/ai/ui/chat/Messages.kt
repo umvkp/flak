@@ -824,6 +824,11 @@ fun AssistantMessage(
             Text(stringResource(R.string.img_after_refusal), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp).testTag("image-after-refusal"))
+        // PSY-13 (audit 9.5.0): a voice message she was asked for and that could not be made — FlaK's note, never her words.
+        if (rawMeta.optBoolean(dev.flak.ai.domain.character.VOICE_FAILURE))
+            Text(stringResource(R.string.chat_voice_not_made), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp).testTag("voice-not-made"))
         val framingStatus = meta.visual?.optString("framingStatus").orEmpty()
         if (images.isNotEmpty() && !active && framingStatus == dev.flak.ai.domain.visual.AnatomyConsistency.FRAMING_CROPPED) {
             val outOfFrame = remember(meta.visual) {

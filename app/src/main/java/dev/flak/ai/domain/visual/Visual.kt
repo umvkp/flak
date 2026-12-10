@@ -923,7 +923,9 @@ constructor(
                 else -> RoutedIntent(ImageIntent.TEXT_RESPONSE, 1.0, "$DECISION_UNAVAILABLE; no photo without it") to ctx
             }
         }
-        val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id, characterName = scope.character.name)
+        // KON-06 (audit 9.5.0): the user's line's own time. The decision's later «now» made the world newer than her reply of this very
+        // turn, and the scene her reply set («я щойно прийшла в салон, у халаті») was dropped as older.
+        val updatedWorld = world.applyUserDelta(decision.optJSONObject("world_update"), user.text, user.id, now = user.created.takeIf { it > 0L } ?: System.currentTimeMillis(), characterName = scope.character.name)
         if (updatedWorld != world) {
             visual.upsertWorld(scope.conversation.id, scope.character.id, updatedWorld.toJson())
         }

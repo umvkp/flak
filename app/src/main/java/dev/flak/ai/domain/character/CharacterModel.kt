@@ -408,8 +408,12 @@ data class StateSnapshot(
     }
 
     /** Exponential drift toward the profile baseline; half-life of several hours. */
-    fun decay(elapsedMs: Long, baselineEnergy: Double, baselineMood: String, halfLifeHours: Double = 6.0): StateSnapshot {
-        if (elapsedMs <= 60_000) return this
+    fun decay(elapsedMs: Long, baselineEnergy: Double, baselineMood: String, halfLifeHours: Double = 6.0, now: Long = 0L): StateSnapshot {
+        // PSY-06 (audit 9.5.0): the mood's word is as old as the reading that set it, not the pause since the last message — a line every
+        // five hours restarted the clock, and «hurt» stood 15 hours on. [now] 0: not known here.
+        val moodSetAt = extractAt.takeIf { it > 0L } ?: readAt
+        val moodAged = now > 0L && moodSetAt > 0L && (now - moodSetAt) / 3_600_000.0 > halfLifeHours
+        if (elapsedMs <= 60_000) return if (moodAged && mood != baselineMood) copy(mood = baselineMood) else this
         val hours = elapsedMs / 3_600_000.0
         val k = exp(-ln(2.0) * hours / halfLifeHours)
         fun toward(v: Double, target: Double) = target + (v - target) * k
@@ -430,7 +434,7 @@ data class StateSnapshot(
             // нескінченно»): the mood's word lasts as long as its strength — one half-life, as the dimensions below. It stood for 12
             // hours whatever had eased, and a new chat ten hours after a quarrel was still told «mood: hurt». The quarrel itself stays
             // remembered: in the chat's history, its summary and the other chats' summaries.
-            mood = if (hours > halfLifeHours) baselineMood else mood,
+            mood = if (hours > halfLifeHours || moodAged) baselineMood else mood,
             energy = toward(energy, baselineEnergy),
             stress = toward(stress, 0.3),
             irritation = toward(irritation, 0.1),
@@ -1037,7 +1041,11 @@ object CharacterTemplateText {
     const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach). Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, but imagined or role-played closeness is played along with. Mood shifts; attraction is felt for real, peaks and cools afterward."
 
     /** Real-time continuity guidance for ongoing actions, chores, time-of-day, and honest media/role grounding. */
-    const val CONTINUITY = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else. Match greetings to the current local time (do not wish goodnight during daytime unless someone is actually going to sleep). Do not pretend you just sent or are showing a photo («Ось, дивись», «Тримай фото») unless a photo was actually delivered in this reply, and do not say you cannot send photos or deny/contradict a photo you just sent. When a turn has no photo, just reply naturally in the conversation — do not stall, ask to change into something more comfortable first, make empty photo promises, or invent leaving home."
+    /** KON-11: what takes time and fits the hour, told to every person. */
+    const val CONTINUITY_PLACE = "Actions, chores and travel take real time: stay in your current place and activity until enough real time has passed or the conversation explicitly moves you somewhere else. Match greetings to the current local time (do not wish goodnight during daytime unless someone is actually going to sleep)."
+    /** KON-11 (audit 9.5.0): the photo half, only where she can send one — beside «Right now you cannot send photos» it left her nothing to say. */
+    const val CONTINUITY_PHOTO = "Do not pretend you just sent or are showing a photo («Ось, дивись», «Тримай фото») unless a photo was actually delivered in this reply, and do not say you cannot send photos or deny/contradict a photo you just sent. When a turn has no photo, just reply naturally in the conversation — do not stall, ask to change into something more comfortable first, make empty photo promises, or invent leaving home."
+    const val CONTINUITY = "$CONTINUITY_PLACE $CONTINUITY_PHOTO"
 
     /**
      * SPEAK-01: her register with Adult words on, said per turn beside how she writes (CHR-37: zero sexual/heat priming on neutral turns).
@@ -1554,7 +1562,7 @@ object CharacterPsychology {
         now: Long = System.currentTimeMillis(),
     ): Pair<StateSnapshot, Relationship> {
         val elapsed = stateRow?.lastInteractionAt?.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) } ?: 0L
-        val decayedSnap = stateRow.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood)
+        val decayedSnap = stateRow.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood, now = now)
         val isolatedSnap = isolateForTurn(decayedSnap, conversationId, clearedAt, incognito, profile.baselineEnergy)
         val rel = if (relationshipEnabled) {
             val rawRel = Relationship.parse(stateRow?.relationship ?: "{}", profile.relationshipLabel)

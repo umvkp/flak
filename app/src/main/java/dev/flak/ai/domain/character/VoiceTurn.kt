@@ -15,6 +15,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Opt-in voice delivery for an already finalized Character transcript. It uses the existing turn. */
+/** Message meta: the voice message this reply was to be could not be made (PSY-13). */
+const val VOICE_FAILURE = "voiceFailure"
+
 @Singleton
 class CharacterVoiceTurn @Inject constructor(
     private val database: LumaDatabase,
@@ -104,7 +107,8 @@ class CharacterVoiceTurn @Inject constructor(
                 JSONObject().put("kind", failure.javaClass.simpleName).put("message", failure.message.orEmpty().take(300)).toString(),
                 updated = System.currentTimeMillis()))
             dev.flak.ai.domain.background.JobLog.event("VOICE_FAILED", child.id, "parent=$parentId kind=${failure.javaClass.simpleName} ${failure.message.orEmpty().take(200)}")
-            return answer
+            // PSY-13 (audit 9.5.0): the reply shows it, and the next turn knows the voice did not reach the user.
+            return answer.copy(meta = runCatching { JSONObject(answer.meta.ifBlank { "{}" }) }.getOrDefault(JSONObject()).put(VOICE_FAILURE, true).toString())
         }
     }
 

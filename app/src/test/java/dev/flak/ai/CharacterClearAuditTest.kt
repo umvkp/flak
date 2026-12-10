@@ -52,6 +52,7 @@ class CharacterClearAuditTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @BindValue @JvmField val credentials: Credentials = FakeCredentials(ApplicationProvider.getApplicationContext())
     @Inject lateinit var dao: LumaDao
+    @Inject lateinit var owners: dev.flak.ai.domain.OwnerRepository
     @Inject lateinit var characters: CharacterDao
     @Inject lateinit var memory: MemoryDao
     @Inject lateinit var prefs: Preferences
@@ -181,6 +182,21 @@ class CharacterClearAuditTest {
         runBlocking { continuity.extract("CHARACTER", CH, "Character 2", dao.conversation(chat.id)!!, provider, model, withState = true) }
         assertEquals("the new line is extracted", before + 1, extractions.size)
         assertTrue(runBlocking { memory.active("CHARACTER", CH) }.none { it.content.contains("вчител") })
+    }
+
+    /** KON-08 (audit 9.5.0): the character deleted, her chats kept, while an extraction ran — nothing of her is written after. */
+    @Test
+    fun deletingTheCharacterStopsARunningExtraction() {
+        val chat = exchange()
+        extraction = { FULL }
+        release = CountDownLatch(1)
+        val running = Thread { runBlocking { continuity.extract("CHARACTER", CH, "Character 2", dao.conversation(chat.id)!!, provider, model, withState = true) } }.apply { start() }
+        assertTrue(started.await(20, TimeUnit.SECONDS))
+        runBlocking { owners.deleteCharacter(CH, deleteChats = false) }
+        release!!.countDown(); release = null
+        running.join(20_000)
+        assertTrue("no orphan memories", runBlocking { memory.active("CHARACTER", CH) }.isEmpty())
+        assertTrue("no orphan topics", runBlocking { characters.liveOpenLoops(CH, System.currentTimeMillis()) }.isEmpty())
     }
 
     /** «Очистити пам'ять і контекст» with a chat kept: its lines are context afterwards, never material again. */

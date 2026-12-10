@@ -128,6 +128,8 @@ object CharacterVoiceIntent {
         // modal and polite requests
         "можеш|можете|зможеш|можешь|сможешь|можно|можна|будь ласка|будь-ласка|пожалуйста|плз|пліз|please|pls|plz",
         "could you|can you|would you|will you|could u|can u|i want|i'd like|i would like|want|wanna|хочу|хочу щоб|хочу чтобы|мені б|мне бы",
+        // PSY-12 (audit 9.5.0): the polite «могла б» / «могла бы» with an infinitive.
+        "могла б|міг би|могла би|могли б|могла бы|мог бы|могли бы|записати|записать|надіслати|скинути|отправить|прислать|наговорити|наговорить",
     )
 
     /** «не», «don't» right before the request, the voice object or the manner (up to two words may stand between). */
@@ -855,7 +857,7 @@ constructor(
         val previousInteraction: Long? = database.withTransaction {
             val old = characters.state(c.id)
             val elapsed = old?.lastInteractionAt?.takeIf { it > 0L }?.let { now - it } ?: 0L
-            val snapshot = old.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood)
+            val snapshot = old.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood, now = now)
             val parsedRel = Relationship.parse(old?.relationship ?: "{}", profile.relationshipLabel)
             val relationship = parsedRel
                 .let { rel ->
@@ -1472,6 +1474,13 @@ constructor(
         database.withTransaction {
             // Memory was cleared, or the chat deleted, while the provider call ran: what it read is gone.
             if (!stillCurrent(startedAt, conversation.id) || clearsOf(ownerType, ownerId) != clearsAtStart) return@withTransaction
+            // KON-08 (audit 9.5.0): the owner was deleted while the provider call ran (its chats kept): nothing of it is written after.
+            val ownerGone = when (ownerType) {
+                "CHARACTER" -> characters.character(ownerId) == null
+                "AGENT" -> dao.agent(ownerId) == null
+                else -> false
+            }
+            if (ownerGone) return@withTransaction
             if (saveMemories) {
                 accepted.forEach {
                     val source = CharacterMemoryAuthority.source(it, material)
@@ -1707,7 +1716,7 @@ constructor(
                     // read without it, brought back the anger of two days ago with the clock restarted.
                     val profile = characters.character(characterId)?.let { CharacterProfile.parse(it.profile) } ?: CharacterProfile()
                     val elapsed = old.lastInteractionAt.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) } ?: 0L
-                    val eased = old.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood)
+                    val eased = old.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood, now = now)
                     val snapshot = eased.let {
                         it.copy(mood = mood.trim().ifBlank { it.mood }, energy = l("energy", it.energy), stress = l("stress", it.stress),
                             irritation = l("irritation", it.irritation), enthusiasm = l("enthusiasm", it.enthusiasm), openness = l("openness", it.openness),

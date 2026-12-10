@@ -139,7 +139,13 @@ class CharacterOwnAdditionsTest {
         assertTrue(realistic.contains(line))
         assertTrue(story.contains("Story mode: fictional scene events are allowed as part of the story."))
         assertFalse("a story keeps its scene rule instead", story.contains("How you know things"))
-        assertEquals("the mode is those lines", realistic.replace("\n" + line, "").replace("\n" + knows, ""), story.replace("\nStory mode: fictional scene events are allowed as part of the story.", ""))
+        // PSY-11 (the owner, 2026-12-08): a story is not held to «one or two short lines»: its texting voice keeps only the grammar.
+        fun voice(s: String) = s.substringAfter("## Texting voice\n").substringBefore("\n\n")
+        assertTrue(voice(realistic).contains("one or two short lines"))
+        assertTrue(voice(story), voice(story).startsWith("Keep Character 1's own style above"))
+        fun withoutVoice(s: String) = s.replace(voice(s), "")
+        assertEquals("the mode is those lines", withoutVoice(realistic.replace("\n" + line, "").replace("\n" + knows, "")),
+            withoutVoice(story.replace("\nStory mode: fictional scene events are allowed as part of the story.", "")))
     }
 
     @Test fun theModelsOwnAdditionsAreNotKeptAsWhoSheIs() {

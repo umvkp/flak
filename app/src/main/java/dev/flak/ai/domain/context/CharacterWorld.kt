@@ -156,12 +156,15 @@ data class CharacterWorld(
         return applyScene(JSONObject().put("location", target), messageId, speaker, at)
     }
 
+    /** Both are in the same place right now, as this world says it ([describe]'s «together in person»). */
+    fun together(characterName: String): Boolean = pausedHours == 0 && (sharedLocation.isNotBlank() || mentionsUserInPresent(present) ||
+        (characterLocation.isBlank() && isCoPresenceText(userLocation, "", characterName)))
+
     fun describe(characterName: String): String {
         val who = characterName.ifBlank { "the Character" }
         fun place(location: String, owner: String) =
             if (location.isBlank()) "unknown" else location + ownerWords(owner, characterName).let { if (it.isBlank()) "" else " — $it" }
-        val together = pausedHours == 0 && (sharedLocation.isNotBlank() || mentionsUserInPresent(present) ||
-            (characterLocation.isBlank() && isCoPresenceText(userLocation, "", characterName)))
+        val together = together(characterName)
         return "user location=${place(userLocation, userPlaceOwner)}; character location=${place(characterLocation, characterPlaceOwner)}; " +
             "shared location=${place(sharedLocation, sharedPlaceOwner)}" +
             (if (characterClothing.isNotBlank()) "; $who wears=$characterClothing" else "") +

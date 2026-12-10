@@ -1971,7 +1971,7 @@ private fun StateTab(vm: CharacterDetailViewModel) {
     val profile = CharacterProfile.parse(character?.profile.orEmpty())
     val now = System.currentTimeMillis()
     val elapsed = state?.lastInteractionAt?.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) } ?: 0L
-    val snapshot = state.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood)
+    val snapshot = state.snapshot().decay(elapsed, profile.baselineEnergy, profile.baselineMood, now = now)
     val rawRel = Relationship.parse(state?.relationship ?: "{}", profile.relationshipLabel)
     val relElapsed = if (rawRel.tensionAt > 0L) (now - rawRel.tensionAt).coerceAtLeast(0L) else elapsed
     val hasRupture = snapshot.episodes.any { it.kind == "RUPTURE" && !it.repaired && !it.heightened }

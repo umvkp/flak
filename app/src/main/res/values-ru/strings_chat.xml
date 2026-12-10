@@ -112,6 +112,7 @@
     <string name="chat_play_voice">Прослушать голосовое</string>
     <string name="chat_save_voice">Сохранить голосовое</string>
     <string name="chat_voice_failed">Не удалось создать голосовое</string>
+    <string name="chat_voice_not_made">Голосовое не удалось озвучить — показано текстом</string>
     <string name="chat_voice_generating">Создаю голосовое…</string>
     <string name="chat_voice_unavailable">Файл голосового недоступен</string>
     <string name="chat_voice_playback_failed">Не удалось воспроизвести</string>

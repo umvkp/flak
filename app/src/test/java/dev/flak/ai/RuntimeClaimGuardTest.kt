@@ -32,6 +32,11 @@ class RuntimeClaimGuardTest {
         // A photo named as a noun is still one.
         assertFalse(RuntimeClaimGuard.candidates("Я скинула тобі знімок, глянь.").isEmpty())
         assertFalse(RuntimeClaimGuard.candidates("Я надіслала, лови 😘", "скинь фото").isEmpty())
+        // RTE-11 (audit 9.5.0): the same claim without «я» — a verb starting the sentence, or after «щойно».
+        listOf("Надіслала, лови 😘", "Скинула тобі фото, дивись 😘", "Щойно відправила фотку", "Sent you a photo 😘").forEach {
+            assertFalse(it, RuntimeClaimGuard.candidates(it, "скинь фото").isEmpty())
+        }
+        assertTrue("an ordinary line is no claim", RuntimeClaimGuard.candidates("Скинула вагу за літо, уявляєш", "як ти?").isEmpty())
     }
 
     @Test fun onlyUnsupportedCompletedActionClauseIsCorrected() {

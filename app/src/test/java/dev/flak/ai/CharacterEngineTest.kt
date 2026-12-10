@@ -125,6 +125,12 @@ class CharacterEngineTest {
         assertEquals("calm", nextMorning.mood)
         assertFalse(nextMorning.describe(0.7, "calm").contains("annoyed"))
         assertSame("30 seconds changes nothing", irritated, irritated.decay(30_000, 0.7, "calm"))
+        // PSY-06 (audit 9.5.0): a line every five hours does not keep a quarrel's word alive: it is as old as the reading that set it.
+        val quarrelAt = 1_000_000_000L
+        var hurt = StateSnapshot(mood = "hurt", irritation = 0.6, extractAt = quarrelAt)
+        for (step in 1..3) hurt = hurt.decay(5 * hour, 0.7, "calm", now = quarrelAt + step * 5 * hour)
+        assertEquals("calm", hurt.mood)
+        assertEquals("hurt", StateSnapshot(mood = "hurt", extractAt = quarrelAt).decay(5 * hour, 0.7, "calm", now = quarrelAt + 5 * hour).mood)
     }
 
     @Test
