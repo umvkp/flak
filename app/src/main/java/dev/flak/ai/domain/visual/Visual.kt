@@ -2683,7 +2683,8 @@ private fun barePhotoRequest(raw: String): Boolean {
  * a hand already holding something or supporting her is not taken for it, and never her face.
  */
 /** The generator was told one of her hands holds the phone (a selfie, a mirror selfie: `characterPhotoInput`'s Capture line). */
-private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b")
+// PHO-13 (audit 9.5.0): Seedream's caption has no «Capture:» line; its selfie is «Candid iPhone front-camera selfie» or «… mirror selfie».
+private val PHONE_IN_HAND = Regex("(?m)^Capture: (MIRROR )?SELFIE\\b|\\bCandid iPhone (?:front-camera|mirror) selfie\\b")
 
 /** A prompt that undresses her or names bare/intimate anatomy: «Альтернатива» covers only there (IMG-68); a dressed frame changes words. */
 private val UNDRESS = Regex("(?i)\\b(undress\\w*|naked|" + dev.flak.ai.domain.character.NUDE_WORD + "|nudity|topless|bottomless|nothing on|no top|no clothing|bare (bottom|butt|buttocks|breasts?|chest|back|skin|body|hips|legs)|her bare|lingerie|underwear|panties|briefs|bralette|bra\\b|towel|vulva|pussy|vagina|labia|clit(?:oris)?|crotch|genitals?|pubic|anus|nipples?)")

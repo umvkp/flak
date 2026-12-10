@@ -287,6 +287,9 @@ class AlternativeFlowTest {
         for (capture in listOf(
             "Capture: SELFIE — her front camera's own view from arm's length at her eye level; the phone and its hand are out of the picture, her other hand the only free one.",
             "Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.",
+            // PHO-13 (audit 9.5.0): Seedream's caption says the selfie in its own words, without a «Capture:» line.
+            "Candid iPhone front-camera selfie of Character 1, standing under the shower; the bathroom's own light.",
+            "Candid iPhone mirror selfie of Character 1, phone in hand, she is alone, only her own reflection in the mirror; the bathroom's own light.",
         )) {
             val asked = askFor(capture)
             assertTrue(asked, asked.contains("no hand or arm covers anything"))
