@@ -131,6 +131,19 @@ class PhotoEvalCapture {
         return bytes
     }
 
+    /**
+     * The photo as the judge sees it: a JPEG of at most 1536 px. A full 2K PNG (several MB of base64) was refused with HTTP 400 by the
+     * vision judge in the 2026-12-11 baseline; the sheet and the archive keep the original.
+     */
+    private fun smaller(bytes: ByteArray): String? = runCatching {
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val scale = minOf(1.0, 1536.0 / maxOf(bitmap.width, bitmap.height))
+        val scaled = if (scale < 1.0) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+        dataUrl(out.toByteArray(), "image/jpeg")
+    }.getOrNull()
+
     private fun dataUrl(bytes: ByteArray, mime: String) = "data:$mime;base64," + Base64.getEncoder().encodeToString(bytes)
 
     private fun judge(model: String, faceUrl: String, photo: ByteArray, mime: String, s: PhotoEvalScene): JSONObject {
@@ -145,7 +158,7 @@ class PhotoEvalCapture {
         """.trimMargin()
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", faceUrl)))
-            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", dataUrl(photo, mime))))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", smaller(photo) ?: dataUrl(photo, mime))))
         return LiveEvalNetwork.judge(http, model, JSONArray().put(JSONObject().put("role", "user").put("content", content)))
     }
 
@@ -206,7 +219,7 @@ class PhotoEvalCapture {
 
         val faceBytes = face(entries)
         val faceMime = VeniceImages.picture(faceBytes) ?: "image/png"
-        val faceUrl = dataUrl(faceBytes, faceMime)
+        val faceUrl = smaller(faceBytes) ?: dataUrl(faceBytes, faceMime)
         val imagePrice = LiveEvalNetwork.imagePrices[imageModel] ?: 0.05
         val judgePrice = if (judgeModel.isEmpty()) 0.0 else 0.01
 

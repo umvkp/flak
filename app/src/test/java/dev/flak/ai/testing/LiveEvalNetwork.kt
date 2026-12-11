@@ -72,6 +72,8 @@ object LiveEvalNetwork {
             .filter { it.startsWith("{") }.mapNotNull { runCatching { JSONObject(it).optJSONObject("usage") }.getOrNull() }.lastOrNull()
     }
 
+    private val DATA_URL = Regex("data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=_-]+")
+
     /** The provider's own price of a call (OpenRouter's `usage.cost`), when it says one. */
     internal fun cost(usage: JSONObject?): Double? {
         if (usage == null) return null
@@ -166,11 +168,15 @@ object LiveEvalNetwork {
             val ms = (System.nanoTime() - started) / 1_000_000
             val model = runCatching { JSONObject(sent).optString("model") }.getOrDefault("")
             val u = usage(received)
-            val input = u?.optInt("prompt_tokens") ?: ((sent.length + 2) / 3)
+            // A picture in the request is about a thousand tokens, not its base64 length (the 2026-12-11 baseline counted a judge's two
+            // photos as millions of tokens); a refused call costs nothing.
+            val pictures = DATA_URL.findAll(sent).count()
+            val input = u?.optInt("prompt_tokens") ?: ((DATA_URL.replace(sent, "").length + 2) / 3 + pictures * 1_500)
             val output = u?.optInt("completion_tokens") ?: ((received.length + 2) / 3 / 4)
             val (pin, pout) = prices[model] ?: (2.0e-6 to 6.0e-6)
             val reported = cost(u)
-            calls += Call(kind(sent), model, input, output, reported ?: (input * pin + output * pout), ms, u == null, response.code)
+            val usd = if (response.isSuccessful) reported ?: (input * pin + output * pout) else 0.0
+            calls += Call(kind(sent), model, input, output, usd, ms, u == null, response.code)
             response
         }
         .build()
