@@ -1,0 +1,208 @@
+package dev.flak.ai.spec
+
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * Refactor Stage 2 (RFC_REFACTOR_2026-12-11 § 5.1, numbers approved by the owner 2026-12-11): the executable specification of the
+ * character's State Engine. The state is computed by code from real time; a model only reports what the latest message does
+ * ([Signals]). [ReferenceStateEngine] is the reference model the invariants in StateEngineInvariantsTest are checked against;
+ * Stage 3 step 2 points [StateEngines.current] at the production engine, and the same invariants must hold for it.
+ */
+enum class Phase { NONE, FLIRT, WARMUP, INTIMATE, PLATEAU, PEAK, AFTERGLOW, REFRACTORY }
+
+enum class Activity { AWAKE, FALLING_ASLEEP, ASLEEP, WAKING }
+
+/** What the latest user message does, as a classifier reads it (0..3 scales). Never the state itself. */
+data class Signals(
+    val initiative: Int = 0,
+    val tenderness: Int = 0,
+    val conflict: Int = 0,
+    val repair: Boolean = false,
+    val goingToSleep: Boolean = false,
+    val topicShift: Boolean = false,
+    val climaxCue: Boolean = false,
+) {
+    val stimulates get() = initiative > 0 || tenderness > 0 || climaxCue
+}
+
+data class EngineState(
+    val now: Long,
+    val arousal: Double = 0.0,
+    val phase: Phase = Phase.NONE,
+    val phaseSince: Long = now,
+    val flirtSince: Long = 0L,
+    val intimateSince: Long = 0L,
+    val intimateTurns: Int = 0,
+    val initiativeTurns: Int = 0,
+    val lastStimulusAt: Long = 0L,
+    val topicShifts: Int = 0,
+    val hurt: Double = 0.0,
+    val hurtSince: Long = 0L,
+    val irritation: Double = 0.0,
+    val sleepPressure: Double = 0.3,
+    val activity: Activity = Activity.AWAKE,
+    val activitySince: Long = now,
+)
+
+data class EngineConfig(
+    val zone: ZoneId = ZoneId.of("Europe/Kyiv"),
+    val nightStart: LocalTime = LocalTime.of(23, 0),
+    val nightEnd: LocalTime = LocalTime.of(7, 30),
+    /** «Добраніч» fits from here to [nightEnd], or when someone is going to sleep. */
+    val eveningStart: LocalTime = LocalTime.of(21, 0),
+    val arousalHalfLifeMin: Double = 15.0,
+    /** A gap this short between stimulating messages is one continuous scene: no decay over it. */
+    val sceneGapMin: Double = 5.0,
+    val maxRisePerTurn: Double = 0.15,
+    val maxRisePerMinute: Double = 0.03,
+    val intimateMinTurns: Int = 3,
+    val intimateMinMinutesFromFlirt: Double = 3.0,
+    val peakMinMinutes: Double = 15.0,
+    val peakMinTurns: Int = 8,
+    val afterglowMin: Double = 10.0,
+    val refractoryMin: Double = 45.0,
+    /** An elevated phase with no stimulus this long ends. */
+    val maxUnstimulatedMin: Double = 30.0,
+    val irritationHalfLifeH: Double = 2.0,
+    val hurtMaxDays: Double = 4.0,
+    val fallAsleepMin: Double = 10.0,
+    val sleepMinHours: Double = 5.0,
+    val wakingMin: Double = 15.0,
+    val napPressure: Double = 0.85,
+)
+
+interface CharacterStateEngine {
+    val config: EngineConfig
+    fun start(now: Long): EngineState
+    /** Real time passes with no message. */
+    fun advance(state: EngineState, now: Long): EngineState
+    /** A user message with these [signals] arrives at [now]. */
+    fun step(state: EngineState, signals: Signals, now: Long): EngineState
+    fun mayWishGoodNight(state: EngineState, signals: Signals): Boolean
+    /** The facts the prompt gets about her state, in [language] («Ukrainian», «English»). */
+    fun facts(state: EngineState, language: String): String
+}
+
+object StateEngines {
+    /** Stage 3 step 2 replaces this with the production engine. */
+    fun current(config: EngineConfig = EngineConfig()): CharacterStateEngine = ReferenceStateEngine(config)
+}
+
+class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) : CharacterStateEngine {
+    private val elevated = setOf(Phase.FLIRT, Phase.WARMUP, Phase.INTIMATE, Phase.PLATEAU)
+
+    private fun minutes(from: Long, to: Long) = (to - from).coerceAtLeast(0L) / 60_000.0
+    private fun local(at: Long) = Instant.ofEpochMilli(at).atZone(config.zone).toLocalTime()
+    private fun between(t: LocalTime, from: LocalTime, to: LocalTime) = if (from <= to) t >= from && t < to else t >= from || t < to
+    fun inNight(at: Long) = between(local(at), config.nightStart, config.nightEnd)
+
+    override fun start(now: Long) = EngineState(now = now)
+
+    override fun advance(state: EngineState, now: Long): EngineState {
+        if (now <= state.now) return state
+        val dt = minutes(state.now, now)
+        var s = state.copy(now = now)
+        // Arousal fades with no stimulus; a short gap inside a scene is no pause.
+        if (dt > config.sceneGapMin) s = s.copy(arousal = s.arousal * 0.5.pow(dt / config.arousalHalfLifeMin))
+        s = s.copy(irritation = s.irritation * 0.5.pow(dt / 60.0 / config.irritationHalfLifeH))
+        if (s.hurt > 0 && minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60) s = s.copy(hurt = 0.0)
+        // Sleep pressure: grows awake (~16 h to full), falls asleep (~8 h to empty).
+        s = if (s.activity == Activity.ASLEEP) s.copy(sleepPressure = (s.sleepPressure - dt / 480.0).coerceAtLeast(0.0))
+            else s.copy(sleepPressure = (s.sleepPressure + dt / 960.0).coerceAtMost(1.0))
+        s = when (s.activity) {
+            Activity.FALLING_ASLEEP -> if (minutes(s.activitySince, now) >= config.fallAsleepMin) s.copy(activity = Activity.ASLEEP, activitySince = s.activitySince + (config.fallAsleepMin * 60_000).toLong()) else s
+            Activity.ASLEEP -> if (minutes(s.activitySince, now) >= config.sleepMinHours * 60 && !inNight(now)) s.copy(activity = Activity.AWAKE, activitySince = now) else s
+            Activity.WAKING -> if (minutes(s.activitySince, now) >= config.wakingMin) s.copy(activity = Activity.AWAKE, activitySince = now) else s
+            Activity.AWAKE -> s
+        }
+        s = when (s.phase) {
+            Phase.PEAK -> s.copy(phase = Phase.AFTERGLOW, phaseSince = now)
+            Phase.AFTERGLOW -> if (minutes(s.phaseSince, now) >= config.afterglowMin) s.copy(phase = Phase.REFRACTORY, phaseSince = now) else s
+            Phase.REFRACTORY -> if (minutes(s.phaseSince, now) >= config.refractoryMin) s.copy(phase = Phase.NONE, phaseSince = now) else s
+            in elevated -> if (s.lastStimulusAt > 0 && minutes(s.lastStimulusAt, now) >= config.maxUnstimulatedMin) end(s, now) else s
+            else -> s
+        }
+        return s
+    }
+
+    private fun end(s: EngineState, now: Long) =
+        s.copy(phase = Phase.NONE, phaseSince = now, flirtSince = 0L, intimateSince = 0L, intimateTurns = 0, initiativeTurns = 0, topicShifts = 0)
+
+    private fun stepDown(s: EngineState, now: Long): EngineState = when (s.phase) {
+        Phase.PLATEAU -> s.copy(phase = Phase.INTIMATE, phaseSince = now, arousal = s.arousal * 0.5)
+        Phase.INTIMATE -> s.copy(phase = Phase.WARMUP, phaseSince = now, arousal = s.arousal * 0.5)
+        Phase.WARMUP, Phase.FLIRT -> end(s, now).copy(arousal = s.arousal * 0.5)
+        else -> s
+    }
+
+    override fun step(state: EngineState, signals: Signals, now: Long): EngineState {
+        val dt = minutes(state.now, now)
+        var s = advance(state, now)
+        // A message while she sleeps wakes her (owner decision 2a): she answers, sleepy.
+        if (s.activity == Activity.ASLEEP) s = s.copy(activity = Activity.WAKING, activitySince = now)
+        if (signals.goingToSleep && s.activity == Activity.AWAKE && (inNight(now) || s.sleepPressure > config.napPressure))
+            s = s.copy(activity = Activity.FALLING_ASLEEP, activitySince = now)
+        if (signals.repair) s = s.copy(hurt = 0.0, irritation = s.irritation * 0.5)
+        if (signals.conflict >= 2) s = s.copy(hurt = maxOf(s.hurt, signals.conflict / 3.0), hurtSince = now)
+        if (signals.conflict > 0) s = s.copy(irritation = (s.irritation + signals.conflict * 0.2).coerceAtMost(1.0), arousal = s.arousal * 0.5)
+        if (signals.topicShift && !signals.stimulates) {
+            s = s.copy(topicShifts = s.topicShifts + 1)
+            if (s.topicShifts >= 2) s = stepDown(s, now).copy(topicShifts = 0)
+        } else if (signals.stimulates) s = s.copy(topicShifts = 0)
+        if (signals.stimulates) {
+            val wanted = signals.initiative * 0.05 + signals.tenderness * 0.01 + (if (signals.climaxCue) 0.05 else 0.0)
+            var cap = min(config.maxRisePerTurn, config.maxRisePerMinute * dt)
+            if (s.phase == Phase.REFRACTORY || s.phase == Phase.AFTERGLOW) cap /= 2
+            s = s.copy(arousal = (s.arousal + min(wanted, cap)).coerceIn(0.0, 1.0), lastStimulusAt = now,
+                initiativeTurns = s.initiativeTurns + if (signals.initiative > 0) 1 else 0)
+        }
+        if (s.phase == Phase.INTIMATE || s.phase == Phase.PLATEAU) s = s.copy(intimateTurns = s.intimateTurns + 1)
+        s = when (s.phase) {
+            Phase.NONE -> if (signals.initiative >= 1 || signals.tenderness >= 2) s.copy(phase = Phase.FLIRT, phaseSince = now, flirtSince = now) else s
+            Phase.FLIRT -> if (s.arousal >= 0.25) s.copy(phase = Phase.WARMUP, phaseSince = now) else s
+            Phase.WARMUP -> if (s.initiativeTurns >= config.intimateMinTurns && minutes(s.flirtSince, now) >= config.intimateMinMinutesFromFlirt && s.arousal >= 0.45)
+                s.copy(phase = Phase.INTIMATE, phaseSince = now, intimateSince = now, intimateTurns = 0) else s
+            Phase.INTIMATE -> if (s.arousal >= 0.7) s.copy(phase = Phase.PLATEAU, phaseSince = now) else s
+            Phase.PLATEAU -> if ((signals.climaxCue && s.arousal >= 0.8 || s.arousal >= 0.95) &&
+                minutes(s.intimateSince, now) >= config.peakMinMinutes && s.intimateTurns >= config.peakMinTurns)
+                s.copy(phase = Phase.PEAK, phaseSince = now) else s
+            else -> s
+        }
+        return s
+    }
+
+    override fun mayWishGoodNight(state: EngineState, signals: Signals): Boolean =
+        signals.goingToSleep || between(local(state.now), config.eveningStart, config.nightEnd)
+
+    override fun facts(state: EngineState, language: String): String {
+        val time = local(state.now).let { "%02d:%02d".format(it.hour, it.minute) }
+        val uk = language == "Ukrainian"
+        val level = when {
+            state.arousal < 0.15 -> if (uk) "немає" else "none"
+            state.arousal < 0.45 -> if (uk) "легке" else "slight"
+            state.arousal < 0.75 -> if (uk) "помірне" else "moderate"
+            else -> if (uk) "сильне" else "strong"
+        }
+        val activity = when (state.activity) {
+            Activity.AWAKE -> ""
+            Activity.FALLING_ASLEEP -> if (uk) "Ти засинаєш." else "You are falling asleep."
+            Activity.ASLEEP -> if (uk) "Ти спиш." else "You are asleep."
+            Activity.WAKING -> if (uk) "Тебе щойно розбудило повідомлення, ти ще сонна." else "A message has just woken you; you are still sleepy."
+        }
+        val intimacyMin = if (state.intimateSince > 0) minutes(state.intimateSince, state.now).toInt() else 0
+        val phase = when (state.phase) {
+            Phase.NONE -> if (uk) "Близькості між вами зараз немає." else "There is no intimacy between you now."
+            Phase.FLIRT, Phase.WARMUP -> if (uk) "Між вами легкий флірт; збудження $level." else "There is light flirting between you; arousal $level."
+            Phase.INTIMATE, Phase.PLATEAU -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, наростає поступово." else "Intimacy has gone on $intimacyMin min; arousal $level, rising gradually."
+            Phase.PEAK -> if (uk) "Ти на піку." else "You are at your peak."
+            Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти розслаблена." else "The intimacy has just ended; you are relaxed."
+            Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити." else "A little time has passed since the intimacy; your body still needs rest."
+        }
+        val hurt = if (state.hurt > 0) (if (uk) " Ти ще ображена через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
+        return listOf((if (uk) "Зараз $time." else "It is $time."), activity, phase + hurt).filter { it.isNotBlank() }.joinToString(" ")
+    }
+}
