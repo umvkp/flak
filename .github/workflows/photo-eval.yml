@@ -1,0 +1,203 @@
+name: Photo Eval
+
+# Refactor Stage 2.4 (STAGE2_TEST_PLAN_2026-12-11 § 4.4): the app's own photo pipeline makes eight everyday scenes on Venice, for the
+# dispatched ref and, when baseline_ref is given, for that ref too — the same scenes, the same face, the same scripted brief — and the
+# report is a blind before/after sheet. Manual only, with a hard budget; the report travels encrypted, public logs show only safe lines.
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: "Ref to compare with («before»; must contain PhotoEvalCapture). Empty = this ref only"
+        required: false
+        default: ""
+        type: string
+      image_model:
+        description: "Venice edit model id"
+        required: false
+        default: "seedream-v5-5"
+        type: string
+      scenes:
+        description: "Scene ids, comma-separated, or all"
+        required: false
+        default: "all"
+        type: string
+      repeats:
+        description: "Photos of each scene per arm (1..3)"
+        required: false
+        default: "2"
+        type: string
+      judge_model:
+        description: "Venice vision judge model id (empty = no judge)"
+        required: false
+        default: "gemini-3-8-flash"
+        type: string
+      max_budget_usd:
+        description: "Hard USD cap for the whole run, both arms (at most 5)"
+        required: false
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: photo-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37" || "$SDKM" "platforms;android-37.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install p7zip
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full >/dev/null
+
+      - name: Validate eval secrets and the baseline
+        env:
+          HAS_KEY: ${{ secrets.VENICE_API_KEY != '' }}
+          HAS_PW: ${{ secrets.EVAL_ARCHIVE_PASSWORD != '' }}
+          BASELINE: ${{ github.event.inputs.baseline_ref }}
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ "$HAS_PW" != "true" ]; then
+            echo "[eval] missing required repository secrets"
+            exit 1
+          fi
+          if [ -n "$BASELINE" ]; then
+            if ! git rev-parse --verify --quiet "$BASELINE^{commit}" >/dev/null && ! git rev-parse --verify --quiet "origin/$BASELINE^{commit}" >/dev/null; then
+              echo "[eval] baseline ref not found"
+              exit 1
+            fi
+          fi
+          echo "[eval] secrets validated"
+
+      - name: Run the arms (safe progress only)
+        id: run_eval
+        env:
+          FLAK_LIVE_EVAL: "1"
+          FLAK_PHOTO_EVAL: "1"
+          VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
+          BASELINE: ${{ github.event.inputs.baseline_ref }}
+          EVAL_IMAGE_MODEL: ${{ github.event.inputs.image_model }}
+          EVAL_SCENES: ${{ github.event.inputs.scenes }}
+          EVAL_REPEATS: ${{ github.event.inputs.repeats }}
+          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
+          MAX_BUDGET: ${{ github.event.inputs.max_budget_usd }}
+        run: |
+          set +e
+          EVAL_TMP="$RUNNER_TEMP/flak-photo-eval"
+          mkdir -p "$EVAL_TMP/out"
+          export EVAL_FACE_FILE="$EVAL_TMP/face.png"
+          ARMS=1
+          [ -n "$BASELINE" ] && ARMS=2
+          # The cap is for the whole run: each arm gets its share.
+          export EVAL_MAX_BUDGET_USD=$(python3 -c "import sys; print(min(5.0, max(0.0, float(sys.argv[1] or 5))) / int(sys.argv[2]))" "$MAX_BUDGET" "$ARMS")
+          RC=0
+
+          run_arm() {
+            local dir="$1" arm="$2"
+            if [ ! -f "$dir/app/src/test/java/dev/flak/ai/PhotoEvalCapture.kt" ]; then
+              echo "[eval] arm=$arm has no PhotoEvalCapture (older than refactor stage 2.4)"
+              RC=1
+              return
+            fi
+            export EVAL_ARM="$arm"
+            export EVAL_OUT_DIR="$EVAL_TMP/out/$arm"
+            export EVAL_PROGRESS_FILE="$EVAL_TMP/progress-$arm.log"
+            mkdir -p "$EVAL_OUT_DIR"
+            : > "$EVAL_PROGRESS_FILE"
+            (cd "$dir" && ./gradlew --no-daemon :app:testDebugUnitTest --tests dev.flak.ai.PhotoEvalCapture --rerun-tasks) > "$EVAL_TMP/gradle-$arm.log" 2>&1 &
+            local pid=$! printed=0 total
+            while kill -0 "$pid" 2>/dev/null; do
+              total=$(wc -l < "$EVAL_PROGRESS_FILE" 2>/dev/null || echo 0)
+              if [ "$total" -gt "$printed" ]; then
+                sed -n "$((printed + 1)),${total}p" "$EVAL_PROGRESS_FILE" | grep -E '^\[eval\]' || true
+                printed="$total"
+              fi
+              sleep 2
+            done
+            wait "$pid"
+            local rc=$?
+            total=$(wc -l < "$EVAL_PROGRESS_FILE" 2>/dev/null || echo 0)
+            [ "$total" -gt "$printed" ] && { sed -n "$((printed + 1)),${total}p" "$EVAL_PROGRESS_FILE" | grep -E '^\[eval\]' || true; }
+            echo "[eval] arm=$arm gradle_exit=$rc"
+            if [ "$rc" -ne 0 ]; then
+              python3 tools/eval_safe_diag.py "$EVAL_TMP/gradle-$arm.log"
+              RC=$rc
+            fi
+          }
+
+          # The dispatched ref first: it makes the face the baseline then reuses.
+          run_arm "$GITHUB_WORKSPACE" after
+          if [ -n "$BASELINE" ]; then
+            REF="$BASELINE"
+            git rev-parse --verify --quiet "$REF^{commit}" >/dev/null || REF="origin/$BASELINE"
+            git worktree add --detach "$EVAL_TMP/baseline" "$REF" >/dev/null 2>&1
+            cp local.properties "$EVAL_TMP/baseline/"
+            run_arm "$EVAL_TMP/baseline" before
+          fi
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Render the blind sheet and encrypt
+        if: always()
+        env:
+          EVAL_ARCHIVE_PASSWORD: ${{ secrets.EVAL_ARCHIVE_PASSWORD }}
+        run: |
+          set -e
+          EVAL_TMP="$RUNNER_TEMP/flak-photo-eval"
+          OUT="$EVAL_TMP/out"
+          mkdir -p "$OUT"
+          ARMS=""
+          for arm in before after; do
+            [ -f "$OUT/$arm/results.json" ] && ARMS="$ARMS $OUT/$arm"
+          done
+          if [ -n "$ARMS" ]; then
+            python3 tools/render_photo_eval_sheet.py "$OUT" $ARMS
+          else
+            echo "[eval] no results.json; logs only"
+          fi
+          for log in "$EVAL_TMP"/gradle-*.log; do [ -f "$log" ] && cp "$log" "$OUT/"; done
+          ARCHIVE="$RUNNER_TEMP/flak-photo-eval-report.7z"
+          rm -f "$ARCHIVE"
+          7z a -t7z -mhe=on -mx=5 -p"$EVAL_ARCHIVE_PASSWORD" "$ARCHIVE" "$OUT/." >/dev/null
+          7z t -p"$EVAL_ARCHIVE_PASSWORD" "$ARCHIVE" >/dev/null
+          echo "[eval] archive_ready bytes=$(stat -c%s "$ARCHIVE")"
+
+      - name: Upload encrypted report archive
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: photo-eval-report-encrypted
+          path: ${{ runner.temp }}/flak-photo-eval-report.7z
+          retention-days: 3
+
+      - name: Wipe unencrypted eval workspace and finalize
+        if: always()
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/flak-photo-eval/baseline" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/flak-photo-eval" "$RUNNER_TEMP/flak-photo-eval-report.7z"
+          echo "[eval] cleaned runner temp"
+          exit "${{ steps.run_eval.outputs.rc || 1 }}"

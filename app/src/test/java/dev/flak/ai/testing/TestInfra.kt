@@ -188,7 +188,7 @@ object TestServer {
 @TestInstallIn(components = [SingletonComponent::class], replaces = [StorageModule::class])
 object TestStorageModule {
     /** The manual behaviour eval (LiveEvalNetwork.active) talks to Venice for real; every other test to the local server. */
-    @Provides @Singleton fun http(): OkHttpClient = if (LiveEvalNetwork.active) LiveEvalNetwork.client() else TestServer.client()
+    @Provides @Singleton fun http(): OkHttpClient = if (LiveEvalNetwork.active || LiveEvalNetwork.photoActive) LiveEvalNetwork.client() else TestServer.client()
 
     @Provides
     @Singleton
