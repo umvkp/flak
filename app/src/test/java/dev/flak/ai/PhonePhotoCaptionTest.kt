@@ -118,6 +118,16 @@ class PhonePhotoCaptionTest {
         assertTrue("without freckles the text is as before", PhotoPromptAssembler.render(bathroom).contains(PhotoPromptAssembler.SEEDREAM_SKIN))
     }
 
+    /** RR-02 (docs/REGRESSION_REGISTRY.md): her freckles are never written away, in Seedream's caption or the labelled layout, styled or not. */
+    @Test fun rr02FrecklesAreNeverRemovedInAnyLayout() {
+        val freckledLook = look.copy(skin = "fair skin with light freckles")
+        for (base in listOf(cafe, bathroom)) for (compact in listOf(true, false)) for (style in listOf<String?>(null, "CINEMATIC")) {
+            val variant = base.copy(identity = freckledLook, compact = compact).let { if (style == null) it else it.copy(style = style) }
+            val prompt = PhotoPromptAssembler.render(variant)
+            assertFalse("compact=$compact style=$style: $prompt", Regex("(?i)freckle[- ]free|no freckles|without freckles").containsMatchIn(prompt))
+        }
+    }
+
     /** PHO-06 (audit 9.5.0): someone asked into the frame is in Seedream's caption; a frame without others reads as before. */
     @Test fun othersInTheFrameAreNamedOnSeedream() {
         val together = cafe.copy(cast = cafe.cast!!.copy(others = "her friend, a young woman with short red hair"))
