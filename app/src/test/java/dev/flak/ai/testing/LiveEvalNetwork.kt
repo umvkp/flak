@@ -3,6 +3,7 @@ package dev.flak.ai.testing
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 
@@ -100,6 +101,33 @@ object LiveEvalNetwork {
             (p.optString("image").toDoubleOrNull())?.takeIf { e.optString("_api") == "images" || dev.flak.ai.network.VeniceImages.isEdit(e) }?.let { imagePrices[id] = it }
         }
         return entries.associateBy { it.optString("id") }
+    }
+
+    /**
+     * One judge call: [messages] to [model], the JSON object it answers. A judge that thinks first spent the whole old 200–400 token
+     * limit on its thinking and answered nothing (the first OpenRouter trial, 2026-12-11), so it gets room and low effort. On failure
+     * the object holds only a safe `error` (an HTTP code, a finish reason or an exception's name), which the public progress may print.
+     */
+    fun judge(http: OkHttpClient, model: String, messages: org.json.JSONArray): JSONObject {
+        val body = JSONObject().put("model", model).put("temperature", 0).put("max_tokens", 2000).put("messages", messages)
+        if (!venice) body.put("reasoning", JSONObject().put("effort", "low").put("exclude", true))
+        return try {
+            val request = okhttp3.Request.Builder().url("$BASE_URL/chat/completions").header("Authorization", "Bearer $key")
+                .post(body.toString().toRequestBody("application/json".toMediaTypeOrNull())).build()
+            val (code, text) = http.newCall(request).execute().use { r -> r.code to r.body!!.string() }
+            if (code !in 200..299) return JSONObject().put("error", "HTTP $code")
+            val choice = JSONObject(text).optJSONArray("choices")?.optJSONObject(0) ?: return JSONObject().put("error", "no_choice")
+            val content = when (val c = choice.optJSONObject("message")?.opt("content")) {
+                is String -> c
+                is org.json.JSONArray -> (0 until c.length()).joinToString("") { c.optJSONObject(it)?.optString("text").orEmpty() }
+                else -> ""
+            }
+            val from = content.indexOf('{'); val to = content.lastIndexOf('}')
+            if (from < 0 || to <= from) JSONObject().put("error", "no_json:" + choice.optString("finish_reason").ifBlank { "none" }.take(20))
+            else JSONObject(content.substring(from, to + 1))
+        } catch (e: Exception) {
+            JSONObject().put("error", e.javaClass.simpleName)
+        }
     }
 
     /** The provider as the app stores it. */

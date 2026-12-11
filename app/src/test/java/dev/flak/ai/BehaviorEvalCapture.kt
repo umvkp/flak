@@ -20,9 +20,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -67,7 +64,6 @@ class BehaviorEvalCapture {
     }
 
     private val http by lazy { LiveEvalNetwork.client() }
-    private val json = "application/json".toMediaType()
 
     @Before fun setUp() {
         assumeTrue("the behaviour eval runs only in behavior-eval.yml", LiveEvalNetwork.active)
@@ -102,15 +98,7 @@ class BehaviorEvalCapture {
             |${scenario.userName.ifBlank { "Співрозмовник" }}: ${turn.text}
             |Відповідь персонажа (${scenario.character.getString("name")}): $reply
         """.trimMargin()
-        val body = JSONObject().put("model", model).put("temperature", 0).put("max_tokens", 200)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
-        return runCatching {
-            val request = Request.Builder().url("${LiveEvalNetwork.BASE_URL}/chat/completions").header("Authorization", "Bearer ${LiveEvalNetwork.key}")
-                .post(body.toString().toRequestBody(json)).build()
-            val text = http.newCall(request).execute().use { r -> r.body!!.string() }
-            val content = JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
-            JSONObject(content.substring(content.indexOf('{'), content.lastIndexOf('}') + 1))
-        }.getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
+        return LiveEvalNetwork.judge(http, model, JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
     }
 
     private suspend fun runScenario(provider: ProviderEntity, model: ModelEntity, scenario: EvalScenario, run: Int, judgeModel: String): JSONObject {
@@ -159,6 +147,11 @@ class BehaviorEvalCapture {
         return result.put("usd", LiveEvalNetwork.callsSince(start).sumOf { it.usd })
     }
 
+    /** The judges' safe error reasons of a result, for the public progress line. */
+    private fun judgeErrors(r: JSONObject): String = r.optJSONArray("turns")?.let { t ->
+        (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("judge")?.optString("error")?.takeIf { e -> e.isNotEmpty() } }
+    }.orEmpty().let { if (it.isEmpty()) "" else " judge_error=" + it.distinct().joinToString(",") }
+
     @Test fun behaviorEval() = runBlocking {
         val budget = env("EVAL_MAX_BUDGET_USD", "5").toDouble().coerceIn(0.0, 5.0)
         val runs = env("EVAL_RUNS", "1").toInt().coerceIn(1, 5)
@@ -198,7 +191,7 @@ class BehaviorEvalCapture {
                 results.put(r)
                 write()
                 val scores = r.optJSONArray("turns")?.let { t -> (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("judge")?.optInt("score")?.takeIf { s -> s > 0 } } }.orEmpty()
-                progress("model=${model.id} scenario=${scenario.id} run=$run passed=${r.optBoolean("passed")} judge=${scores.joinToString("/")} " +
+                progress("model=${model.id} scenario=${scenario.id} run=$run passed=${r.optBoolean("passed")} judge=${scores.joinToString("/")}${judgeErrors(r)} " +
                     "error=${r.has("error")} usd=%.4f spent=%.3f".format(r.optDouble("usd"), LiveEvalNetwork.spentUsd))
             }
         }

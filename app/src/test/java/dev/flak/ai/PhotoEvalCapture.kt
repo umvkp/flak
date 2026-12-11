@@ -146,12 +146,7 @@ class PhotoEvalCapture {
         val content = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", faceUrl)))
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", dataUrl(photo, mime))))
-        val body = JSONObject().put("model", model).put("temperature", 0).put("max_tokens", 400)
-            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
-        return runCatching {
-            val text = post("/chat/completions", body).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
-            JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
-        }.getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
+        return LiveEvalNetwork.judge(http, model, JSONArray().put(JSONObject().put("role", "user").put("content", content)))
     }
 
     /** The picture in an image answer: its own bytes (Venice multi-edit) or the first of `data` (OpenRouter's JSON, base64 or a URL). */
@@ -265,7 +260,7 @@ class PhotoEvalCapture {
             write()
             val j = r.optJSONObject("judge")
             progress("scene=${s.id} repeat=$n ok=${r.optBoolean("ok")} status=${r.optString("status")} attempts=${r.optInt("attempts")} " +
-                "real=${j?.optInt("real_photo") ?: 0} skin=${j?.optInt("skin") ?: 0} pose=${j?.optInt("pose") ?: 0} ms=${r.optLong("ms")} spent=%.3f".format(LiveEvalNetwork.spentUsd))
+                "real=${j?.optInt("real_photo") ?: 0} skin=${j?.optInt("skin") ?: 0} pose=${j?.optInt("pose") ?: 0}${j?.optString("error")?.takeIf { it.isNotEmpty() }?.let { " judge_error=$it" }.orEmpty()} ms=${r.optLong("ms")} spent=%.3f".format(LiveEvalNetwork.spentUsd))
         }
         write()
         progress("done photos=${(0 until results.length()).count { results.getJSONObject(it).optBoolean("ok") }}/${results.length()} spent=%.3f".format(LiveEvalNetwork.spentUsd))
