@@ -88,7 +88,7 @@ object LiveEvalNetwork {
                 val bytes = response.peekBody(32L * 1024 * 1024).bytes()
                 val model = runCatching { JSONObject(sent).let { it.optString("modelId").ifBlank { it.optString("model") } } }.getOrDefault("")
                 val usd = if (response.isSuccessful) imagePrices[model] ?: 0.05 else 0.0
-                calls += Call("image", model, 0, 0, usd, (System.nanoTime() - started) / 1_000_000, model !in imagePrices, response.code)
+                calls += Call("image", model, 0, 0, usd, (System.nanoTime() - started) / 1_000_000, !imagePrices.containsKey(model), response.code)
                 pictures += Picture(path, sent, bytes, response.header("Content-Type").orEmpty(), response.code)
                 return@addInterceptor response
             }
