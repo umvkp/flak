@@ -1,14 +1,19 @@
 name: Behaviour Eval
 
-# Refactor Stage 2.3 (STAGE2_TEST_PLAN_2026-12-11 § 4): the app's real ChatEngine answers the scenarios E01..E11 through Venice.
+# Refactor Stage 2.3 (STAGE2_TEST_PLAN_2026-12-11 § 4): the app's real ChatEngine answers the scenarios E01..E11 through OpenRouter (or Venice).
 # Manual only, with a hard budget; the report travels encrypted, public logs show only safe progress lines.
 on:
   workflow_dispatch:
     inputs:
-      models:
-        description: "Venice text model ids, comma-separated"
+      provider:
+        description: "openrouter (default) or venice"
         required: false
-        default: "deepseek-v4-1-flash"
+        default: "openrouter"
+        type: string
+      models:
+        description: "Text model ids, comma-separated (empty = DeepSeek V4.1 Flash of the provider)"
+        required: false
+        default: ""
         type: string
       scenarios:
         description: "Scenario ids (E01,E02,...) or all"
@@ -21,9 +26,42 @@ on:
         default: "1"
         type: string
       judge_model:
-        description: "Venice judge model id (empty = no judge)"
+        description: "Judge model id (empty = the provider's Claude Haiku 5.5, none = no judge)"
         required: false
-        default: "claude-haiku-5-5"
+        default: ""
+        type: string
+      max_budget_usd:
+        description: "Hard USD cap for the whole run (at most 5)"
+        required: false
+        default: "5"
+        type: string
+
+  workflow_call:
+    inputs:
+      provider:
+        description: "openrouter (default) or venice"
+        required: false
+        default: "openrouter"
+        type: string
+      models:
+        description: "Text model ids, comma-separated (empty = DeepSeek V4.1 Flash of the provider)"
+        required: false
+        default: ""
+        type: string
+      scenarios:
+        description: "Scenario ids (E01,E02,...) or all"
+        required: false
+        default: "all"
+        type: string
+      runs:
+        description: "Repeats of each scenario (1..5)"
+        required: false
+        default: "1"
+        type: string
+      judge_model:
+        description: "Judge model id (empty = the provider's Claude Haiku 5.5, none = no judge)"
+        required: false
+        default: ""
         type: string
       max_budget_usd:
         description: "Hard USD cap for the whole run (at most 5)"
@@ -40,7 +78,7 @@ concurrency:
 
 jobs:
   eval:
-    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'umvkp/flak'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -69,7 +107,7 @@ jobs:
 
       - name: Validate eval secrets
         env:
-          HAS_OR: ${{ secrets.VENICE_API_KEY != '' }}
+          HAS_OR: ${{ (inputs.provider == 'venice' && secrets.VENICE_API_KEY != '') || (inputs.provider != 'venice' && secrets.OPENROUTER_API_KEY != '') }}
           HAS_PW: ${{ secrets.EVAL_ARCHIVE_PASSWORD != '' }}
         run: |
           if [ "$HAS_OR" != "true" ] || [ "$HAS_PW" != "true" ]; then
@@ -83,12 +121,14 @@ jobs:
         env:
           FLAK_LIVE_EVAL: "1"
           FLAK_BEHAVIOR_EVAL: "1"
+          EVAL_PROVIDER: ${{ inputs.provider }}
           VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
-          EVAL_MODELS: ${{ github.event.inputs.models }}
-          EVAL_SCENARIOS: ${{ github.event.inputs.scenarios }}
-          EVAL_RUNS: ${{ github.event.inputs.runs }}
-          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
-          EVAL_MAX_BUDGET_USD: ${{ github.event.inputs.max_budget_usd }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          EVAL_MODELS: ${{ inputs.models }}
+          EVAL_SCENARIOS: ${{ inputs.scenarios }}
+          EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
+          EVAL_MAX_BUDGET_USD: ${{ inputs.max_budget_usd }}
         run: |
           set +e
           EVAL_TMP="$RUNNER_TEMP/flak-behavior-eval"

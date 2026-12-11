@@ -1,20 +1,25 @@
 name: Photo Eval
 
-# Refactor Stage 2.4 (STAGE2_TEST_PLAN_2026-12-11 § 4.4): the app's own photo pipeline makes eight everyday scenes on Venice, for the
+# Refactor Stage 2.4 (STAGE2_TEST_PLAN_2026-12-11 § 4.4): the app's own photo pipeline makes eight everyday scenes on OpenRouter (or Venice), for the
 # dispatched ref and, when baseline_ref is given, for that ref too — the same scenes, the same face, the same scripted brief — and the
 # report is a blind before/after sheet. Manual only, with a hard budget; the report travels encrypted, public logs show only safe lines.
 on:
   workflow_dispatch:
     inputs:
+      provider:
+        description: "openrouter (default) or venice"
+        required: false
+        default: "openrouter"
+        type: string
       baseline_ref:
         description: "Ref to compare with («before»; must contain PhotoEvalCapture). Empty = this ref only"
         required: false
         default: ""
         type: string
       image_model:
-        description: "Venice edit model id"
+        description: "Image model id (empty = the provider's Seedream 5.5)"
         required: false
-        default: "seedream-v5-5"
+        default: ""
         type: string
       scenes:
         description: "Scene ids, comma-separated, or all"
@@ -27,9 +32,47 @@ on:
         default: "2"
         type: string
       judge_model:
-        description: "Venice vision judge model id (empty = no judge)"
+        description: "Vision judge model id (empty = the provider's Gemini 3.8 Flash, none = no judge)"
         required: false
-        default: "gemini-3-8-flash"
+        default: ""
+        type: string
+      max_budget_usd:
+        description: "Hard USD cap for the whole run, both arms (at most 5)"
+        required: false
+        default: "5"
+        type: string
+
+  workflow_call:
+    inputs:
+      provider:
+        description: "openrouter (default) or venice"
+        required: false
+        default: "openrouter"
+        type: string
+      baseline_ref:
+        description: "Ref to compare with («before»; must contain PhotoEvalCapture). Empty = this ref only"
+        required: false
+        default: ""
+        type: string
+      image_model:
+        description: "Image model id (empty = the provider's Seedream 5.5)"
+        required: false
+        default: ""
+        type: string
+      scenes:
+        description: "Scene ids, comma-separated, or all"
+        required: false
+        default: "all"
+        type: string
+      repeats:
+        description: "Photos of each scene per arm (1..3)"
+        required: false
+        default: "2"
+        type: string
+      judge_model:
+        description: "Vision judge model id (empty = the provider's Gemini 3.8 Flash, none = no judge)"
+        required: false
+        default: ""
         type: string
       max_budget_usd:
         description: "Hard USD cap for the whole run, both arms (at most 5)"
@@ -46,7 +89,7 @@ concurrency:
 
 jobs:
   eval:
-    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'umvkp/flak'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -77,9 +120,9 @@ jobs:
 
       - name: Validate eval secrets and the baseline
         env:
-          HAS_KEY: ${{ secrets.VENICE_API_KEY != '' }}
+          HAS_KEY: ${{ (inputs.provider == 'venice' && secrets.VENICE_API_KEY != '') || (inputs.provider != 'venice' && secrets.OPENROUTER_API_KEY != '') }}
           HAS_PW: ${{ secrets.EVAL_ARCHIVE_PASSWORD != '' }}
-          BASELINE: ${{ github.event.inputs.baseline_ref }}
+          BASELINE: ${{ inputs.baseline_ref }}
         run: |
           if [ "$HAS_KEY" != "true" ] || [ "$HAS_PW" != "true" ]; then
             echo "[eval] missing required repository secrets"
@@ -98,13 +141,15 @@ jobs:
         env:
           FLAK_LIVE_EVAL: "1"
           FLAK_PHOTO_EVAL: "1"
+          EVAL_PROVIDER: ${{ inputs.provider }}
           VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
-          BASELINE: ${{ github.event.inputs.baseline_ref }}
-          EVAL_IMAGE_MODEL: ${{ github.event.inputs.image_model }}
-          EVAL_SCENES: ${{ github.event.inputs.scenes }}
-          EVAL_REPEATS: ${{ github.event.inputs.repeats }}
-          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
-          MAX_BUDGET: ${{ github.event.inputs.max_budget_usd }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BASELINE: ${{ inputs.baseline_ref }}
+          EVAL_IMAGE_MODEL: ${{ inputs.image_model }}
+          EVAL_SCENES: ${{ inputs.scenes }}
+          EVAL_REPEATS: ${{ inputs.repeats }}
+          EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
+          MAX_BUDGET: ${{ inputs.max_budget_usd }}
         run: |
           set +e
           EVAL_TMP="$RUNNER_TEMP/flak-photo-eval"

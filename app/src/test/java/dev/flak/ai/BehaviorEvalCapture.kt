@@ -8,7 +8,6 @@ import dagger.hilt.android.testing.HiltTestApplication
 import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
-import dev.flak.ai.network.VeniceCatalog
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.LiveEvalNetwork
 import java.io.File
@@ -36,8 +35,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Refactor Stage 2.3 (STAGE2_TEST_PLAN_2026-12-11 § 4): the behaviour eval. The app's real ChatEngine and context assembly answer
- * the scenarios of BehaviorEvalScenarios through Venice — the same requests the phone sends, helpers included. Runs only in the
- * manual `behavior-eval.yml` job (FLAK_LIVE_EVAL=1, FLAK_BEHAVIOR_EVAL=1, VENICE_API_KEY) and stops before EVAL_MAX_BUDGET_USD.
+ * the scenarios of BehaviorEvalScenarios through OpenRouter (or Venice, EVAL_PROVIDER=venice) — the same requests the phone sends, helpers included. Runs only in the
+ * manual `behavior-eval.yml` job (FLAK_LIVE_EVAL=1, FLAK_BEHAVIOR_EVAL=1, the provider's key) and stops before EVAL_MAX_BUDGET_USD.
  *
  * Her clock: the app reads local time from the default time zone, so each scenario sets a fixed-offset zone in which «now» is the
  * scenario's local time, and writes the history at real timestamps minutes before now. Nothing of the app changes.
@@ -75,17 +74,8 @@ class BehaviorEvalCapture {
         hilt.inject()
     }
 
-    /** Venice's catalogue (free): the models to run, as the app reads them, and their prices for the budget. */
-    private fun catalogue(): Map<String, JSONObject> {
-        val request = Request.Builder().url("${LiveEvalNetwork.BASE_URL}/models?type=all").header("Authorization", "Bearer ${LiveEvalNetwork.key}").build()
-        val body = http.newCall(request).execute().use { r -> check(r.isSuccessful) { "catalogue HTTP ${r.code}" }; r.body!!.string() }
-        return VeniceCatalog.entries(JSONObject(body).getJSONArray("data")).associateBy { it.optString("id") }.onEach { (id, entry) ->
-            val p = entry.optJSONObject("pricing")
-            val pin = p?.optString("prompt")?.toDoubleOrNull()
-            val pout = p?.optString("completion")?.toDoubleOrNull()
-            if (pin != null && pout != null) LiveEvalNetwork.prices[id] = pin to pout
-        }
-    }
+    /** The provider's catalogue (free): the models to run, as the app reads them, and their prices for the budget. */
+    private fun catalogue(): Map<String, JSONObject> = LiveEvalNetwork.catalogue(http)
 
     /** A fixed-offset zone in which the wall clock now reads [local]. */
     private fun zoneFor(local: String): TimeZone {
@@ -174,16 +164,16 @@ class BehaviorEvalCapture {
         val runs = env("EVAL_RUNS", "1").toInt().coerceIn(1, 5)
         val wanted = env("EVAL_SCENARIOS", "all").split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
         val scenarios = BehaviorEvalScenarios.all().filter { "ALL" in wanted || it.id in wanted }
-        val judgeModel = env("EVAL_JUDGE_MODEL")
+        val judgeModel = env("EVAL_JUDGE_MODEL", if (LiveEvalNetwork.venice) "claude-haiku-5-5" else "anthropic/claude-haiku-5.5").let { if (it == "none") "" else it }
 
         val catalogue = catalogue()
-        val modelIds = env("EVAL_MODELS", "deepseek-v4-1-flash").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val modelIds = env("EVAL_MODELS", if (LiveEvalNetwork.venice) "deepseek-v4-1-flash" else "deepseek/deepseek-v4.1-flash").split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val missing = modelIds.filter { it !in catalogue }
         if (missing.isNotEmpty()) progress("models_not_in_catalogue=${missing.joinToString(",")}")
         val usable = judgeModel.isNotEmpty() && judgeModel in catalogue
         if (judgeModel.isNotEmpty() && !usable) progress("judge_not_in_catalogue=$judgeModel")
 
-        val provider = ProviderEntity(id = "venice", name = "Venice", baseUrl = LiveEvalNetwork.BASE_URL)
+        val provider = LiveEvalNetwork.providerEntity()
         dao.save(provider)
         credentials.put(provider.id, LiveEvalNetwork.key)
         val models = modelIds.filter { it in catalogue }.map { id -> ModelEntity(provider.id, id, catalogue.getValue(id).optString("name", id), catalogue.getValue(id).toString(), false) }

@@ -1,17 +1,46 @@
 name: Image Generators Eval
 
+# Refactor Stage 2 (the owner, 2026-12-11: «використай опен роутер»): GitHub dispatches by hand only workflows that are on main, and
+# this one is. Its `eval` input also starts the refactor evals of the dispatched ref, on OpenRouter: photo (photo-eval.yml, the blind
+# before/after sheet) and behavior (behavior-eval.yml). «generators» is the comparison of image generators below, as it was.
 on:
   workflow_dispatch:
     inputs:
+      eval:
+        description: "generators (this comparison), photo (before/after photo eval) or behavior (character replies eval)"
+        required: false
+        default: "generators"
+        type: choice
+        options: [generators, photo, behavior]
+      baseline_ref:
+        description: "photo: ref to compare with («before»); empty = the dispatched ref only"
+        required: false
+        default: ""
+        type: string
+      scenes:
+        description: "photo: scene ids or all; behavior: scenario ids (E01,...) or all"
+        required: false
+        default: "all"
+        type: string
+      repeats:
+        description: "photo: photos per scene per arm (1..3); behavior: repeats of each scenario (1..5)"
+        required: false
+        default: "2"
+        type: string
+      models:
+        description: "behavior: text model ids, comma-separated (empty = DeepSeek V4.1 Flash)"
+        required: false
+        default: ""
+        type: string
       max_budget_usd:
-        description: "Hard USD cap for the entire run (generation + judge)"
+        description: "Hard USD cap for the entire run (generation + judge); at most 4 for generators, 5 for photo and behavior"
         required: false
         default: "4.00"
         type: string
       judge_model:
-        description: "OpenRouter vision judge model"
+        description: "Judge model (empty = each eval's default: generators Claude Sonnet 5.5, photo Gemini 3.8 Flash, behavior Claude Haiku 5.5; none = no judge)"
         required: false
-        default: "anthropic/claude-sonnet-5.5"
+        default: ""
         type: string
       gpt_quality:
         description: "GPT Image 2 quality tier (high, medium, low)"
@@ -27,8 +56,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  photo:
+    if: github.repository == 'umvkp/flak' && github.event.inputs.eval == 'photo'
+    uses: ./.github/workflows/photo-eval.yml
+    secrets: inherit
+    with:
+      provider: openrouter
+      baseline_ref: ${{ github.event.inputs.baseline_ref }}
+      scenes: ${{ github.event.inputs.scenes }}
+      repeats: ${{ github.event.inputs.repeats }}
+      judge_model: ${{ github.event.inputs.judge_model }}
+      max_budget_usd: ${{ github.event.inputs.max_budget_usd }}
+
+  behavior:
+    if: github.repository == 'umvkp/flak' && github.event.inputs.eval == 'behavior'
+    uses: ./.github/workflows/behavior-eval.yml
+    secrets: inherit
+    with:
+      provider: openrouter
+      models: ${{ github.event.inputs.models }}
+      scenarios: ${{ github.event.inputs.scenes }}
+      runs: ${{ github.event.inputs.repeats }}
+      judge_model: ${{ github.event.inputs.judge_model }}
+      max_budget_usd: ${{ github.event.inputs.max_budget_usd }}
+
   eval:
-    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'umvkp/flak' && github.event_name == 'workflow_dispatch' && (github.event.inputs.eval || 'generators') == 'generators'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -72,7 +125,7 @@ jobs:
           FLAK_LIVE_EVAL: "1"
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           EVAL_MAX_BUDGET_USD: ${{ github.event.inputs.max_budget_usd }}
-          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model }}
+          EVAL_JUDGE_MODEL: ${{ github.event.inputs.judge_model || 'anthropic/claude-sonnet-5.5' }}
           EVAL_GPT_QUALITY: ${{ github.event.inputs.gpt_quality }}
         run: |
           set +e

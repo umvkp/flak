@@ -9,7 +9,6 @@ import dev.flak.ai.data.*
 import dev.flak.ai.domain.ChatEngine
 import dev.flak.ai.domain.ChatSettings
 import dev.flak.ai.domain.character.CharacterReferenceStore
-import dev.flak.ai.network.VeniceCatalog
 import dev.flak.ai.network.VeniceImages
 import dev.flak.ai.testing.FakeCredentials
 import dev.flak.ai.testing.Fixtures
@@ -38,10 +37,10 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Refactor Stage 2.4 (STAGE2_TEST_PLAN_2026-12-11 § 4.4): one arm of the before/after photo eval. The app's own ChatEngine takes
  * «скинь фото …» in a fresh chat per photo and builds the photo as on the phone — references, prompt, generator parameters — and its
- * image request goes to Venice. What comes before the photo (the decision, the scene brief, the request in English, her short reply)
+ * image request goes to OpenRouter (or Venice, EVAL_PROVIDER=venice). What comes before the photo (the decision, the scene brief, the request in English, her short reply)
  * is answered from [PhotoEvalScenes], so the other arm gets the same scene and the comparison shows only the app's photo code.
  *
- * Runs only in `photo-eval.yml` (FLAK_LIVE_EVAL=1, FLAK_PHOTO_EVAL=1, VENICE_API_KEY). Env: EVAL_ARM (a name), EVAL_IMAGE_MODEL,
+ * Runs only in `photo-eval.yml` (FLAK_LIVE_EVAL=1, FLAK_PHOTO_EVAL=1, the provider's key). Env: EVAL_ARM (a name), EVAL_IMAGE_MODEL,
  * EVAL_REPEATS (1..3), EVAL_SCENES ("all" or ids), EVAL_JUDGE_MODEL (vision, optional), EVAL_MAX_BUDGET_USD (this arm, ≤ 5),
  * EVAL_FACE_FILE (the face reference: used when it exists, otherwise generated once with a fixed seed and written there for the
  * other arm). Output: EVAL_OUT_DIR/results.json and photos/; EVAL_PROGRESS_FILE gets only «[eval]» lines with no prompt text.
@@ -86,7 +85,7 @@ class PhotoEvalCapture {
     private fun plain(content: String) = "application/json" to JSONObject().put("choices", JSONArray().put(JSONObject()
         .put("message", JSONObject().put("role", "assistant").put("content", content)).put("finish_reason", "stop"))).toString()
 
-    /** The helpers before the photo, answered as a live model answered them; null sends the request to Venice. */
+    /** The helpers before the photo, answered as a live model answered them; null sends the request to the provider. */
     private fun script(path: String, body: String): Pair<String, String>? {
         if (!path.endsWith("/chat/completions") || body.contains("PHOTO_EVAL_JUDGE")) return null
         val s = scene ?: return null
@@ -103,11 +102,6 @@ class PhotoEvalCapture {
         }
     }
 
-    private fun get(path: String): JSONObject {
-        val request = Request.Builder().url("${LiveEvalNetwork.BASE_URL}$path").header("Authorization", "Bearer ${LiveEvalNetwork.key}").build()
-        return http.newCall(request).execute().use { r -> check(r.isSuccessful) { "GET $path HTTP ${r.code}" }; JSONObject(r.body!!.string()) }
-    }
-
     private fun post(path: String, body: JSONObject): JSONObject {
         val request = Request.Builder().url("${LiveEvalNetwork.BASE_URL}$path").header("Authorization", "Bearer ${LiveEvalNetwork.key}")
             .post(body.toString().toRequestBody(json)).build()
@@ -118,16 +112,22 @@ class PhotoEvalCapture {
     private fun face(entries: Map<String, JSONObject>): ByteArray {
         val file = File(env("EVAL_FACE_FILE", File(out, "face.png").path))
         if (file.isFile && file.length() > 0) return file.readBytes().also { progress("face=reused") }
-        val generators = entries.values.filter { it.optJSONObject(VeniceCatalog.BLOCK)?.optString("type") == "image" || it.optString(VeniceImages.TYPE_KEY) == "image" }
-        val id = env("EVAL_FACE_MODEL").takeIf { it in entries }
-            ?: generators.firstOrNull { it.optString("id").contains("seedream", true) }?.optString("id")
-            ?: generators.first().optString("id")
-        val raw = entries.getValue(id)
-        val body = VeniceImages.generateBody(raw, id, PhotoEvalScenes.FACE_PROMPT, JSONObject().put("aspect_ratio", "3:4").put("seed", PhotoEvalScenes.FACE_SEED))
-        val (_, url) = VeniceImages.generated(post("/${VeniceImages.GENERATE}", body), "png").first()
-        val bytes = Base64.getMimeDecoder().decode(url.substringAfter(','))
+        val bytes = if (LiveEvalNetwork.venice) {
+            val generators = entries.values.filter { it.optJSONObject(dev.flak.ai.network.VeniceCatalog.BLOCK)?.optString("type") == "image" || it.optString(VeniceImages.TYPE_KEY) == "image" }
+            val id = env("EVAL_FACE_MODEL").takeIf { it in entries }
+                ?: generators.firstOrNull { it.optString("id").contains("seedream", true) }?.optString("id")
+                ?: generators.first().optString("id")
+            val body = VeniceImages.generateBody(entries.getValue(id), id, PhotoEvalScenes.FACE_PROMPT, JSONObject().put("aspect_ratio", "3:4").put("seed", PhotoEvalScenes.FACE_SEED))
+            val (_, url) = VeniceImages.generated(post("/${VeniceImages.GENERATE}", body), "png").first()
+            progress("face=generated model=$id")
+            Base64.getMimeDecoder().decode(url.substringAfter(','))
+        } else {
+            val id = env("EVAL_FACE_MODEL", "bytedance-seed/seedream-5-5")
+            val body = JSONObject().put("model", id).put("prompt", PhotoEvalScenes.FACE_PROMPT).put("aspect_ratio", "3:4").put("resolution", "1K").put("output_format", "png")
+            progress("face=generated model=$id")
+            picture(post("/images", body).toString().toByteArray()) ?: error("no face picture")
+        }
         file.parentFile?.mkdirs(); file.writeBytes(bytes)
-        progress("face=generated model=$id")
         return bytes
     }
 
@@ -154,20 +154,35 @@ class PhotoEvalCapture {
         }.getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
     }
 
-    /** The app's image request without its pictures, and the pictures it sent, saved beside the photo. */
-    private fun request(sent: String, base: String): JSONObject {
-        val o = runCatching { JSONObject(sent) }.getOrDefault(JSONObject())
-        val images = o.optJSONArray("images") ?: return o
-        val names = JSONArray()
-        for (i in 0 until images.length()) {
-            val url = images.optString(i)
-            if (!url.startsWith("data:")) { names.put(url.take(80)); continue }
-            val ext = if (url.startsWith("data:image/png")) "png" else "jpg"
-            val name = "${base}_sent$i.$ext"
-            File(photos, name).writeBytes(Base64.getMimeDecoder().decode(url.substringAfter(',')))
-            names.put("photos/$name")
+    /** The picture in an image answer: its own bytes (Venice multi-edit) or the first of `data` (OpenRouter's JSON, base64 or a URL). */
+    private fun picture(bytes: ByteArray): ByteArray? {
+        if (VeniceImages.picture(bytes) != null) return bytes
+        val first = runCatching { JSONObject(String(bytes)).optJSONArray("data")?.optJSONObject(0) }.getOrNull() ?: return null
+        val b64 = first.optString("b64_json").ifBlank { first.optString("base64") }.trim()
+        val url = first.optString("url").ifBlank { first.optJSONObject("image_url")?.optString("url").orEmpty() }.trim()
+        val out = when {
+            b64.isNotEmpty() -> Base64.getMimeDecoder().decode(b64.replace('-', '+').replace('_', '/'))
+            url.startsWith("data:") -> Base64.getMimeDecoder().decode(url.substringAfter(','))
+            url.startsWith("https://") -> http.newCall(Request.Builder().url(url).build()).execute().use { it.body?.bytes() }
+            else -> null
         }
-        return o.put("images", names)
+        return out?.takeIf { VeniceImages.picture(it) != null }
+    }
+
+    /** The app's image request with every picture it sent saved beside the photo and named in its place. */
+    private fun request(sent: String, base: String): JSONObject {
+        var n = 0
+        fun walk(v: Any?): Any? = when (v) {
+            is JSONObject -> JSONObject().also { o -> v.keys().forEach { k -> o.put(k, walk(v.get(k))) } }
+            is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(walk(v.get(i))) }
+            is String -> if (v.startsWith("data:image")) {
+                val name = "${base}_sent${n++}.${if (v.startsWith("data:image/png")) "png" else "jpg"}"
+                File(photos, name).writeBytes(Base64.getMimeDecoder().decode(v.substringAfter(',')))
+                "photos/$name"
+            } else v
+            else -> v
+        }
+        return runCatching { walk(JSONObject(sent)) as JSONObject }.getOrDefault(JSONObject())
     }
 
     @Test fun photoEval() = runBlocking {
@@ -178,21 +193,15 @@ class PhotoEvalCapture {
         val scenes = PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
         LiveEvalNetwork.script = ::script
 
-        val data = get("/models?type=all").getJSONArray("data")
-        val entries = VeniceCatalog.entries(data).associateBy { it.optString("id") }
-        entries.forEach { (id, e) ->
-            e.optJSONObject("pricing")?.let { p ->
-                p.optString("image").toDoubleOrNull()?.let { LiveEvalNetwork.imagePrices[id] = it }
-                val pin = p.optString("prompt").toDoubleOrNull(); val pout = p.optString("completion").toDoubleOrNull()
-                if (pin != null && pout != null) LiveEvalNetwork.prices[id] = pin to pout
-            }
-        }
-        val edits = entries.values.filter { VeniceImages.isEdit(it) }.map { it.optString("id") }
-        val imageModel = env("EVAL_IMAGE_MODEL", "seedream-v5-5").takeIf { it in entries } ?: edits.first { it.contains("seedream", true) }
-        val textModel = env("EVAL_TEXT_MODEL", "deepseek-v4-1-flash").takeIf { it in entries } ?: entries.values.first { it.optString("_api") == "chat" }.optString("id")
-        val judgeModel = env("EVAL_JUDGE_MODEL").let { if (it.isNotEmpty() && it !in entries) { progress("judge_not_in_catalogue=$it"); "" } else it }
+        val entries = LiveEvalNetwork.catalogue(http)
+        val venice = LiveEvalNetwork.venice
+        val edits = entries.values.filter { if (venice) VeniceImages.isEdit(it) else it.optString("_api") == "images" }.map { it.optString("id") }
+        val imageModel = env("EVAL_IMAGE_MODEL", if (venice) "seedream-v5-5" else "bytedance-seed/seedream-5-5").takeIf { it in entries } ?: edits.first { it.contains("seedream", true) }
+        val textModel = env("EVAL_TEXT_MODEL", if (venice) "deepseek-v4-1-flash" else "deepseek/deepseek-v4.1-flash").takeIf { it in entries }
+            ?: entries.values.first { it.optString("_api") == "chat" }.optString("id")
+        val judgeModel = env("EVAL_JUDGE_MODEL", if (venice) "gemini-3-8-flash" else "google/gemini-3.8-flash").let { if (it == "none") "" else it }.let { if (it.isNotEmpty() && it !in entries) { progress("judge_not_in_catalogue=$it"); "" } else it }
 
-        val provider = ProviderEntity(id = "venice", name = "Venice", baseUrl = LiveEvalNetwork.BASE_URL)
+        val provider = LiveEvalNetwork.providerEntity()
         dao.save(provider)
         credentials.put(provider.id, LiveEvalNetwork.key)
         val models = listOf(imageModel, textModel).distinct().map { ModelEntity(provider.id, it, entries.getValue(it).optString("name", it), entries.getValue(it).toString(), false) }
@@ -237,16 +246,17 @@ class PhotoEvalCapture {
                 r.put("finished", finished).put("ms", (System.nanoTime() - began) / 1_000_000).put("status", reply?.status.orEmpty())
                 val shots = LiveEvalNetwork.pictures.drop(mark)
                 r.put("attempts", shots.size)
-                val shot = shots.lastOrNull { it.status in 200..299 && VeniceImages.picture(it.bytes) != null }
+                val shot = shots.lastOrNull { it.status in 200..299 && picture(it.bytes) != null }
                 shots.lastOrNull()?.let { r.put("request", request(it.request, base)).put("httpStatus", it.status) }
                 if (shot == null) {
                     r.put("ok", false).put("error", if (shots.isEmpty()) "no image request (${reply?.status})" else "HTTP ${shots.last().status}: ${String(shots.last().bytes).take(200)}")
                 } else {
-                    val mime = VeniceImages.picture(shot.bytes)!!
+                    val bytes = picture(shot.bytes)!!
+                    val mime = VeniceImages.picture(bytes)!!
                     val name = "$base.${if (mime == "image/png") "png" else if (mime == "image/webp") "webp" else "jpg"}"
-                    File(photos, name).writeBytes(shot.bytes)
+                    File(photos, name).writeBytes(bytes)
                     r.put("ok", true).put("file", "photos/$name").put("prompt", JSONObject(shot.request).optString("prompt"))
-                    if (judgeModel.isNotEmpty()) r.put("judge", judge(judgeModel, faceUrl, shot.bytes, mime, s))
+                    if (judgeModel.isNotEmpty()) r.put("judge", judge(judgeModel, faceUrl, bytes, mime, s))
                 }
             } catch (e: Exception) {
                 r.put("ok", false).put("error", e.javaClass.simpleName + ": " + (e.message ?: "").take(200))

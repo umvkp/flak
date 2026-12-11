@@ -7,36 +7,39 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 
 /**
- * Refactor Stage 2.3 (STAGE2_TEST_PLAN_2026-12-11 § 4.1): the behaviour eval runs the app's real ChatEngine against Venice. Only when
- * `FLAK_BEHAVIOR_EVAL=1` and a `VENICE_API_KEY` are set (the manual `behavior-eval.yml` job) the app's injected HTTP client is a real
- * one; every other test keeps [TestServer]'s local client. Each model call is metered here: its `usage` (or, without one, an estimate
- * from the text) at the model's Venice price, so the run stops before its budget.
+ * Refactor Stage 2.3 (STAGE2_TEST_PLAN_2026-12-11 § 4.1): the behaviour eval runs the app's real ChatEngine against a real provider —
+ * OpenRouter (the owner, 2026-12-11: «використай опен роутер»; OPENROUTER_API_KEY) or Venice (EVAL_PROVIDER=venice, VENICE_API_KEY).
+ * Only when `FLAK_BEHAVIOR_EVAL=1` and the key are set (the manual eval jobs) the app's injected HTTP client is a real one; every other
+ * test keeps [TestServer]'s local client. Each model call is metered here: the provider's own `usage.cost`, else its tokens at the
+ * model's catalogue price (or, with no usage, an estimate from the text), so the run stops before its budget.
  */
 object LiveEvalNetwork {
-    val key: String get() = System.getenv("VENICE_API_KEY").orEmpty()
+    val provider: String get() = System.getenv("EVAL_PROVIDER")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "openrouter"
+    val venice: Boolean get() = provider == "venice"
+    val key: String get() = System.getenv(if (venice) "VENICE_API_KEY" else "OPENROUTER_API_KEY")?.trim().orEmpty()
+    val BASE_URL: String get() = if (venice) "https://api.venice.ai/api/v1" else "https://openrouter.ai/api/v1"
+    private val host: String get() = if (venice) "api.venice.ai" else "openrouter.ai"
     val active: Boolean get() = System.getenv("FLAK_BEHAVIOR_EVAL") == "1" && System.getenv("FLAK_LIVE_EVAL") == "1" && key.isNotBlank()
 
     /**
      * Refactor Stage 2.4 (§ 4.4): the photo eval (`photo-eval.yml`, FLAK_PHOTO_EVAL=1). The app's photo pipeline runs for real and its
-     * image request goes to Venice; the text helpers before it (the decision, the scene brief, the English of the request, her reply)
+     * image request goes to the provider; the text helpers before it (the decision, the scene brief, the English of the request, her reply)
      * are answered by [script], so both arms of a before/after get the same scene and differ only by the app's photo code.
      */
     val photoActive: Boolean get() = System.getenv("FLAK_PHOTO_EVAL") == "1" && System.getenv("FLAK_LIVE_EVAL") == "1" && key.isNotBlank()
 
-    /** Answers an app request without the network: (content type, body), or null to send it to Venice. Photo eval only. */
+    /** Answers an app request without the network: (content type, body), or null to send it to the provider. Photo eval only. */
     @Volatile var script: ((path: String, body: String) -> Pair<String, String>?)? = null
 
-    /** USD per picture by image model id; filled from Venice's catalogue before the run. */
+    /** USD per picture by image model id; filled from the provider's catalogue before the run. */
     val imagePrices = java.util.concurrent.ConcurrentHashMap<String, Double>()
 
-    /** The image requests the app sent and Venice's answers (body, response bytes, its content type), in order. */
+    /** The image requests the app sent and the provider's answers (body, response bytes, its content type), in order. */
     data class Picture(val path: String, val request: String, val bytes: ByteArray, val contentType: String, val status: Int)
 
     val pictures = java.util.concurrent.CopyOnWriteArrayList<Picture>()
 
-    const val BASE_URL = "https://api.venice.ai/api/v1"
-
-    /** USD per token, input and output, by model id; filled from Venice's catalogue before the run. */
+    /** USD per token, input and output, by model id; filled from the provider's catalogue before the run. */
     val prices = java.util.concurrent.ConcurrentHashMap<String, Pair<Double, Double>>()
 
     data class Call(val kind: String, val model: String, val inputTokens: Int, val outputTokens: Int, val usd: Double, val ms: Long, val estimated: Boolean, val status: Int)
@@ -68,6 +71,42 @@ object LiveEvalNetwork {
             .filter { it.startsWith("{") }.mapNotNull { runCatching { JSONObject(it).optJSONObject("usage") }.getOrNull() }.lastOrNull()
     }
 
+    /** The provider's own price of a call (OpenRouter's `usage.cost`), when it says one. */
+    internal fun cost(usage: JSONObject?): Double? {
+        if (usage == null) return null
+        usage.optDouble("cost", Double.NaN).takeIf { !it.isNaN() && it > 0 }?.let { return it }
+        return usage.optJSONObject("cost_details")?.optDouble("upstream_inference_cost", Double.NaN)?.takeIf { !it.isNaN() && it > 0 }
+    }
+
+    /**
+     * The provider's models as the app reads them (`ModelEntity.raw`), by id. Venice: its catalogue through [dev.flak.ai.network.VeniceCatalog].
+     * OpenRouter: `/models` (chat) and `/images/models` (images), marked with the API the app calls, as the app's own catalogue does.
+     * Fills [prices] and [imagePrices].
+     */
+    fun catalogue(http: OkHttpClient): Map<String, JSONObject> {
+        fun get(path: String): JSONObject {
+            val request = okhttp3.Request.Builder().url("$BASE_URL$path").header("Authorization", "Bearer $key").build()
+            return http.newCall(request).execute().use { r -> check(r.isSuccessful) { "GET $path HTTP ${r.code}" }; JSONObject(r.body!!.string()) }
+        }
+        fun list(o: JSONObject) = o.getJSONArray("data").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val entries = if (venice) dev.flak.ai.network.VeniceCatalog.entries(get("/models?type=all").getJSONArray("data"))
+            else list(get("/models")).map { it.put("_api", "chat") } + list(get("/images/models")).map { it.put("_api", "images") }
+        entries.forEach { e ->
+            val id = e.optString("id")
+            val p = e.optJSONObject("pricing") ?: return@forEach
+            val pin = p.optString("prompt").toDoubleOrNull()
+            val pout = p.optString("completion").toDoubleOrNull()
+            if (pin != null && pout != null && e.optString("_api") != "images") prices[id] = pin to pout
+            (p.optString("image").toDoubleOrNull())?.takeIf { e.optString("_api") == "images" || dev.flak.ai.network.VeniceImages.isEdit(e) }?.let { imagePrices[id] = it }
+        }
+        return entries.associateBy { it.optString("id") }
+    }
+
+    /** The provider as the app stores it. */
+    fun providerEntity(): dev.flak.ai.data.ProviderEntity =
+        if (venice) dev.flak.ai.data.ProviderEntity(id = "venice", name = "Venice", baseUrl = BASE_URL)
+        else dev.flak.ai.data.ProviderEntity(id = "or", name = "OpenRouter", baseUrl = BASE_URL, imagePath = "images")
+
     fun client(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
@@ -75,7 +114,7 @@ object LiveEvalNetwork {
         .callTimeout(300, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val request = chain.request()
-            if (request.url.host != "api.venice.ai") throw java.io.IOException("the behaviour eval only talks to Venice")
+            if (request.url.host != host) throw java.io.IOException("the eval only talks to its provider")
             val sent = okio.Buffer().also { request.body?.writeTo(it) }.readUtf8()
             script?.invoke(request.url.encodedPath, sent)?.let { (type, text) ->
                 return@addInterceptor okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
@@ -84,11 +123,12 @@ object LiveEvalNetwork {
             val started = System.nanoTime()
             val response = chain.proceed(request)
             val path = request.url.encodedPath
-            if (path.endsWith("/image/multi-edit") || path.endsWith("/image/generate")) {
-                val bytes = response.peekBody(32L * 1024 * 1024).bytes()
+            if (path.endsWith("/image/multi-edit") || path.endsWith("/image/generate") || path.endsWith("/images") || path.endsWith("/images/generations")) {
+                val bytes = response.peekBody(64L * 1024 * 1024).bytes()
                 val model = runCatching { JSONObject(sent).let { it.optString("modelId").ifBlank { it.optString("model") } } }.getOrDefault("")
-                val usd = if (response.isSuccessful) imagePrices[model] ?: 0.05 else 0.0
-                calls += Call("image", model, 0, 0, usd, (System.nanoTime() - started) / 1_000_000, !imagePrices.containsKey(model), response.code)
+                val reported = runCatching { cost(JSONObject(String(bytes)).optJSONObject("usage")) }.getOrNull()
+                val usd = if (response.isSuccessful) reported ?: imagePrices[model] ?: 0.05 else 0.0
+                calls += Call("image", model, 0, 0, usd, (System.nanoTime() - started) / 1_000_000, reported == null && !imagePrices.containsKey(model), response.code)
                 pictures += Picture(path, sent, bytes, response.header("Content-Type").orEmpty(), response.code)
                 return@addInterceptor response
             }
@@ -101,7 +141,8 @@ object LiveEvalNetwork {
             val input = u?.optInt("prompt_tokens") ?: ((sent.length + 2) / 3)
             val output = u?.optInt("completion_tokens") ?: ((received.length + 2) / 3 / 4)
             val (pin, pout) = prices[model] ?: (2.0e-6 to 6.0e-6)
-            calls += Call(kind(sent), model, input, output, input * pin + output * pout, ms, u == null, response.code)
+            val reported = cost(u)
+            calls += Call(kind(sent), model, input, output, reported ?: (input * pin + output * pout), ms, u == null, response.code)
             response
         }
         .build()
