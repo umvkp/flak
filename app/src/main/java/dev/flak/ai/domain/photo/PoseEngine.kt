@@ -81,7 +81,9 @@ object PoseEngine {
      */
     fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default): Family? {
         val now = familyOf(posture) ?: return null
-        if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || CARRIES_THE_SHOT.containsMatchIn(posture)) return null
+        // An action that names a pose itself («lying close to Oleh») sets the body as cooking does.
+        if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || familyOf(action) != null ||
+            CARRIES_THE_SHOT.containsMatchIn(posture)) return null
         val fits = Family.entries.filter { f ->
             f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place))
         }

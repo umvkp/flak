@@ -46,6 +46,7 @@ class PoseEngineTest {
     @Test fun aNewPoseOrABodySetByTheActionStays() {
         assertNull("not a repeat", PoseEngine.vary("sitting on the sofa", "watching TV", "living room", false, listOf(Family.STANDING)))
         assertNull("cooking sets the body", PoseEngine.vary("standing at the stove", "cooking pasta", "kitchen", false, listOf(Family.STANDING)))
+        assertNull("an action that names the pose", PoseEngine.vary("lying on her side", "lying close to Oleh, holding him", "bed", false, listOf(Family.LYING)))
         assertNull("walking sets the body", PoseEngine.vary("walking along the street", "walking home", "street", false, listOf(Family.WALKING)))
     }
 

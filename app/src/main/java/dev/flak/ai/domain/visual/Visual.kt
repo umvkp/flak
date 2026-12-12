@@ -1816,10 +1816,10 @@ constructor(
             shotRelation = ShotRelation.ANOTHER_FRAME
         }
         // Refactor stage 3.2, Pose Engine (RR-05): a new photo whose pose repeats one of the last three gets another in code; her plan,
-        // the user's pose words, the same shot and an edit keep theirs.
+        // the user's pose words, the same shot, an edit and a photo with someone else in it keep theirs.
         update?.takeIf {
             PhotoExperiment.variant != PhotoExperiment.Variant.NO_POSE_ENGINE &&
-                toolArgs == null && routed.intent == ImageIntent.CHARACTER_PHOTO && !keepsTheShot && !selection.explicit &&
+                toolArgs == null && routed.intent == ImageIntent.CHARACTER_PHOTO && !keepsTheShot && cast?.others.isNullOrBlank() && !selection.explicit &&
                 shotRelation != ShotRelation.SAME_SHOT && shotRelation != ShotRelation.EDIT && !PoseEngine.asksPose(userText)
         }?.let { scene ->
             val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
