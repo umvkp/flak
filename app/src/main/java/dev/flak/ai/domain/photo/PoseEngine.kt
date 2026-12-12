@@ -14,8 +14,6 @@ object PoseEngine {
         val words: String,
         /** Where it can happen; null = anywhere. */
         val needs: Regex? = null,
-        /** A mirror selfie is a standing or sitting body in front of a mirror. */
-        val inMirror: Boolean = false,
     ) {
         LYING_FRONT("lying on the stomach, propped up on both forearms, feet raised behind", BED),
         LYING("lying on one side, propped up on an elbow, legs loosely bent", SOFT),
@@ -23,11 +21,11 @@ object PoseEngine {
         KNEELING("kneeling on the bed, sitting back on the heels", BED),
         SITTING_FLOOR("sitting on the floor with the knees drawn up, back against the furniture", HOME),
         PERCHED("perched on the edge of the windowsill or counter, one foot on the floor", PERCH),
-        SITTING("sitting sideways on the seat, one leg crossed over the other", SEAT, inMirror = true),
+        SITTING("sitting sideways on the seat, one leg crossed over the other", SEAT),
         WALKING("caught mid-step, the body turned slightly toward the camera", WALK),
-        LEANING("leaning one shoulder against the wall beside, body relaxed", null, inMirror = true),
-        TURNED("half-turned away from the camera, looking back over the shoulder", null, inMirror = true),
-        STANDING("standing relaxed with the weight on one leg, hips slightly angled", null, inMirror = true),
+        LEANING("leaning one shoulder against the wall beside, body relaxed", null),
+        TURNED("half-turned away from the camera, looking back over the shoulder", null),
+        STANDING("standing relaxed with the weight on one leg, hips slightly angled", null),
     }
 
     private const val P = "(?iu)"
@@ -39,7 +37,8 @@ object PoseEngine {
     private val WALK = Regex("$P\\b(street|park|road|sidewalk|pavement|square|beach|hallway|corridor|outside|outdoors|city|town|alley|promenade|embankment)\\b")
 
     /** The families, the most specific first: «lying on the stomach» is not plain lying, «sitting on the floor» not plain sitting. */
-    private val READ = listOf(
+    // Lazy: [Family]'s own constructor reads this object, so an eager list could be built while Family is still being made (null entries).
+    private val READ by lazy { listOf(
         Family.LYING_FRONT to Regex("$P\\b(lying|lies|lay)\\s+(face\\s*down|on\\s+(her|his|the|their)\\s+(stomach|belly|front))"),
         Family.CURLED_UP to Regex("$P\\b(curled|curls|tucked\\s+under|legs\\s+tucked)"),
         Family.LYING to Regex("$P\\b(lying|lies|lay|reclin\\w*|sprawl\\w*)\\b"),
@@ -51,7 +50,13 @@ object PoseEngine {
         Family.LEANING to Regex("$P\\blean\\w*"),
         Family.TURNED to Regex("$P\\b(over\\s+(her|his|the|their)\\s+shoulder|half-turned|turned\\s+away)"),
         Family.STANDING to Regex("$P\\b(standing|stands|stand)\\b"),
-    )
+    ) }
+
+    /**
+     * A posture that carries the shot itself — the phone or mirror of a selfie, her back to the camera for a view from behind: changing
+     * the body would change what was asked (MediaRecoveryTest IMG-57, SceneRestoreTest «from behind»).
+     */
+    private val CARRIES_THE_SHOT = Regex("$P\\b(phone|mirror|reflection|selfie|self-timer|timer|tripod|back\\s+to|from\\s+behind|facing\\s+away|(her|his|their)\\s+back)\\b")
 
     /** An action that sets the body itself: the pose follows it, and code does not move her away from what she is doing. */
     private val BODY_SET_BY_ACTION = Regex("$P\\b(cook\\w*|slic\\w*|chopp?\\w*|stirr?\\w*|bak\\w*|washing|iron\\w*|vacuum\\w*|walk\\w*|running|jogg?\\w*|danc\\w*|" +
@@ -60,7 +65,8 @@ object PoseEngine {
 
     /** The user named her pose (any language the app speaks); those words decide it. */
     private val ASKED = Regex("$P(\\b(pose|posing|posture|standing|sitting|lying|kneeling|leaning|on\\s+all\\s+fours|bend\\w*\\s+over)\\b|" +
-        "(?<!\\p{L})(поз[аиуоіею](?!\\p{L})|стоя|стоячи|сто[їя]ш|сид[иія]ш?(?!\\p{L})|сидячи|сидя|лежа(?!\\p{L})|лежачи|лежиш|лёжа|ляж|ляг|сядь|встань|стань|на\\s+колін|навколішки|рачк|нахил))")
+        "\\b(back|behind|rear|butt|bum|ass)\\b|(?<!\\p{L})(ззаду|зі\\s+спини|спин[аиуоіею]|сідниц|поп[аиуоік]|задок|" +
+        "поз[аиуоіею](?!\\p{L})|стоя|стоячи|сто[їя]ш|сид[иія]ш?(?!\\p{L})|сидячи|сидя|лежа(?!\\p{L})|лежачи|лежиш|лёжа|ляж|ляг|сядь|встань|стань|на\\s+колін|навколішки|рачк|нахил))")
 
     fun asksPose(userText: String): Boolean = ASKED.containsMatchIn(userText)
 
@@ -70,14 +76,14 @@ object PoseEngine {
     fun recent(postures: List<String>, limit: Int = 3): List<Family> = postures.take(limit).mapNotNull(::familyOf)
 
     /**
-     * The posture this photo gets: the brief's own, unless its family repeats [recent]; then another family that fits [place] and the
-     * [mirror] capture, at random. Null when the brief's posture stays.
+     * The posture this photo gets: the brief's own, unless its family repeats [recent]; then another family that fits [place], at
+     * random. A mirror selfie keeps its pose (phone and reflection). Null when the brief's posture stays.
      */
     fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default): Family? {
         val now = familyOf(posture) ?: return null
-        if (now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action)) return null
+        if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || CARRIES_THE_SHOT.containsMatchIn(posture)) return null
         val fits = Family.entries.filter { f ->
-            f !in recent && f != now && (!mirror || f.inMirror) && (f.needs == null || f.needs.containsMatchIn(place))
+            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place))
         }
         return fits.randomOrNull(random)
     }

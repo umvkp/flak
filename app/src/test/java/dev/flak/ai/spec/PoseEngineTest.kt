@@ -37,12 +37,10 @@ class PoseEngineTest {
         }
     }
 
-    @Test fun aMirrorSelfieStaysOnItsFeetOrSeat() {
-        val random = Random(7)
-        repeat(200) {
-            val next = PoseEngine.vary("standing in front of the mirror", "taking a photo", "bedroom", true, listOf(Family.STANDING), random)
-            assertTrue("$next in a mirror", next == null || next.inMirror)
-        }
+    @Test fun aPoseThatCarriesTheShotStays() {
+        assertNull("a mirror selfie", PoseEngine.vary("standing", "taking a photo", "bedroom", true, listOf(Family.STANDING)))
+        assertNull("her phone", PoseEngine.vary("standing, holding her phone up at chest height", "", "bathroom", false, listOf(Family.STANDING)))
+        assertNull("a view from behind", PoseEngine.vary("standing with her back to the camera", "", "bathroom", false, listOf(Family.STANDING)))
     }
 
     @Test fun aNewPoseOrABodySetByTheActionStays() {
@@ -52,7 +50,7 @@ class PoseEngineTest {
     }
 
     @Test fun theUsersPoseWordsDecide() {
-        listOf("Скинь фото лежачи", "покажи як ти сидиш", "стань біля вікна", "зміни позу", "show me standing", "сядь на диван").forEach {
+        listOf("Скинь фото лежачи", "покажи як ти сидиш", "стань біля вікна", "зміни позу", "show me standing", "сядь на диван", "покажи ззаду", "а попку?").forEach {
             assertTrue(it, PoseEngine.asksPose(it))
         }
         listOf("Скинь фото", "що робиш? покажи", "належать мені", "позавчора було гарно").forEach { assertFalse(it, PoseEngine.asksPose(it)) }

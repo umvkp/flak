@@ -1131,14 +1131,14 @@ class VisualEngineTest {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
         sceneBrief = JSONObject().put("location", "her living room").put("activity", "relaxing at home").put("posture", "standing by the window")
         val postures = (1..3).map {
-            val reply = send(a, "скинь фото")
+            val reply = send(a, "скинь фото, як ти вдома відпочиваєш")
             JSONObject(runBlocking { visual.snapshotFor(reply.id)!! }.context).optString("posture")
         }
         assertEquals("the first keeps the brief's pose", "standing by the window", postures[0])
         val families = postures.map { dev.flak.ai.domain.photo.PoseEngine.familyOf(it) }
         assertEquals("no pose repeats: $postures", families.size, families.toSet().size)
         // The user's own pose words are never overridden.
-        val asked = send(a, "скинь фото стоячи")
+        val asked = send(a, "скинь фото, як ти вдома відпочиваєш, стоячи")
         assertEquals("standing by the window", JSONObject(runBlocking { visual.snapshotFor(asked.id)!! }.context).optString("posture"))
     }
 
