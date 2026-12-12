@@ -12,6 +12,12 @@ on:
         default: "generators"
         type: choice
         options: [generators, photo, behavior]
+      provider:
+        description: "photo / behavior: openrouter (default) or venice (needs the VENICE_API_KEY secret)"
+        required: false
+        default: "openrouter"
+        type: choice
+        options: [openrouter, venice]
       baseline_ref:
         description: "photo: ref to compare with («before»); empty = the dispatched ref only"
         required: false
@@ -61,7 +67,7 @@ jobs:
     uses: ./.github/workflows/photo-eval.yml
     secrets: inherit
     with:
-      provider: openrouter
+      provider: ${{ github.event.inputs.provider || 'openrouter' }}
       baseline_ref: ${{ github.event.inputs.baseline_ref }}
       scenes: ${{ github.event.inputs.scenes }}
       repeats: ${{ github.event.inputs.repeats }}
@@ -73,7 +79,7 @@ jobs:
     uses: ./.github/workflows/behavior-eval.yml
     secrets: inherit
     with:
-      provider: openrouter
+      provider: ${{ github.event.inputs.provider || 'openrouter' }}
       models: ${{ github.event.inputs.models }}
       scenarios: ${{ github.event.inputs.scenes }}
       runs: ${{ github.event.inputs.repeats }}
