@@ -302,6 +302,8 @@
     <string name="fail_timeout">%1$s is not responding</string>
     <string name="fail_timeout_body">The wait timed out. Try again.</string>
     <string name="fail_timeout_stream_body">The model sent no word for longer than allowed. Usually the provider is overloaded or the model is thinking for a long time. Try again or pick another model.</string>
+    <string name="fail_timeout_stopped">The answer broke off</string>
+    <string name="fail_timeout_stopped_body">The model stopped writing in the middle of the answer. What had arrived is kept. Try again or continue the conversation.</string>
     <string name="fail_timeout_preparation">The answer was not prepared in time</string>
     <string name="fail_timeout_preparation_body">FlaK took too long to prepare the answer (context, photo decision); the model had not been asked yet. Try again.</string>
     <string name="fail_timeout_scene">The photo scene was not described in time</string>

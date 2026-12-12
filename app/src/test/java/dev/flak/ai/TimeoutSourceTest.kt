@@ -41,13 +41,15 @@ class TimeoutSourceTest {
     fun theCardSaysWhichWaitRanOut() {
         val cards = (TimeoutSource.entries.map { timeout(it.marker) } + timeout("")).map { FailurePresenter.present(it, FailureOperation.ANSWER) }
         cards.forEach { assertEquals(FailureCategory.TIMEOUT, it.category) }
-        assertEquals("four different explanations", 4, cards.map { it.explanation }.toSet().size)
+        assertEquals("five different explanations", 5, cards.map { it.explanation }.toSet().size)
         assertEquals("Venice не відповідає", cards[0].title)
         assertTrue(cards[0].explanation, cards[0].explanation.contains("жодного слова"))
-        assertEquals("Відповідь не встигла підготуватися", cards[1].title)
-        assertEquals("Сцену фото не описано вчасно", cards[2].title)
-        assertTrue(cards[2].explanation, cards[2].explanation.contains("генератор фото не запускався"))
-        assertEquals("a provider's own timeout keeps the old card", "Час очікування вичерпано. Спробуйте ще раз.", cards[3].explanation)
+        assertEquals("Відповідь обірвалася", cards[1].title)
+        assertTrue(cards[1].explanation, cards[1].explanation.contains("збережено"))
+        assertEquals("Відповідь не встигла підготуватися", cards[2].title)
+        assertEquals("Сцену фото не описано вчасно", cards[3].title)
+        assertTrue(cards[3].explanation, cards[3].explanation.contains("генератор фото не запускався"))
+        assertEquals("a provider's own timeout keeps the old card", "Час очікування вичерпано. Спробуйте ще раз.", cards[4].explanation)
     }
 
     @Test

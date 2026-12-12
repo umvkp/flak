@@ -302,6 +302,8 @@
     <string name="fail_timeout">%1$s не відповідає</string>
     <string name="fail_timeout_body">Час очікування вичерпано. Спробуйте ще раз.</string>
     <string name="fail_timeout_stream_body">Модель не надіслала жодного слова довше, ніж дозволено. Найчастіше провайдер перевантажений або модель довго думає. Повторіть або виберіть іншу модель.</string>
+    <string name="fail_timeout_stopped">Відповідь обірвалася</string>
+    <string name="fail_timeout_stopped_body">Модель перестала писати посеред відповіді. Те, що встигло прийти, збережено. Повторіть або продовжіть розмову.</string>
     <string name="fail_timeout_preparation">Відповідь не встигла підготуватися</string>
     <string name="fail_timeout_preparation_body">FlaK задовго готував відповідь (контекст, рішення про фото), і модель ще не отримала запиту. Повторіть.</string>
     <string name="fail_timeout_scene">Сцену фото не описано вчасно</string>

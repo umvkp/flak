@@ -302,6 +302,8 @@
     <string name="fail_timeout">%1$s не отвечает</string>
     <string name="fail_timeout_body">Время ожидания истекло. Попробуйте ещё раз.</string>
     <string name="fail_timeout_stream_body">Модель не прислала ни слова дольше, чем допустимо. Чаще всего провайдер перегружен или модель долго думает. Повторите или выберите другую модель.</string>
+    <string name="fail_timeout_stopped">Ответ оборвался</string>
+    <string name="fail_timeout_stopped_body">Модель перестала писать посреди ответа. То, что успело прийти, сохранено. Повторите или продолжите разговор.</string>
     <string name="fail_timeout_preparation">Ответ не успел подготовиться</string>
     <string name="fail_timeout_preparation_body">FlaK слишком долго готовил ответ (контекст, решение о фото), и модель ещё не получила запрос. Повторите.</string>
     <string name="fail_timeout_scene">Сцена фото не описана вовремя</string>

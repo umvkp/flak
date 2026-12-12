@@ -342,8 +342,10 @@ data class NormalizedError(
  * into [NormalizedError.raw] as [marker], so the card, the details and a backup tell them apart without parsing text.
  */
 enum class TimeoutSource {
-    /** T1: the stream gave no event for `ChatEngine.streamIdleTimeout`. */
+    /** T1: the stream gave no event for `ChatEngine.streamIdleTimeout` before a word of the answer. */
     STREAM_SILENT,
+    /** T1, later: the model stopped in the middle of its answer; what came is kept (RFC 5.4.5). */
+    STREAM_STOPPED,
     /** T2: a stage before the model call (scope, photo decision, context) ran past `contextPreparationTimeoutMs`. */
     PREPARATION,
     /** T3: the photo's scene brief did not come (in time, or at all); no generator was called. */

@@ -3525,7 +3525,7 @@ constructor(
         val n = NormalizedError(ErrorKind.Timeout,
             if (contextTimeout) ui(dev.flak.ai.R.string.timeout_context, (contextPreparationTimeoutMs / 1000).toInt(), meta.optString("contextStage")) else ui(dev.flak.ai.R.string.timeout_stream, streamIdleTimeout.inWholeSeconds.toInt()),
             activeProvider.name, activeProvider.baseUrl,
-            raw = if (contextTimeout) "${TimeoutSource.PREPARATION.marker} stage=${meta.optString("contextStage")}" else TimeoutSource.STREAM_SILENT.marker)
+            raw = if (contextTimeout) "${TimeoutSource.PREPARATION.marker} stage=${meta.optString("contextStage")}" else if (raw.isEmpty()) TimeoutSource.STREAM_SILENT.marker else TimeoutSource.STREAM_STOPPED.marker)
         if (contextTimeout) meta.put("contextFailureStage", meta.optString("contextStage"))
         if (raw.isNotEmpty()) applyRaw(complete = true)
         if (!contextTimeout) availability.record("${activeProvider.id}|${activeModel.id}", ModelAvailability.Unavailable(AvailabilityReasons.of(n)))

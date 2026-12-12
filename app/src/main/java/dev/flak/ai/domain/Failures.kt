@@ -305,6 +305,7 @@ object FailurePresenter {
                 // Each of FlaK's own waits says what did not come in time (refactor RFC 2.1); a provider's own timeout keeps the old card.
                 FailureCategory.TIMEOUT -> when (e.timeoutSource) {
                     TimeoutSource.STREAM_SILENT -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_stream_body)
+                    TimeoutSource.STREAM_STOPPED -> t(R.string.fail_timeout_stopped) to t(R.string.fail_timeout_stopped_body)
                     TimeoutSource.PREPARATION -> t(R.string.fail_timeout_preparation) to t(R.string.fail_timeout_preparation_body)
                     TimeoutSource.SCENE_BRIEF -> t(R.string.fail_timeout_scene) to t(R.string.fail_timeout_scene_body)
                     null -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_body)
