@@ -1125,6 +1125,23 @@ class VisualEngineTest {
         assertTrue(imageBodies().last().let { it.contains("black sweater") || it.contains("чорному светрі") })
     }
 
+    /** Refactor stage 3.2, RR-05: the brief gives the same pose every time; her photos in a row do not repeat it. */
+    @Test
+    fun aPoseTheBriefRepeatsIsVariedInCode() {
+        val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))
+        sceneBrief = JSONObject().put("location", "her living room").put("activity", "relaxing at home").put("posture", "standing by the window")
+        val postures = (1..3).map {
+            val reply = send(a, "скинь фото")
+            JSONObject(runBlocking { visual.snapshotFor(reply.id)!! }.context).optString("posture")
+        }
+        assertEquals("the first keeps the brief's pose", "standing by the window", postures[0])
+        val families = postures.map { dev.flak.ai.domain.photo.PoseEngine.familyOf(it) }
+        assertEquals("no pose repeats: $postures", families.size, families.toSet().size)
+        // The user's own pose words are never overridden.
+        val asked = send(a, "скинь фото стоячи")
+        assertEquals("standing by the window", JSONObject(runBlocking { visual.snapshotFor(asked.id)!! }.context).optString("posture"))
+    }
+
     @Test
     fun anotherPhotoKeepsSceneWithoutSendingPreviousShotAsPixelReference() {
         val a = chat(Conversation.character(runBlocking { characters.character("A")!! }))

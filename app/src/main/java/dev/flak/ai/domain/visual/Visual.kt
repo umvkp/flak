@@ -13,6 +13,7 @@ import dev.flak.ai.network.dialect
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import dev.flak.ai.domain.photo.PoseEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -1812,6 +1813,23 @@ constructor(
             shotRelation = if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT || selection.explicit) ShotRelation.EDIT else if (continueScene) ShotRelation.ANOTHER_FRAME else ShotRelation.UNSPECIFIED
         if (timeGapEnded && !explicitShotRepeat && shotRelation == ShotRelation.SAME_SHOT) {
             shotRelation = ShotRelation.ANOTHER_FRAME
+        }
+        // Refactor stage 3.2, Pose Engine (RR-05): a new photo whose pose repeats one of the last three gets another in code; her plan,
+        // the user's pose words, the same shot and an edit keep theirs.
+        update?.takeIf {
+            toolArgs == null && routed.intent == ImageIntent.CHARACTER_PHOTO && !keepsTheShot && !selection.explicit &&
+                shotRelation != ShotRelation.SAME_SHOT && shotRelation != ShotRelation.EDIT && !PoseEngine.asksPose(userText)
+        }?.let { scene ->
+            val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L
+            val earlier = visual.snapshots(scope.conversation.id, limit = 6)
+                .filter { s -> s.created > resetAt && ImageIntent.of(s.intent).isCharacter }
+                .map { s -> runCatching { JSONObject(s.context).optString("posture") }.getOrDefault("") }
+            val recent = PoseEngine.recent(earlier)
+            val mirror = (type ?: "").contains("MIRROR", ignoreCase = true)
+            PoseEngine.vary(scene.posture, scene.action, scene.location.ifBlank { stored.location }, mirror, recent)?.let { family ->
+                dev.flak.ai.domain.background.JobLog.event("POSE_VARIED", detail = "from=${PoseEngine.familyOf(scene.posture)} to=$family recent=$recent")
+                update = scene.copy(posture = family.words)
+            }
         }
         trace.sceneSource = source + if (continueScene) ":continue" else ":new"
         trace.historyItemsUsed = 0
