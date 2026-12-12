@@ -13,6 +13,7 @@ import dev.flak.ai.network.dialect
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import dev.flak.ai.domain.photo.PhotoExperiment
 import dev.flak.ai.domain.photo.PoseEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -1817,7 +1818,8 @@ constructor(
         // Refactor stage 3.2, Pose Engine (RR-05): a new photo whose pose repeats one of the last three gets another in code; her plan,
         // the user's pose words, the same shot and an edit keep theirs.
         update?.takeIf {
-            toolArgs == null && routed.intent == ImageIntent.CHARACTER_PHOTO && !keepsTheShot && !selection.explicit &&
+            PhotoExperiment.variant != PhotoExperiment.Variant.NO_POSE_ENGINE &&
+                toolArgs == null && routed.intent == ImageIntent.CHARACTER_PHOTO && !keepsTheShot && !selection.explicit &&
                 shotRelation != ShotRelation.SAME_SHOT && shotRelation != ShotRelation.EDIT && !PoseEngine.asksPose(userText)
         }?.let { scene ->
             val resetAt = dao.lastContextResetAt(scope.conversation.id) ?: 0L

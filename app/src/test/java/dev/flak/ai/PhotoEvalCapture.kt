@@ -204,7 +204,8 @@ class PhotoEvalCapture {
         val budget = env("EVAL_MAX_BUDGET_USD", "2.5").toDouble().coerceIn(0.0, 5.0)
         val repeats = env("EVAL_REPEATS", "2").toInt().coerceIn(1, 3)
         val wanted = env("EVAL_SCENES", "all").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val scenes = PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
+        val oneChat = "sequence" in wanted
+        val scenes = if (oneChat) PhotoEvalScenes.sequence else PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
         LiveEvalNetwork.script = ::script
         // Refactor stage 3.2: the A/B arm of this run (current, labelled, core); the app itself always runs CURRENT.
         dev.flak.ai.domain.photo.PhotoExperiment.variant = env("EVAL_PHOTO_VARIANT", "current").uppercase()
@@ -234,6 +235,7 @@ class PhotoEvalCapture {
         val judgePrice = if (judgeModel.isEmpty()) 0.0 else 0.01
 
         val results = JSONArray()
+        val sequenceChats = mutableMapOf<String, Conversation>()
         var stopped = false
         fun write() = File(out, "results.json").writeText(JSONObject().put("arm", arm).put("gitSha", env("GITHUB_SHA")).put("imageModel", imageModel)
             .put("judgeModel", judgeModel).put("repeats", repeats).put("budgetUsd", budget).put("spentUsd", LiveEvalNetwork.spentUsd)
@@ -248,12 +250,16 @@ class PhotoEvalCapture {
             scene = s
             val base = "${arm}_${s.id}_$n"
             val r = JSONObject().put("scene", s.id).put("repeat", n)
-            val character = Character(id = "photo-eval-${s.id}-$n", name = PhotoEvalScenes.NAME, memoryMode = "OFF",
-                instructions = "Даша, 24 роки, Київ. Дизайнерка, тепла й трохи іронічна.", visualIdentity = PhotoEvalScenes.identity.toString())
-            characters.save(character)
-            referenceStore.add(character.id, "face.${if (faceMime == "image/png") "png" else "jpg"}", faceBytes, faceMime, tags = listOf(ReferenceTag.FACE))
-            val conversation = Conversation.character(character).copy(chatConfig = ChatConfig(imageModel = "${provider.id}|$imageModel").toJson())
-            dao.save(conversation)
+            // In a sequence every request goes to one chat, so the app sees her earlier photos there.
+            val characterId = if (oneChat) "photo-eval-sequence-$n" else "photo-eval-${s.id}-$n"
+            val conversation = (if (oneChat) sequenceChats[characterId] else null) ?: run {
+                val character = Character(id = characterId, name = PhotoEvalScenes.NAME, memoryMode = "OFF",
+                    instructions = "Даша, 24 роки, Київ. Дизайнерка, тепла й трохи іронічна.", visualIdentity = PhotoEvalScenes.identity.toString())
+                characters.save(character)
+                referenceStore.add(character.id, "face.${if (faceMime == "image/png") "png" else "jpg"}", faceBytes, faceMime, tags = listOf(ReferenceTag.FACE))
+                Conversation.character(character).copy(chatConfig = ChatConfig(imageModel = "${provider.id}|$imageModel").toJson())
+                    .also { dao.save(it); sequenceChats[characterId] = it }
+            }
             val mark = LiveEvalNetwork.pictures.size
             val began = System.nanoTime()
             try {

@@ -19,7 +19,7 @@ on:
         type: choice
         options: [openrouter, venice]
       variants:
-        description: "photo: A/B arms of the ref, comma-separated (current, labelled, core); empty = one arm"
+        description: "photo: A/B arms of the ref, comma-separated (current, labelled, core, no_pose_engine); empty = one arm"
         required: false
         default: ""
         type: string
@@ -29,7 +29,7 @@ on:
         default: ""
         type: string
       scenes:
-        description: "photo: scene ids or all; behavior: scenario ids (E01,...) or all"
+        description: "photo: scene ids, all, or sequence (six photos in one chat); behavior: scenario ids (E01,...) or all"
         required: false
         default: "all"
         type: string

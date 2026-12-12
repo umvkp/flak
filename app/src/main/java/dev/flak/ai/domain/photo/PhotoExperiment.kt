@@ -12,6 +12,8 @@ object PhotoExperiment {
         LABELLED,
         /** (c) the short caption with one new skin standard ([PhotoPromptAssembler.CORE_SKIN]). */
         CORE,
+        /** (d) the app as it is but without the Pose Engine, the «before» of RR-05. */
+        NO_POSE_ENGINE,
     }
 
     @Volatile var variant: Variant = Variant.CURRENT

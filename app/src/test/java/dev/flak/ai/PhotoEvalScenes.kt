@@ -42,6 +42,18 @@ internal object PhotoEvalScenes {
         .put("held_objects", held).put("composition", composition).put("face_in_frame", true).put("taken_by", takenBy)
         .put("time", time).put("lighting", lighting).put("person", "a young adult woman")
 
+    /**
+     * Refactor stage 3.2, RR-05: six «Скинь фото» in one chat whose scene brief always gives the same pose — how her poses repeated.
+     * The outfit, place and framing stay, so the rows differ only by what the app does with the pose (EVAL_SCENES=sequence).
+     */
+    val sequence: List<PhotoEvalScene> = (1..6).map { n ->
+        PhotoEvalScene("row$n", "Підряд · $n", "Скинь фото", "Send a photo",
+            brief("CANDID", "her living room in the evening, a floor lamp on", "relaxing at home", "sitting on the sofa, one arm on the armrest",
+                "a grey hoodie and black leggings", "full length from across the room at her eye level", time = "evening",
+                lighting = "warm light of the floor lamp", orientation = "portrait", hair = "loose").put("wardrobe_relation", "KEEP"),
+            "Та сама вітальня й одяг; поза має бути іншою, ніж на попередніх фото, і природною.")
+    }
+
     val all: List<PhotoEvalScene> = listOf(
         PhotoEvalScene("kitchen_day", "Кухня вдень", "Скинь фото, що ти зараз робиш на кухні",
             "Send a photo of what you are doing in the kitchen right now",
