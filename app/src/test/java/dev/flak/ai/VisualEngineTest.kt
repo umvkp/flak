@@ -502,6 +502,36 @@ class VisualEngineTest {
         assertEquals("Дякую.", next.text)
     }
 
+    /** Refactor stage 3.1 (RFC 5.4.2): a truth check that does not answer in time no longer holds her reply for up to 45 s. */
+    @Test
+    fun aLateTruthCheckLetsTheReplyStandInsteadOfHoldingIt() = runBlocking {
+        val chat = chat(Conversation.character(characters.character("A")!!))
+        assertEquals("Completed", send(chat, "Зроби портрет").status)
+        continuationDecision = JSONObject().put("action", "TEXT_RESPONSE")
+        characterReply = "Фото зараз не проходить, скільки б я не пробувала."
+        runtimeClaim = true
+        visualEngine.truthCheckTimeoutMs = 200
+        val normal = TestServer.handler
+        val checked = java.util.concurrent.atomic.AtomicBoolean(false)
+        TestServer.handler = { request ->
+            if (request.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK")) {
+                checked.set(true)
+                plain(JSONObject().put("unsupported_runtime_claim", true).toString()).setHeadersDelay(5, java.util.concurrent.TimeUnit.SECONDS)
+            } else normal(request)
+        }
+        try {
+            val started = System.currentTimeMillis()
+            val reply = send(chat, "Гарний кадр")
+            assertTrue("the check was asked", checked.get())
+            assertEquals("Completed", reply.status)
+            assertEquals(characterReply, reply.text)
+            assertTrue("the late check did not hold the reply", System.currentTimeMillis() - started < 4_000)
+        } finally {
+            TestServer.handler = normal
+            visualEngine.truthCheckTimeoutMs = 8_000
+        }
+    }
+
     @Test
     fun primaryMultimodalCharacterImagesUseTheActualSelectedChatProviderModelAfterSwitch() = runBlocking {
         fun raw(id: String) = JSONObject().put("id", id).put("_api", "chat")

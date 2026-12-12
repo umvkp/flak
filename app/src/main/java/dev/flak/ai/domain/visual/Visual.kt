@@ -188,6 +188,12 @@ constructor(
     /** A Character's optional image-intent decision cannot consume the whole turn's context budget. */
     var semanticDecisionTimeoutMs: Long = 10_000
 
+    /**
+     * The longest the answer's truth check may hold her reply (refactor RFC 5.4.2). It answered in 45 s at most before, while the
+     * reply stayed hidden; a check that does not come in time lets the reply stand as she wrote it.
+     */
+    var truthCheckTimeoutMs: Long = 8_000
+
     private suspend fun requireCurrentArtifacts(ids: List<String>, values: List<String>, trace: ImageTrace) {
         if (ids.isEmpty() || ids.size != values.size) throw IllegalStateException("Невідповідність результату запиту на зображення")
         ids.forEachIndexed { index, id ->
@@ -412,7 +418,12 @@ constructor(
             append(" Identify only unsupported claims of a COMPLETED app image action or actual app/provider failure. Observations about an existing photo (RAW look, lighting, quality, retouching) and future suggestions are not actions. Return JSON only: {\"unsupported_spans\":[{\"text\":\"exact substring of draft\",\"rule\":\"unsupported completed action\"}]}. Use an empty array if none.\nDraft reply:\n")
             append(prose.take(6000))
         }
-        val decision = json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.TRUTH_CHECK, character = true))
+        val decision = withTimeoutOrNull(truthCheckTimeoutMs) {
+            json(complete(target, prompt, purpose = dev.flak.ai.domain.CallCost.TRUTH_CHECK, character = true))
+        } ?: run {
+            dev.flak.ai.domain.background.JobLog.warn("RUNTIME_TRUTH_CHECK_LATE", "no usable answer in $truthCheckTimeoutMs ms; the reply stands")
+            null
+        }
         return RuntimeClaimGuard.unsupportedSpans(prose, decision, allowFailureClaims = imageFailure != null, userText = userText)
     }
     /** This chat's setting wins over the global default (Settings → Зображення). */
