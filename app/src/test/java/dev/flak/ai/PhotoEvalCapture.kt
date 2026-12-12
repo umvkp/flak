@@ -165,6 +165,12 @@ class PhotoEvalCapture {
     /** The picture in an image answer: its own bytes (Venice multi-edit) or the first of `data` (OpenRouter's JSON, base64 or a URL). */
     private fun picture(bytes: ByteArray): ByteArray? {
         if (VeniceImages.picture(bytes) != null) return bytes
+        // Venice's image/generate and multi-edit answer {"images":[base64…]}: read as the app reads it (VeniceImages.generated).
+        runCatching { VeniceImages.generated(JSONObject(String(bytes)), "png") }.getOrNull()?.firstOrNull()?.second?.let { item ->
+            val out = if (item.startsWith("data:")) Base64.getMimeDecoder().decode(item.substringAfter(','))
+                else http.newCall(Request.Builder().url(item).build()).execute().use { it.body?.bytes() }
+            out?.takeIf { VeniceImages.picture(it) != null }?.let { return it }
+        }
         val first = runCatching { JSONObject(String(bytes)).optJSONArray("data")?.optJSONObject(0) }.getOrNull() ?: return null
         val b64 = first.optString("b64_json").ifBlank { first.optString("base64") }.trim()
         val url = first.optString("url").ifBlank { first.optJSONObject("image_url")?.optString("url").orEmpty() }.trim()
