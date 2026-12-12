@@ -307,6 +307,10 @@ data class NormalizedError(
     val connectionDropped: Boolean
         get() = kind == ErrorKind.NetworkError && DROPPED.any { raw.contains(it, ignoreCase = true) || message.contains(it, ignoreCase = true) }
 
+    /** Which of FlaK's own waits ran out (refactor RFC 2.1, T1/T2/T3); null for any other timeout or failure. */
+    val timeoutSource: TimeoutSource?
+        get() = if (kind != ErrorKind.Timeout) null else TimeoutSource.entries.firstOrNull { raw.contains(it.marker) }
+
     fun toJson(): JSONObject =
         JSONObject()
             .put("kind", kind.name)
@@ -331,6 +335,21 @@ data class NormalizedError(
                 )
             }
     }
+}
+
+/**
+ * The three waits that all used to end in the same «Час очікування вичерпано» card (refactor RFC 2.1). Each is stamped
+ * into [NormalizedError.raw] as [marker], so the card, the details and a backup tell them apart without parsing text.
+ */
+enum class TimeoutSource {
+    /** T1: the stream gave no event for `ChatEngine.streamIdleTimeout`. */
+    STREAM_SILENT,
+    /** T2: a stage before the model call (scope, photo decision, context) ran past `contextPreparationTimeoutMs`. */
+    PREPARATION,
+    /** T3: the photo's scene brief did not come (in time, or at all); no generator was called. */
+    SCENE_BRIEF;
+
+    val marker: String get() = "timeoutSource=$name"
 }
 
 /** Maps any failure to the normalized model without inventing details. */
@@ -366,7 +385,8 @@ fun Throwable.normalized(provider: String = ""): NormalizedError =
         is dev.flak.ai.domain.visual.ScenePreparationFailed ->
             (cause?.normalized(provider) ?: NormalizedError(ErrorKind.Timeout, ErrorKind.Timeout.title, provider))
                 // What failed is the scene's description, before any generator: said in the details as such.
-                .let { it.copy(message = message ?: it.message) }
+                .let { it.copy(message = message ?: it.message,
+                    raw = if (it.kind == ErrorKind.Timeout) "${it.raw} ${TimeoutSource.SCENE_BRIEF.marker}".trim() else it.raw) }
         // A refused photo the user asked to rework that could not be rewritten: nothing went out, the refusal stands.
         is dev.flak.ai.domain.visual.RevisionUnavailable ->
             NormalizedError(ErrorKind.RefusedRequestUnchanged, message ?: ErrorKind.RefusedRequestUnchanged.title, provider)

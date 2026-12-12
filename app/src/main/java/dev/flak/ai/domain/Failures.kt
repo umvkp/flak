@@ -302,7 +302,13 @@ object FailurePresenter {
                 FailureCategory.NO_CONNECTION, FailureCategory.DNS ->
                     t(R.string.fail_no_connection, provider) to t(R.string.fail_no_connection_body, host.ifBlank { t(R.string.fail_server_to) })
                 FailureCategory.NETWORK -> (if (e.provider.isBlank()) t(R.string.connection_network_error) else t(R.string.fail_network, e.provider)) to t(R.string.fail_network_body)
-                FailureCategory.TIMEOUT -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_body)
+                // Each of FlaK's own waits says what did not come in time (refactor RFC 2.1); a provider's own timeout keeps the old card.
+                FailureCategory.TIMEOUT -> when (e.timeoutSource) {
+                    TimeoutSource.STREAM_SILENT -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_stream_body)
+                    TimeoutSource.PREPARATION -> t(R.string.fail_timeout_preparation) to t(R.string.fail_timeout_preparation_body)
+                    TimeoutSource.SCENE_BRIEF -> t(R.string.fail_timeout_scene) to t(R.string.fail_timeout_scene_body)
+                    null -> t(R.string.fail_timeout, who) to t(R.string.fail_timeout_body)
+                }
                 FailureCategory.TLS -> t(R.string.fail_tls) to t(R.string.fail_tls_body)
                 FailureCategory.AUTH -> t(R.string.connection_invalid_key) to t(R.string.fail_auth_body, who)
                 FailureCategory.ACCESS_DENIED -> t(R.string.availability_reason_denied) to t(R.string.fail_denied_body, who)

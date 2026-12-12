@@ -301,6 +301,11 @@
     <string name="fail_network_body">Соединение прервалось во время запроса или ответа. Полученный текст сохранён, если он уже пришёл. Повторите или продолжите разговор.</string>
     <string name="fail_timeout">%1$s не отвечает</string>
     <string name="fail_timeout_body">Время ожидания истекло. Попробуйте ещё раз.</string>
+    <string name="fail_timeout_stream_body">Модель не прислала ни слова дольше, чем допустимо. Чаще всего провайдер перегружен или модель долго думает. Повторите или выберите другую модель.</string>
+    <string name="fail_timeout_preparation">Ответ не успел подготовиться</string>
+    <string name="fail_timeout_preparation_body">FlaK слишком долго готовил ответ (контекст, решение о фото), и модель ещё не получила запрос. Повторите.</string>
+    <string name="fail_timeout_scene">Сцена фото не описана вовремя</string>
+    <string name="fail_timeout_scene_body">Модель не описала сцену для фото, поэтому генератор фото не запускался. Повторите.</string>
     <string name="fail_tls">Не удалось установить защищённое соединение</string>
     <string name="fail_tls_body">Проверьте сеть (VPN, прокси, Wi‑Fi с авторизацией) и попробуйте ещё раз.</string>
     <string name="fail_auth_body">%1$s отклонил ключ. Проверьте его в Настройки → Провайдеры.</string>

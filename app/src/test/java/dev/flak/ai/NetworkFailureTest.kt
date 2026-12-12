@@ -425,6 +425,9 @@ class NetworkFailureTest {
         val meta = JSONObject(failed.meta)
         assertTrue("a real error must be recorded, not a quiet no-op", meta.has("error"))
         assertEquals("Timeout", meta.getJSONObject("error").getString("kind"))
+        assertEquals("the card names the silent stream (RFC 2.1, T1)", dev.flak.ai.domain.TimeoutSource.STREAM_SILENT,
+            NormalizedError.from(meta.getJSONObject("error"))!!.timeoutSource)
+        assertTrue("its timings are kept for the details", meta.getJSONObject("timings").has(dev.flak.ai.domain.RequestTrace.CREATED))
         assertFalse("this is a bounded failure, never confused with the user's own STOP", failed.status == "Cancelled")
         assertTrue("engine is idle again (Stop turns back into Send)", c.id !in engine.active.value)
         val job = runBlocking { jobs.forMessage(failed.id) }
