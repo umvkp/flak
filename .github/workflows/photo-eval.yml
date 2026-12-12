@@ -36,6 +36,11 @@ on:
         required: false
         default: ""
         type: string
+      variants:
+        description: "Photo A/B arms of the dispatched ref, comma-separated (current, labelled, core); empty = one arm"
+        required: false
+        default: ""
+        type: string
       max_budget_usd:
         description: "Hard USD cap for the whole run, both arms (at most 5)"
         required: false
@@ -71,6 +76,11 @@ on:
         type: string
       judge_model:
         description: "Vision judge model id (empty = the provider's Gemini 3.8 Flash, none = no judge)"
+        required: false
+        default: ""
+        type: string
+      variants:
+        description: "Photo A/B arms of the dispatched ref, comma-separated (current, labelled, core); empty = one arm"
         required: false
         default: ""
         type: string
@@ -150,13 +160,16 @@ jobs:
           EVAL_REPEATS: ${{ inputs.repeats }}
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           MAX_BUDGET: ${{ inputs.max_budget_usd }}
+          VARIANTS: ${{ inputs.variants }}
         run: |
           set +e
           EVAL_TMP="$RUNNER_TEMP/flak-photo-eval"
           mkdir -p "$EVAL_TMP/out"
           export EVAL_FACE_FILE="$EVAL_TMP/face.png"
+          VARIANT_LIST=$(echo "$VARIANTS" | tr ',' ' ' | tr -cd 'a-z ')
           ARMS=1
-          [ -n "$BASELINE" ] && ARMS=2
+          [ -n "$VARIANT_LIST" ] && ARMS=$(echo $VARIANT_LIST | wc -w)
+          [ -n "$BASELINE" ] && ARMS=$((ARMS + 1))
           # The cap is for the whole run: each arm gets its share.
           export EVAL_MAX_BUDGET_USD=$(python3 -c "import sys; print(min(5.0, max(0.0, float(sys.argv[1] or 5))) / int(sys.argv[2]))" "$MAX_BUDGET" "$ARMS")
           RC=0
@@ -195,7 +208,13 @@ jobs:
           }
 
           # The dispatched ref first: it makes the face the baseline then reuses.
-          run_arm "$GITHUB_WORKSPACE" after
+          if [ -n "$VARIANT_LIST" ]; then
+            # Refactor stage 3.2: the A/B arms of one ref, each on the same scenes and face.
+            for v in $VARIANT_LIST; do export EVAL_PHOTO_VARIANT="$v"; run_arm "$GITHUB_WORKSPACE" "$v"; done
+            unset EVAL_PHOTO_VARIANT
+          else
+            run_arm "$GITHUB_WORKSPACE" after
+          fi
           if [ -n "$BASELINE" ]; then
             REF="$BASELINE"
             git rev-parse --verify --quiet "$REF^{commit}" >/dev/null || REF="origin/$BASELINE"
@@ -216,7 +235,7 @@ jobs:
           OUT="$EVAL_TMP/out"
           mkdir -p "$OUT"
           ARMS=""
-          for arm in before after; do
+          for arm in before after current labelled core; do
             [ -f "$OUT/$arm/results.json" ] && ARMS="$ARMS $OUT/$arm"
           done
           if [ -n "$ARMS" ]; then

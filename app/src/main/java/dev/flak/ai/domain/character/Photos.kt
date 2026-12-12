@@ -1688,7 +1688,7 @@ constructor(
             age = dev.flak.ai.domain.visual.Signals.savedAge(character),
             presetStyle = presetStyle,
             aspectRatio = resolvedAspect,
-            compact = seedream && !context.briefFailed,
+            compact = seedream && !context.briefFailed && dev.flak.ai.domain.photo.PhotoExperiment.variant != dev.flak.ai.domain.photo.PhotoExperiment.Variant.LABELLED,
         )
         context.trace?.characterContext = true
         // The request reaches the generator as typed; only the minor guard can stop it (docs/CONTENT_POLICY.md).

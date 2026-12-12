@@ -58,7 +58,8 @@ def main():
     by = {(a["arm"], r["scene"], r["repeat"]): r for a in arms for r in a["results"]}
     letters = "XYZW"
 
-    blind, key = ["<h1>Фото: сліпе порівняння</h1><p class=muted>Для кожної сцени оберіть кращий знімок (X чи Y). Порядок випадковий у кожному рядку. Потім відкрийте key.html.</p>"], []
+    choice = " чи ".join([", ".join(letters[:len(arms) - 1]), letters[len(arms) - 1]]) if len(arms) > 1 else letters[0]
+    blind, key = ["<h1>Фото: сліпе порівняння</h1><p class=muted>Для кожної сцени оберіть кращий знімок (" + choice + "). Порядок випадковий у кожному рядку. Потім відкрийте key.html.</p>"], []
     for s in scenes:
         for n in range(1, repeats + 1):
             order = arms[:]

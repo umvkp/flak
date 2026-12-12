@@ -280,6 +280,17 @@ object PhotoPromptAssembler {
     internal const val SEEDREAM_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
         "even skin tone across face, neck, and body, natural human anatomy and proportions"
 
+    /**
+     * Refactor stage 3.2, A/B arm (c) (RFC 5.3.4): one skin standard without «freckle-free» and «even skin tone», which RR-01 suspects of
+     * the plastic look. Sent only while [PhotoExperiment.variant] is CORE, i.e. in the photo eval; the app keeps [SEEDREAM_SKIN] until the owner chooses.
+     */
+    internal const val CORE_SKIN = "authentic unretouched skin true to the person's age, real fine pores, faint tonal variation, a slight natural sheen on nose and cheeks, " +
+        "subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
+
+    /** [CORE_SKIN] for a character whose saved look has freckles. */
+    internal const val CORE_SKIN_FRECKLED = "authentic unretouched skin true to the person's age with the person's own natural freckles, real fine pores, faint tonal variation, " +
+        "a slight natural sheen on nose and cheeks, subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
+
     /** A phone's honest light and optics: one light over the subject and the room, the background sharp, the frame a little imperfect. */
     internal const val SEEDREAM_CAMERA = "only the scene's own existing light with uneven real shadows, casual framing, " +
         "26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
@@ -370,7 +381,11 @@ object PhotoPromptAssembler {
         // The user, 2026-12-03: clean healthy skin; a character whose saved look has freckles or another tone keeps them.
         // Her tone comes from the reference (or her look); freckles only when her saved look has them.
         val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
-        append(", ").append(if (freckles) SEEDREAM_SKIN_FRECKLED else SEEDREAM_SKIN)
+        append(", ").append(when {
+            PhotoExperiment.variant == PhotoExperiment.Variant.CORE -> if (freckles) CORE_SKIN_FRECKLED else CORE_SKIN
+            freckles -> SEEDREAM_SKIN_FRECKLED
+            else -> SEEDREAM_SKIN
+        })
         append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
         append(", ").append(SEEDREAM_CAMERA).append(".\n")

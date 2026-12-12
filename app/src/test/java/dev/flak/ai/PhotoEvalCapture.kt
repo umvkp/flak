@@ -206,6 +206,10 @@ class PhotoEvalCapture {
         val wanted = env("EVAL_SCENES", "all").split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val scenes = PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
         LiveEvalNetwork.script = ::script
+        // Refactor stage 3.2: the A/B arm of this run (current, labelled, core); the app itself always runs CURRENT.
+        dev.flak.ai.domain.photo.PhotoExperiment.variant = env("EVAL_PHOTO_VARIANT", "current").uppercase()
+            .let { v -> dev.flak.ai.domain.photo.PhotoExperiment.Variant.entries.firstOrNull { it.name == v } ?: error("unknown EVAL_PHOTO_VARIANT $v") }
+        progress("variant=${dev.flak.ai.domain.photo.PhotoExperiment.variant.name.lowercase()}")
 
         val entries = LiveEvalNetwork.catalogue(http)
         val venice = LiveEvalNetwork.venice
