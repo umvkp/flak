@@ -10,86 +10,19 @@ import kotlin.math.pow
  * Refactor Stage 2 (RFC_REFACTOR_2026-12-11 § 5.1, numbers approved by the owner 2026-12-11): the executable specification of the
  * character's State Engine. The state is computed by code from real time; a model only reports what the latest message does
  * ([Signals]). [ReferenceStateEngine] is the reference model the invariants in StateEngineInvariantsTest are checked against;
- * Stage 3 step 2 points [StateEngines.current] at the production engine, and the same invariants must hold for it.
+ * since Stage 3 step 3 [StateEngines.current] is the production engine (domain/character/state/StateEngine.kt), which must hold the
+ * same invariants and agree with this reference step for step (StateEngineAgreementTest).
  */
-enum class Phase { NONE, FLIRT, WARMUP, INTIMATE, PLATEAU, PEAK, AFTERGLOW, REFRACTORY }
-
-enum class Activity { AWAKE, FALLING_ASLEEP, ASLEEP, WAKING }
-
-/** What the latest user message does, as a classifier reads it (0..3 scales). Never the state itself. */
-data class Signals(
-    val initiative: Int = 0,
-    val tenderness: Int = 0,
-    val conflict: Int = 0,
-    val repair: Boolean = false,
-    val goingToSleep: Boolean = false,
-    val topicShift: Boolean = false,
-    val climaxCue: Boolean = false,
-) {
-    val stimulates get() = initiative > 0 || tenderness > 0 || climaxCue
-}
-
-data class EngineState(
-    val now: Long,
-    val arousal: Double = 0.0,
-    val phase: Phase = Phase.NONE,
-    val phaseSince: Long = now,
-    val flirtSince: Long = 0L,
-    val intimateSince: Long = 0L,
-    val intimateTurns: Int = 0,
-    val initiativeTurns: Int = 0,
-    val lastStimulusAt: Long = 0L,
-    val topicShifts: Int = 0,
-    val hurt: Double = 0.0,
-    val hurtSince: Long = 0L,
-    val irritation: Double = 0.0,
-    val sleepPressure: Double = 0.3,
-    val activity: Activity = Activity.AWAKE,
-    val activitySince: Long = now,
-)
-
-data class EngineConfig(
-    val zone: ZoneId = ZoneId.of("Europe/Kyiv"),
-    val nightStart: LocalTime = LocalTime.of(23, 0),
-    val nightEnd: LocalTime = LocalTime.of(7, 30),
-    /** «Добраніч» fits from here to [nightEnd], or when someone is going to sleep. */
-    val eveningStart: LocalTime = LocalTime.of(21, 0),
-    val arousalHalfLifeMin: Double = 15.0,
-    /** A gap this short between stimulating messages is one continuous scene: no decay over it. */
-    val sceneGapMin: Double = 5.0,
-    val maxRisePerTurn: Double = 0.15,
-    val maxRisePerMinute: Double = 0.03,
-    val intimateMinTurns: Int = 3,
-    val intimateMinMinutesFromFlirt: Double = 3.0,
-    val peakMinMinutes: Double = 15.0,
-    val peakMinTurns: Int = 8,
-    val afterglowMin: Double = 10.0,
-    val refractoryMin: Double = 45.0,
-    /** An elevated phase with no stimulus this long ends. */
-    val maxUnstimulatedMin: Double = 30.0,
-    val irritationHalfLifeH: Double = 2.0,
-    val hurtMaxDays: Double = 4.0,
-    val fallAsleepMin: Double = 10.0,
-    val sleepMinHours: Double = 5.0,
-    val wakingMin: Double = 15.0,
-    val napPressure: Double = 0.85,
-)
-
-interface CharacterStateEngine {
-    val config: EngineConfig
-    fun start(now: Long): EngineState
-    /** Real time passes with no message. */
-    fun advance(state: EngineState, now: Long): EngineState
-    /** A user message with these [signals] arrives at [now]. */
-    fun step(state: EngineState, signals: Signals, now: Long): EngineState
-    fun mayWishGoodNight(state: EngineState, signals: Signals): Boolean
-    /** The facts the prompt gets about her state, in [language] («Ukrainian», «English»). */
-    fun facts(state: EngineState, language: String): String
-}
+typealias Phase = dev.flak.ai.domain.character.state.Phase
+typealias Activity = dev.flak.ai.domain.character.state.Activity
+typealias Signals = dev.flak.ai.domain.character.state.Signals
+typealias EngineState = dev.flak.ai.domain.character.state.EngineState
+typealias EngineConfig = dev.flak.ai.domain.character.state.EngineConfig
+typealias CharacterStateEngine = dev.flak.ai.domain.character.state.CharacterStateEngine
 
 object StateEngines {
-    /** Stage 3 step 2 replaces this with the production engine. */
-    fun current(config: EngineConfig = EngineConfig()): CharacterStateEngine = ReferenceStateEngine(config)
+    /** Stage 3 step 3: the production engine. [ReferenceStateEngine] stays as the oracle it must agree with. */
+    fun current(config: EngineConfig = EngineConfig()): CharacterStateEngine = dev.flak.ai.domain.character.state.StateEngine(config)
 }
 
 class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) : CharacterStateEngine {
