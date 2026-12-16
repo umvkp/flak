@@ -101,14 +101,14 @@ class BehaviorEvalCapture {
         return LiveEvalNetwork.judge(http, model, JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
     }
 
-    private suspend fun runScenario(provider: ProviderEntity, model: ModelEntity, scenario: EvalScenario, run: Int, judgeModel: String): JSONObject {
+    private suspend fun runScenario(provider: ProviderEntity, model: ModelEntity, scenario: EvalScenario, run: Int, judgeModel: String, arm: String = ""): JSONObject {
         val zone = TimeZone.getDefault()
         val start = LiveEvalNetwork.mark()
-        val result = JSONObject().put("model", model.id).put("scenario", scenario.id).put("title", scenario.title).put("run", run).put("localTime", scenario.localTime)
+        val result = JSONObject().put("model", model.id + arm.let { if (it.isEmpty()) "" else " [state=$it]" }).put("arm", arm).put("scenario", scenario.id).put("title", scenario.title).put("run", run).put("localTime", scenario.localTime)
         try {
             TimeZone.setDefault(zoneFor(scenario.localTime))
             val c = scenario.character
-            val character = Character(id = "eval-${scenario.id.lowercase()}-${model.id.hashCode().toUInt()}-$run", name = c.getString("name"),
+            val character = Character(id = "eval-${scenario.id.lowercase()}-${model.id.hashCode().toUInt()}-$run${arm.let { if (it.isEmpty()) "" else "-$it" }}", name = c.getString("name"),
                 instructions = c.optString("instructions"), profile = (c.optJSONObject("profile") ?: JSONObject()).toString())
             characters.save(character)
             val conversation = Conversation.character(character)
@@ -132,6 +132,7 @@ class BehaviorEvalCapture {
                 val calls = LiveEvalNetwork.callsSince(mark)
                 turns.put(JSONObject().put("user", turn.text).put("reply", reply).put("status", JSONArray(replies.map { it.status }))
                     .put("finished", finished).put("ms", ms)
+                    .put("state", replies.lastOrNull()?.let { dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) } ?: JSONObject.NULL)
                     .put("checks", JSONArray(checks.map { JSONObject().put("kind", it.kind).put("pattern", it.pattern).put("ok", it.ok) }))
                     .put("passed", checks.all { it.ok })
                     .put("judge", judge(judgeModel, scenario, turn, reply) ?: JSONObject.NULL)
@@ -172,6 +173,9 @@ class BehaviorEvalCapture {
         val models = modelIds.filter { it in catalogue }.map { id -> ModelEntity(provider.id, id, catalogue.getValue(id).optString("name", id), catalogue.getValue(id).toString(), false) }
         dao.saveModels(models)
 
+        // Refactor stage 3.4: the State Engine's arms (EVAL_STATE_ARMS «off,on»); empty runs the app as it is, unmarked.
+        val arms = env("EVAL_STATE_ARMS").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        arms.firstOrNull { it != "off" && it != "on" }?.let { error("unknown EVAL_STATE_ARMS $it") }
         val results = JSONArray()
         var stopped = false
         val write = {
@@ -183,18 +187,20 @@ class BehaviorEvalCapture {
         progress("start models=${models.size} scenarios=${scenarios.size} runs=$runs budget=$budget")
         loop@ for (model in models) {
             prefs.set("textModel", "${provider.id}|${model.id}")
-            for (run in 1..runs) for (scenario in scenarios) {
+            for (arm in arms.ifEmpty { listOf("") }) for (run in 1..runs) for (scenario in scenarios) {
+                dev.flak.ai.domain.character.state.StateExperiment.on = arm == "on"
                 val done = results.length()
                 val perScenario = if (done == 0) 0.05 else LiveEvalNetwork.spentUsd / done
                 if (LiveEvalNetwork.spentUsd + perScenario * 1.5 > budget) { stopped = true; progress("stopped_by_budget spent=%.3f".format(LiveEvalNetwork.spentUsd)); break@loop }
-                val r = runScenario(provider, model, scenario, run, if (usable) judgeModel else "")
+                val r = runScenario(provider, model, scenario, run, if (usable) judgeModel else "", arm)
                 results.put(r)
                 write()
                 val scores = r.optJSONArray("turns")?.let { t -> (0 until t.length()).mapNotNull { t.getJSONObject(it).optJSONObject("judge")?.optInt("score")?.takeIf { s -> s > 0 } } }.orEmpty()
-                progress("model=${model.id} scenario=${scenario.id} run=$run passed=${r.optBoolean("passed")} judge=${scores.joinToString("/")}${judgeErrors(r)} " +
+                progress("model=${model.id}${if (arm.isEmpty()) "" else " arm=$arm"} scenario=${scenario.id} run=$run passed=${r.optBoolean("passed")} judge=${scores.joinToString("/")}${judgeErrors(r)} " +
                     "error=${r.has("error")} usd=%.4f spent=%.3f".format(r.optDouble("usd"), LiveEvalNetwork.spentUsd))
             }
         }
+        dev.flak.ai.domain.character.state.StateExperiment.on = false
         write()
         progress("done results=${results.length()} spent=%.3f".format(LiveEvalNetwork.spentUsd))
     }

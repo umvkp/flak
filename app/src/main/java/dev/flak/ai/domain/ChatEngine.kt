@@ -874,8 +874,9 @@ constructor(
                 res to elapsed
             }
             val ctx = assembler.assemble(scopeNow, ContextAssembler.Options(
-                speechMomentAsync = { speechDeferred.await().first.first },
-                intimateSinceAsync = { speechDeferred.await().first.second },
+                speechMomentAsync = { speechDeferred.await().first.moment },
+                intimateSinceAsync = { speechDeferred.await().first.since },
+                stateAsync = { speechDeferred.await().first.state },
                 strategy = settings.strategy, limit = settings.limit, summary = summary, summaryThroughMessageId = summaryThrough,
                 regenerate = regenerate, excludeMessageId = answerId, vision = info.capabilities.vision, videoInput = info.capabilities.videoInput, audioInput = info.capabilities.audio,
                 // A shared chat goes on after the user's line: each member reads what the others said since, not only the user's
@@ -903,9 +904,11 @@ constructor(
             Triple(ctx, m, ms)
         }
         assembled.timings.put("SUMMARY", summaryMs)
-        if (momentMs > 0 && speechMomentAsked(scopeNow)) assembled.timings.put("SPEECH_MOMENT", momentMs).put("speechMoment", speechMoment.first.name)
+        if (momentMs > 0 && speechMomentAsked(scopeNow)) assembled.timings.put("SPEECH_MOMENT", momentMs).put("speechMoment", speechMoment.moment.name)
         // CHR-41: the start the clock read, kept on her reply so a scene longer than the call's window keeps it (IntimacyClock).
-        speechMoment.second?.let { assembled.timings.put(dev.flak.ai.domain.character.IntimacyClock.META_KEY, it) }
+        speechMoment.since?.let { assembled.timings.put(dev.flak.ai.domain.character.IntimacyClock.META_KEY, it) }
+        // Refactor stage 3.4: the State Engine's state after this turn, kept on her reply for the next one (StateTurn).
+        speechMoment.state?.let { assembled.timings.put(dev.flak.ai.domain.character.state.StateTurn.META_KEY, dev.flak.ai.domain.character.state.EngineStateCodec.encode(it)) }
         return (summary.isNotBlank()) to assembled
     }
 
@@ -930,11 +933,18 @@ constructor(
             scopeNow.conversation.kind != ConversationType.ROOM &&
             OutOfRoleText.toldAsPerson(scopeNow.character)
 
-    /** Her words' moment (NONE without Adult words) and, CHR-41, since when the physical intimacy has gone on (null: none now). */
-    private suspend fun speechMoment(scopeNow: ConversationScope, provider: ProviderEntity, model: ModelEntity): Pair<dev.flak.ai.domain.character.AdultWordsSection.Moment, Long?> {
+    /** Her words' moment (NONE without Adult words), since when the physical intimacy has gone on (CHR-41, null: none now) and, with the State Engine's experiment on, her state after this turn. */
+    private data class MomentReading(
+        val moment: dev.flak.ai.domain.character.AdultWordsSection.Moment,
+        val since: Long?,
+        val state: dev.flak.ai.domain.character.state.EngineState? = null,
+    )
+
+    private suspend fun speechMoment(scopeNow: ConversationScope, provider: ProviderEntity, model: ModelEntity): MomentReading {
         val none = dev.flak.ai.domain.character.AdultWordsSection.Moment.NONE
         val words = speechMomentAsked(scopeNow)
-        if (!words && !clockAsked(scopeNow)) return none to null
+        if (!words && !clockAsked(scopeNow)) return MomentReading(none, null)
+        val stateOn = dev.flak.ai.domain.character.state.StateExperiment.on
         val character = (scopeNow as ConversationScope.CharacterChat).character
         // CHR-24: the lines since the last pause, her reply being written never among them (AdultMoment.lines).
         val recent = dao.recentHistory(scopeNow.conversation.id, SPEECH_MOMENT_LINES).filter { it.role == "user" || it.role == "assistant" }
@@ -942,12 +952,17 @@ constructor(
             recent.map { dev.flak.ai.domain.character.AdultMoment.Line(it.role == "user", HiddenBlocks.visible(it.text).trim(), it.created) },
         )
         val lines = moment.map { (if (it.fromUser) "User" else character.name) + ": " + it.text.take(400) }
-        if (lines.isEmpty()) return none to null
+        // Refactor stage 3.4: the state her latest reply recorded; the chain starts afresh when none of the recent replies has one.
+        val previousState = if (stateOn) recent.lastOrNull { it.role == "assistant" && dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) != null }
+            ?.let { dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) } else null
+        val stateNow = System.currentTimeMillis()
+        if (lines.isEmpty()) return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow) else null)
         // The start her latest reply recorded, while it is one of this moment's lines (no pause since).
         // Her reply being written is a blank row of hers: never the previous one (AdultMoment.lines says the same).
         val previousSince = recent.lastOrNull { it.role == "assistant" && it.text.isNotBlank() && moment.isNotEmpty() && it.created >= moment.first().created }
             ?.let { dev.flak.ai.domain.character.IntimacyClock.recorded(it.meta) }
-        if (!words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null)) return none to null
+        // With the State Engine on, every turn is read: a quarrel, a «good night» or a change of topic moves her state too.
+        if (!stateOn && !words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null)) return MomentReading(none, null)
         val charState = scopeNow.state
         val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
         val now = System.currentTimeMillis()
@@ -956,7 +971,7 @@ constructor(
             charState, profile, character.relationshipEnabled, scopeNow.conversation.id, clearedAt, scopeNow.conversation.incognito, now,
         )
         val stateHint = dev.flak.ai.domain.character.CharacterPsychology.speechMomentHint(snap, rel)
-        val prompt = dev.flak.ai.domain.character.AdultMoment.prompt(character.name, lines, wordless, stateHint, clock = true)
+        val prompt = dev.flak.ai.domain.character.AdultMoment.prompt(character.name, lines, wordless, stateHint, clock = true, signals = stateOn)
         val out = StringBuilder()
         var answered = false
         val raw = try {
@@ -973,12 +988,13 @@ constructor(
         // No answer in time: the scene her last reply recorded goes on (the chain's start); an answer is the model's.
         val since = if (answered) dev.flak.ai.domain.character.IntimacyClock.start(
             dev.flak.ai.domain.character.AdultMoment.parseSince(out.toString(), moment.size), moment, previousSince) else previousSince
-        if (!words) return none to since
+        val state = if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, if (answered) dev.flak.ai.domain.character.state.StateTurn.parse(out.toString()) else null, stateNow) else null
+        if (!words) return MomentReading(none, since, state)
         val resolved = dev.flak.ai.domain.character.AdultMoment.resolveEpisodeMoment(raw, recent, now)
         val latestUserText = if (wordless) "" else moment.lastOrNull { it.fromUser }?.text.orEmpty()
-        return dev.flak.ai.domain.character.CharacterPsychology.effectiveSpeechMoment(
+        return MomentReading(dev.flak.ai.domain.character.CharacterPsychology.effectiveSpeechMoment(
             resolved, snap, rel, profile, scopeNow.conversation.id, now, latestUserText,
-        ) to since
+        ), since, state)
     }
 
     private suspend fun boundedTextContext(scopeNow: ConversationScope, provider: ProviderEntity,

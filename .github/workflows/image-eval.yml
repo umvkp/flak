@@ -19,7 +19,7 @@ on:
         type: choice
         options: [openrouter, venice]
       variants:
-        description: "photo: A/B arms of the ref, comma-separated (current, labelled, core, no_pose_engine); empty = one arm"
+        description: "photo: A/B arms of the ref (current, labelled, core, no_pose_engine); behavior: State Engine arms (off, on); empty = one arm"
         required: false
         default: ""
         type: string
@@ -88,6 +88,7 @@ jobs:
       provider: ${{ github.event.inputs.provider || 'openrouter' }}
       models: ${{ github.event.inputs.models }}
       scenarios: ${{ github.event.inputs.scenes }}
+      variants: ${{ github.event.inputs.variants }}
       runs: ${{ github.event.inputs.repeats }}
       judge_model: ${{ github.event.inputs.judge_model }}
       max_budget_usd: ${{ github.event.inputs.max_budget_usd }}

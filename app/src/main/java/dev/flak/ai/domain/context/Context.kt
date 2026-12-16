@@ -277,6 +277,8 @@ data class ContextRequest(
     val speechMomentAsync: (suspend () -> dev.flak.ai.domain.character.AdultWordsSection.Moment)? = null,
     /** CHR-41: since when the physical intimacy between them has gone on (epoch ms; null: none now), [dev.flak.ai.domain.character.IntimacyClock]. */
     val intimateSinceAsync: (suspend () -> Long?)? = null,
+    /** Refactor stage 3.4: her State Engine state after this turn (null: the experiment is off), [dev.flak.ai.domain.character.state.StateTurn]. */
+    val stateAsync: (suspend () -> dev.flak.ai.domain.character.state.EngineState?)? = null,
     /** ID of the user message currently being answered (prevents echoing SHARED_WORLD set by this same message). */
     val latestMessageId: String = "",
 )
@@ -785,7 +787,11 @@ class CharacterContextProvider @Inject constructor(
                     dev.flak.ai.domain.character.AdultWordsSection.now(c, speechLang, shownSpeechMoment, includeBody = !emittedBody)
                         ?.let { append("\n").append(it) }
                     // CHR-41: how long the physical intimacy has really lasted, as a fact of this turn beside her reply (her pace is hers).
-                    if (person && scope.conversation.kind != ConversationType.ROOM)
+                    // Refactor stage 3.4: with the State Engine's experiment on, its facts (time, sleep, intimacy, a hurt) stand in for the clock.
+                    val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
+                    if (engineState != null)
+                        append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English"))
+                    else if (person && scope.conversation.kind != ConversationType.ROOM)
                         request.intimateSinceAsync?.invoke()?.let { since ->
                             append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
                         }
@@ -2090,6 +2096,8 @@ constructor(
         val speechMomentAsync: (suspend () -> dev.flak.ai.domain.character.AdultWordsSection.Moment)? = null,
         /** CHR-41: the start of the physical intimacy, read by the same call (ChatEngine). */
         val intimateSinceAsync: (suspend () -> Long?)? = null,
+        /** Refactor stage 3.4: the State Engine's state after this turn, read by the same call (ChatEngine). */
+        val stateAsync: (suspend () -> dev.flak.ai.domain.character.state.EngineState?)? = null,
     )
 
     suspend fun assemble(conversationId: String, options: Options): AssembledContext = assemble(resolver.resolve(conversationId), options)
@@ -2364,7 +2372,7 @@ constructor(
             clearedAt = dao.lastContextResetAt(c.id) ?: 0,
             previousAt = history.getOrNull(currentIndex - 1)?.created ?: 0,
             pauseStartedAt = latestPause(history.take(currentIndex + 1).map { it.created })?.first ?: 0,
-            pauseEndedAt = latestPause(history.take(currentIndex + 1).map { it.created })?.second ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync, latestMessageId = history[currentIndex].id)
+            pauseEndedAt = latestPause(history.take(currentIndex + 1).map { it.created })?.second ?: 0, speechMoment = o.speechMoment, speechMomentAsync = o.speechMomentAsync, intimateSinceAsync = o.intimateSinceAsync, stateAsync = o.stateAsync, latestMessageId = history[currentIndex].id)
         val chat = dev.flak.ai.data.ChatConfig.of(c)
         val providerResults = coroutineScope {
             providers.map { provider ->

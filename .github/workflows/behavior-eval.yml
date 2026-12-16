@@ -35,6 +35,11 @@ on:
         required: false
         default: "5"
         type: string
+      variants:
+        description: "State Engine arms, comma-separated (off, on); empty = the app as it is"
+        required: false
+        default: ""
+        type: string
 
   workflow_call:
     inputs:
@@ -67,6 +72,11 @@ on:
         description: "Hard USD cap for the whole run (at most 5)"
         required: false
         default: "5"
+        type: string
+      variants:
+        description: "State Engine arms, comma-separated (off, on); empty = the app as it is"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -129,6 +139,7 @@ jobs:
           EVAL_RUNS: ${{ inputs.runs }}
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_MAX_BUDGET_USD: ${{ inputs.max_budget_usd }}
+          EVAL_STATE_ARMS: ${{ inputs.variants }}
         run: |
           set +e
           EVAL_TMP="$RUNNER_TEMP/flak-behavior-eval"

@@ -1,0 +1,54 @@
+package dev.flak.ai.domain.character.state
+
+import org.json.JSONObject
+
+/**
+ * Refactor stage 3 step 4 (RFC § 5.1): the State Engine in a chat turn, behind [StateExperiment]. The service call that already reads
+ * her words' moment and the intimacy's start ([dev.flak.ai.domain.character.AdultMoment]) also reports what the user's newest line does
+ * ([Signals]); code steps her stored state by real time and the prompt gets [CharacterStateEngine.facts] in place of the intimacy clock.
+ */
+object StateExperiment {
+    /** Off in the app: only the behaviour eval (EVAL_STATE_ENGINE) turns it on, until the owner chooses from the before/after replies. */
+    @Volatile var on: Boolean = false
+}
+
+object StateTurn {
+    /** Where her reply keeps the state after it (inside `contextSubstagesMs`, like the intimacy's start). */
+    const val META_KEY = "stateEngine"
+
+    /** Her day in the phone's own time zone. */
+    val engine: CharacterStateEngine = StateEngine(EngineConfig(zone = java.time.ZoneId.systemDefault()))
+
+    /** The request added to the service prompt: one more line of the answer. */
+    const val PROMPT = "Then, on one more line, report what the user's newest line does, as SIGNALS: initiative=<0-3> tenderness=<0-3> " +
+        "conflict=<0-3> repair=<yes|no> sleep=<yes|no> topic_shift=<yes|no> climax=<yes|no> — initiative: how strongly the user starts or " +
+        "pushes sexual intimacy (0 none); tenderness: warmth and affection (0 none); conflict: a quarrel, insult or hurt (0 none, 3 a cruel " +
+        "insult); repair: an apology or making up after a quarrel; sleep: someone says they are going to sleep or says good night; " +
+        "topic_shift: the user turns to an unrelated everyday topic; climax: the user says the sexual act is reaching its climax."
+
+    private val LINE = Regex("(?i)SIGNALS\\s*:(.*)")
+    private val PAIR = Regex("(?i)([a-z_]+)\\s*=\\s*([a-z0-9]+)")
+
+    /** The signals of an answer; null when it has no readable SIGNALS line (the turn then only lets time pass). */
+    fun parse(answer: String?): Signals? {
+        val line = LINE.find(answer.orEmpty())?.groupValues?.get(1) ?: return null
+        val values = PAIR.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2].lowercase() }
+        if (values.isEmpty()) return null
+        fun scale(key: String) = values[key]?.toIntOrNull()?.coerceIn(0, 3) ?: 0
+        fun yes(key: String) = values[key] == "yes" || values[key] == "true"
+        return Signals(
+            initiative = scale("initiative"), tenderness = scale("tenderness"), conflict = scale("conflict"),
+            repair = yes("repair"), goingToSleep = yes("sleep"), topicShift = yes("topic_shift"), climaxCue = yes("climax"),
+        )
+    }
+
+    /** The state her latest reply recorded, if any. */
+    fun recorded(meta: String): String? =
+        runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONObject("contextSubstagesMs")?.optString(META_KEY) }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** The state after the user's newest line at [now]: [previous] (stored JSON; none: a fresh start) stepped by [signals]. */
+    fun step(previous: String?, signals: Signals?, now: Long): EngineState {
+        val before = if (previous == null) engine.start(now) else EngineStateCodec.decode(previous, now)
+        return if (signals == null) engine.advance(before, now) else engine.step(before, signals, now)
+    }
+}

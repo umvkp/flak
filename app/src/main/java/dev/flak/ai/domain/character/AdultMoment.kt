@@ -58,7 +58,7 @@ object AdultMoment {
      * on ([IntimacyClock]) — whatever her mood or pace, which the moment for her words weighs and the clock does not. Without it the
      * prompt is word for word as before.
      */
-    fun prompt(name: String, lines: List<String>, wordless: Boolean = false, stateHint: String = "", clock: Boolean = false): String = buildString {
+    fun prompt(name: String, lines: List<String>, wordless: Boolean = false, stateHint: String = "", clock: Boolean = false, signals: Boolean = false): String = buildString {
         append(MARK).append("\n")
         append("Below are the latest lines of a chat between ").append(name).append(" and the user. Read their meaning, not single words. ")
         append("In the moment of the user's newest line, for ").append(name).append(", is it: ")
@@ -72,7 +72,10 @@ object AdultMoment {
             append(" and the user that still goes on in the newest line began — kissing that leads on, undressing, sexual touching or sex itself, ")
             append("whatever her mood or pace (slow, tired, tender or gentle intimacy is still intimacy) — or INTIMATE_SINCE: none when no physical ")
             append("intimacy is going on now (talk or plans about sex, flirting, a memory, or after it has ended and they rest). ")
-            append("Answer with exactly two lines: AROUSED, HEATED or NONE, then INTIMATE_SINCE: <number or none>.\n\n")
+            // Refactor stage 3.4 ([signals], only with the State Engine's experiment on): a third line of what the newest line does.
+            if (!signals) append("Answer with exactly two lines: AROUSED, HEATED or NONE, then INTIMATE_SINCE: <number or none>.\n\n")
+            else append(dev.flak.ai.domain.character.state.StateTurn.PROMPT)
+                .append(" Answer with exactly three lines: AROUSED, HEATED or NONE, then INTIMATE_SINCE: <number or none>, then SIGNALS: ….\n\n")
         }
         if (stateHint.isNotBlank()) append("Current state before this turn: ").append(stateHint).append("\n\n")
         val numbered = if (clock) lines.mapIndexed { i, l -> "[${i + 1}] $l" } else lines
