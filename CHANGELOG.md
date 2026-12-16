@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.5.3]
+
+### Fixed & Changed
+- Refactor stage 3.0: each timeout card names the wait that ran out (TimeoutSource STREAM_SILENT / PREPARATION / SCENE_BRIEF), uk/en/ru texts.
+- Refactor stage 3.1: the late answer check gives up after 8 s instead of holding the reply up to 45 s; an answer that stops midway keeps its text with a STREAM_STOPPED card.
+- Refactor stage 3.2: Pose Engine (domain/photo/PoseEngine.kt) varies a posture whose family repeats one of the chat's last three photos; mirror/phone/back-view shots, others in frame and pose-naming actions keep their pose. The current Seedream caption and skin text won the owner's blind A/B and stay unchanged.
+- Refactor stage 2: regression registry, executable specifications, behaviour and photo evals (test-only).
+
 ## [9.5.2]
 
 ### Fixed & Changed

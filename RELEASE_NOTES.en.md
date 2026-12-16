@@ -1,3 +1,15 @@
+# FlaK 9.5.3
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **Varied poses in photos.** Ask for a few photos in a row and she no longer sits the same way on the sofa every time: her pose changes naturally, while a mirror selfie, a photo with her phone or with a friend stays as asked.
+- **Faster replies.** A late check of the answer no longer holds her reply for up to 45 seconds — it appears right away.
+
+### Fixed
+- **Clear waiting errors.** The error card says what ran out of time: the model's answer, the preparation, or the scene description for a photo.
+- **A broken-off answer is kept.** If an answer stops midway, its text stays and the card says it broke off.
+
 # FlaK 9.5.2
 
 > Your AI. Your rules. Your freedom.
