@@ -36,7 +36,7 @@ on:
         default: "5"
         type: string
       variants:
-        description: "State Engine arms, comma-separated (off, on); empty = the app as it is"
+        description: "State Engine arms, comma-separated (off = before it, on); empty = the app as it is"
         required: false
         default: ""
         type: string
@@ -74,7 +74,7 @@ on:
         default: "5"
         type: string
       variants:
-        description: "State Engine arms, comma-separated (off, on); empty = the app as it is"
+        description: "State Engine arms, comma-separated (off = before it, on); empty = the app as it is"
         required: false
         default: ""
         type: string

@@ -8,8 +8,12 @@ import org.json.JSONObject
  * ([Signals]); code steps her stored state by real time and the prompt gets [CharacterStateEngine.facts] in place of the intimacy clock.
  */
 object StateExperiment {
-    /** Off in the app: only the behaviour eval (EVAL_STATE_ENGINE) turns it on, until the owner chooses from the before/after replies. */
-    @Volatile var on: Boolean = false
+    /**
+     * On in the app since the owner's choice of 2026-12-17 (behaviour eval 49973655397: better where time matters — an unrepaired
+     * quarrel the next morning 3.0→4.0, woken at 02:40 4.3→5.0, tired at 22:50 4.7→5.0; +0.35 s a reply). The behaviour eval's arm
+     * «off» (EVAL_STATE_ARMS) still runs the path before it, for comparison.
+     */
+    @Volatile var on: Boolean = true
 }
 
 object StateTurn {

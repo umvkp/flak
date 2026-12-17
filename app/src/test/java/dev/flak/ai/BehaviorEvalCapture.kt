@@ -178,6 +178,7 @@ class BehaviorEvalCapture {
         // Refactor stage 3.4: the State Engine's arms (EVAL_STATE_ARMS «off,on»); empty runs the app as it is, unmarked.
         val arms = env("EVAL_STATE_ARMS").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         arms.firstOrNull { it != "off" && it != "on" }?.let { error("unknown EVAL_STATE_ARMS $it") }
+        val appDefault = dev.flak.ai.domain.character.state.StateExperiment.on
         val results = JSONArray()
         var stopped = false
         val write = {
@@ -190,7 +191,7 @@ class BehaviorEvalCapture {
         loop@ for (model in models) {
             prefs.set("textModel", "${provider.id}|${model.id}")
             for (arm in arms.ifEmpty { listOf("") }) for (run in 1..runs) for (scenario in scenarios) {
-                dev.flak.ai.domain.character.state.StateExperiment.on = arm == "on"
+                dev.flak.ai.domain.character.state.StateExperiment.on = if (arm.isEmpty()) appDefault else arm == "on"
                 val done = results.length()
                 val perScenario = if (done == 0) 0.05 else LiveEvalNetwork.spentUsd / done
                 if (LiveEvalNetwork.spentUsd + perScenario * 1.5 > budget) { stopped = true; progress("stopped_by_budget spent=%.3f".format(LiveEvalNetwork.spentUsd)); break@loop }
@@ -202,7 +203,7 @@ class BehaviorEvalCapture {
                     "error=${r.has("error")} usd=%.4f spent=%.3f".format(r.optDouble("usd"), LiveEvalNetwork.spentUsd))
             }
         }
-        dev.flak.ai.domain.character.state.StateExperiment.on = false
+        dev.flak.ai.domain.character.state.StateExperiment.on = appDefault
         write()
         progress("done results=${results.length()} spent=%.3f".format(LiveEvalNetwork.spentUsd))
     }
