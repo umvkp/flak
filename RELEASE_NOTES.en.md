@@ -1,3 +1,15 @@
+# FlaK 9.5.5
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **She sleeps at night on her own.** If you go quiet in the evening, she falls asleep and wakes up rested in the morning — even when nobody said "good night".
+- **A message at night wakes her.** Write in the middle of the night and she answers sleepily and briefly, even in a chat that has not yet learned her day.
+
+### Fixed
+- **No stray "arousal".** An ordinary warm "hi" no longer nudges her towards flirting.
+- **A playful hint is noticed.** Jokes like "in just an apron 😏" are read as flirting, not as everyday talk.
+
 # FlaK 9.5.4
 
 > Your AI. Your rules. Your freedom.

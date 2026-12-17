@@ -1,5 +1,11 @@
 # Changelog
 
+## [9.5.5]
+
+### Fixed & Changed
+- State Engine (review of behaviour evals 49854766706, 49973655397, 50017153515): left alone in the night window she falls asleep 60 min after the last message and wakes after ≥ 5 h once the night is over (INV-S13); with no stored state she starts at the chat's previous message; an unread message still wakes her; tenderness raises arousal only in a flirt going on (INV-S14); the state read also fires on nakedness/undressing/sex cues and 😏😘😈🔥💋🥵.
+- Behaviour eval judge reads the whole chat, this run's earlier turns and the whole reply; E04 rubric and E02 text reworded. Eval 50057185064: E11 woken at 03:05 asleep → sleepy, E12 rested (sleep pressure 0.18), no stray arousal; judge off 4.48 vs on 4.46.
+
 ## [9.5.4]
 
 ### Fixed & Changed
