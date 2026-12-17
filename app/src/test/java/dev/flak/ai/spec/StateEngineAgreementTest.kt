@@ -70,4 +70,15 @@ class StateEngineAgreementTest {
         assertTrue(production.facts(production.start(at(23, 40)), "Ukrainian").contains("втомлена"))
         assertFalse("asleep is no «tired»", production.facts(production.start(at(23, 40)).copy(activity = Activity.ASLEEP), "Ukrainian").contains("втомлена"))
     }
+
+    @Test fun aManIsToldHisStateInTheMasculine() {
+        fun at(h: Int, m: Int = 0) = LocalDateTime.of(2026, 12, 10, h, m).atZone(production.config.zone).toInstant().toEpochMilli()
+        val night = production.start(at(23, 40)).copy(hurt = 0.6, hurtSince = at(23))
+        val him = production.facts(night, "Ukrainian", masculine = true)
+        assertTrue(him, him.contains("втомлений") && him.contains("ображений"))
+        assertFalse(him, Regex("(?U)\\b(втомлена|ображена|сонна|розслаблена)\\b").containsMatchIn(him))
+        val woken = production.facts(night.copy(activity = Activity.WAKING), "Ukrainian", masculine = true)
+        assertTrue(woken, woken.contains("сонний"))
+        assertEquals(reference.facts(night, "Ukrainian", true), him)
+    }
 }

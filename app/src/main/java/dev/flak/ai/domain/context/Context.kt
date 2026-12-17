@@ -790,7 +790,8 @@ class CharacterContextProvider @Inject constructor(
                     // Refactor stage 3.4: with the State Engine's experiment on, its facts (time, sleep, intimacy, a hurt) stand in for the clock.
                     val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
                     if (engineState != null)
-                        append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English"))
+                        append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English",
+                            masculine = dev.flak.ai.domain.character.AdultWordsSection.gender(c) == dev.flak.ai.domain.character.AdultWordsSection.Gender.MASCULINE))
                     else if (person && scope.conversation.kind != ConversationType.ROOM)
                         request.intimateSinceAsync?.invoke()?.let { since ->
                             append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))

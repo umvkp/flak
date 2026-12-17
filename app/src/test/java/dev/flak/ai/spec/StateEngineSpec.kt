@@ -120,7 +120,8 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
     override fun mayWishGoodNight(state: EngineState, signals: Signals): Boolean =
         signals.goingToSleep || between(local(state.now), config.eveningStart, config.nightEnd)
 
-    override fun facts(state: EngineState, language: String): String {
+    override fun facts(state: EngineState, language: String, masculine: Boolean): String {
+        fun g(f: String, m: String) = if (masculine) m else f
         val time = local(state.now).let { "%02d:%02d".format(it.hour, it.minute) }
         val uk = language == "Ukrainian"
         val level = when {
@@ -133,7 +134,7 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
             Activity.AWAKE -> ""
             Activity.FALLING_ASLEEP -> if (uk) "Ти засинаєш." else "You are falling asleep."
             Activity.ASLEEP -> if (uk) "Ти спиш." else "You are asleep."
-            Activity.WAKING -> if (uk) "Тебе щойно розбудило повідомлення, ти ще сонна." else "A message has just woken you; you are still sleepy."
+            Activity.WAKING -> if (uk) "Тебе щойно розбудило повідомлення, ти ще ${g("сонна", "сонний")}." else "A message has just woken you; you are still sleepy."
         }
         val intimacyMin = if (state.intimateSince > 0) minutes(state.intimateSince, state.now).toInt() else 0
         val phase = when (state.phase) {
@@ -141,11 +142,11 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
             Phase.FLIRT, Phase.WARMUP -> if (uk) "Між вами легкий флірт; збудження $level." else "There is light flirting between you; arousal $level."
             Phase.INTIMATE, Phase.PLATEAU -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, наростає поступово." else "Intimacy has gone on $intimacyMin min; arousal $level, rising gradually."
             Phase.PEAK -> if (uk) "Ти на піку." else "You are at your peak."
-            Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти розслаблена." else "The intimacy has just ended; you are relaxed."
+            Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти ${g("розслаблена", "розслаблений")}." else "The intimacy has just ended; you are relaxed."
             Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити." else "A little time has passed since the intimacy; your body still needs rest."
         }
-        val hurt = if (state.hurt > 0) (if (uk) " Ти ще ображена через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
-        val tired = if (state.activity == Activity.AWAKE && state.sleepPressure >= 0.75) (if (uk) "Ти вже втомлена за день." else "You are tired after the day.") else ""
+        val hurt = if (state.hurt > 0) (if (uk) " Ти ще ${g("ображена", "ображений")} через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
+        val tired = if (state.activity == Activity.AWAKE && state.sleepPressure >= 0.75) (if (uk) "Ти вже ${g("втомлена", "втомлений")} за день." else "You are tired after the day.") else ""
         return listOf((if (uk) "Зараз $time." else "It is $time."), activity, tired, phase + hurt).filter { it.isNotBlank() }.joinToString(" ")
     }
 }
