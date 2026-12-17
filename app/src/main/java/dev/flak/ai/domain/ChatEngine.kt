@@ -956,7 +956,9 @@ constructor(
         val previousState = if (stateOn) recent.lastOrNull { it.role == "assistant" && dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) != null }
             ?.let { dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) } else null
         val stateNow = System.currentTimeMillis()
-        if (lines.isEmpty()) return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow) else null)
+        // With no state stored yet, she starts at the chat's message before the user's newest one (StateTurn.step).
+        val lastAt = recent.filter { it.text.isNotBlank() || it.role == "user" }.dropLast(1).lastOrNull()?.created
+        if (lines.isEmpty()) return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow, lastAt) else null)
         // The start her latest reply recorded, while it is one of this moment's lines (no pause since).
         // Her reply being written is a blank row of hers: never the previous one (AdultMoment.lines says the same).
         val previousSince = recent.lastOrNull { it.role == "assistant" && it.text.isNotBlank() && moment.isNotEmpty() && it.created >= moment.first().created }
@@ -966,7 +968,7 @@ constructor(
         // call and only lets time pass, so an ordinary turn stays one paid request.
         if (!words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null) &&
             !(stateOn && dev.flak.ai.domain.character.state.StateTurn.worthAsking(moment.map { it.text }, previousState, stateNow)))
-            return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow) else null)
+            return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow, lastAt) else null)
         val charState = scopeNow.state
         val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
         val now = System.currentTimeMillis()
@@ -992,7 +994,7 @@ constructor(
         // No answer in time: the scene her last reply recorded goes on (the chain's start); an answer is the model's.
         val since = if (answered) dev.flak.ai.domain.character.IntimacyClock.start(
             dev.flak.ai.domain.character.AdultMoment.parseSince(out.toString(), moment.size), moment, previousSince) else previousSince
-        val state = if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, if (answered) dev.flak.ai.domain.character.state.StateTurn.parse(out.toString()) else null, stateNow) else null
+        val state = if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, if (answered) dev.flak.ai.domain.character.state.StateTurn.parse(out.toString()) else null, stateNow, lastAt) else null
         if (!words) return MomentReading(none, since, state)
         val resolved = dev.flak.ai.domain.character.AdultMoment.resolveEpisodeMoment(raw, recent, now)
         val latestUserText = if (wordless) "" else moment.lastOrNull { it.fromUser }?.text.orEmpty()

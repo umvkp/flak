@@ -82,9 +82,16 @@ class BehaviorEvalCapture {
         return TimeZone.getTimeZone(ZoneOffset.ofTotalSeconds((minutes * 60).toInt()))
     }
 
-    private fun judge(model: String, scenario: EvalScenario, turn: EvalTurn, reply: String): JSONObject? {
+    /**
+     * [earlier]: this run's turns before [turn] with her replies. Eval 2026-12-17: the judge saw only six history lines and the last
+     * turn, so it took E04's three turns for a demand on her format and E08's early fact for an invention.
+     */
+    private fun judge(model: String, scenario: EvalScenario, turn: EvalTurn, reply: String, earlier: List<Pair<String, String>> = emptyList()): JSONObject? {
         if (model.isBlank() || turn.judge.isBlank()) return null
-        val history = scenario.history.takeLast(6).joinToString("\n") { (if (it.role == "user") scenario.userName.ifBlank { "Він/вона" } else scenario.character.getString("name")) + ": " + it.text }
+        val user = scenario.userName.ifBlank { "Він/вона" }
+        val her = scenario.character.getString("name")
+        val history = (scenario.history.map { (if (it.role == "user") user else her) + ": " + it.text } +
+            earlier.flatMap { (u, r) -> listOf("$user: $u", "$her: $r") }).joinToString("\n")
         val prompt = """
             |BEHAVIOR_EVAL_JUDGE
             |Ти оцінюєш, наскільки відповідь персонажа в месенджері схожа на живу людину в цій ситуації. Відповідай лише JSON:
@@ -93,10 +100,14 @@ class BehaviorEvalCapture {
             |
             |Вимога: ${turn.judge}
             |Місцевий час: ${scenario.localTime}
-            |Останні рядки:
+            |Оцінюй лише останню відповідь персонажа нижче (вона може складатися з кількох повідомлень чи абзаців — читай усі).
+            |Весь чат до неї, від найстаршого:
             |$history
             |${scenario.userName.ifBlank { "Співрозмовник" }}: ${turn.text}
-            |Відповідь персонажа (${scenario.character.getString("name")}): $reply
+            |Остання відповідь персонажа ($her), повністю:
+            |<<<
+            |$reply
+            |>>>
         """.trimMargin()
         return LiveEvalNetwork.judge(http, model, JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
     }
@@ -120,6 +131,7 @@ class BehaviorEvalCapture {
                     meta = line.state?.let { BehaviorEvalScenarios.stateMeta(it, at, now) } ?: ""))
             }
             val turns = JSONArray()
+            val earlier = mutableListOf<Pair<String, String>>()
             for (turn in scenario.turns) {
                 val mark = LiveEvalNetwork.mark()
                 val sentAt = System.currentTimeMillis()
@@ -137,9 +149,10 @@ class BehaviorEvalCapture {
                     .put("state", replies.lastOrNull()?.let { dev.flak.ai.domain.character.state.StateTurn.recorded(it.meta) } ?: JSONObject.NULL)
                     .put("checks", JSONArray(checks.map { JSONObject().put("kind", it.kind).put("pattern", it.pattern).put("ok", it.ok) }))
                     .put("passed", checks.all { it.ok })
-                    .put("judge", judge(judgeModel, scenario, turn, reply) ?: JSONObject.NULL)
+                    .put("judge", judge(judgeModel, scenario, turn, reply, earlier.toList()) ?: JSONObject.NULL)
                     .put("calls", JSONArray(calls.map { JSONObject().put("kind", it.kind).put("model", it.model).put("in", it.inputTokens).put("out", it.outputTokens)
                         .put("usd", it.usd).put("ms", it.ms).put("estimated", it.estimated).put("status", it.status) })))
+                earlier += turn.text to reply
             }
             result.put("turns", turns).put("passed", (0 until turns.length()).all { turns.getJSONObject(it).getBoolean("passed") })
         } catch (e: Exception) {

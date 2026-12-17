@@ -41,9 +41,13 @@ class StateTurnTest {
         val meta = JSONObject().put("contextSubstagesMs", JSONObject().put(StateTurn.META_KEY, EngineStateCodec.encode(first))).toString()
         val stored = StateTurn.recorded(meta)
         val later = StateTurn.step(stored, null, evening + 30 * 60_000L)
-        assertEquals("half an hour later, no message read: asleep", Activity.ASLEEP, later.activity)
+        assertEquals("half an hour later a message, unread, still wakes her", Activity.WAKING, later.activity)
         assertEquals(Phase.NONE, later.phase)
         assertNull(StateTurn.recorded("{}"))
+        // E11 (eval 2026-12-17): no state stored, «good night» at 00:26, «ти спиш?» at 03:05 — she was asleep, the message wakes her.
+        val goodNight = java.time.LocalDateTime.of(2026, 12, 11, 0, 26).atZone(StateTurn.engine.config.zone).toInstant().toEpochMilli()
+        assertEquals(Activity.WAKING, StateTurn.step(null, Signals(), goodNight + 159 * 60_000L, lastAt = goodNight).activity)
+        assertEquals("a fresh start in the day stays awake", Activity.AWAKE, StateTurn.step(null, Signals(), evening - 9 * 3_600_000L, lastAt = evening - 10 * 3_600_000L).activity)
         assertNull(StateTurn.recorded("not json"))
     }
 
@@ -65,6 +69,9 @@ class StateTurnTest {
         assertTrue(StateTurn.worthAsking(listOf("User: Все, я спати"), null, now))
         assertTrue(StateTurn.worthAsking(listOf("User: Вибач, я був різкий"), null, now))
         assertTrue(StateTurn.worthAsking(listOf("User: Та ну тебе, з тобою неможливо говорити"), null, now))
+        assertTrue("E03", StateTurn.worthAsking(listOf("User: а можна я прийду і приготую. В фартуху на голе тіло 😏"), null, now))
+        assertTrue(StateTurn.worthAsking(listOf("User: ну ти й дражниш 😏"), null, now))
+        assertFalse(StateTurn.worthAsking(listOf("User: голова болить після наради"), null, now))
         assertTrue("her own good night", StateTurn.worthAsking(listOf("Оля: Добраніч ❤️", "User: ❤️"), null, now))
         val calm = EngineStateCodec.encode(StateTurn.engine.start(now - 60_000L))
         assertFalse(StateTurn.worthAsking(listOf("User: що на вечерю?"), calm, now))

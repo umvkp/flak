@@ -139,4 +139,25 @@ class StateEngineInvariantsTest {
             assertFalse(facts, Regex("(?iU)\\b(пиши|будь|мат(ами|и)?|груб\\p{L}*|write|be\\s|swear\\p{L}*|crude\\p{L}*)").containsMatchIn(facts))
         }
     }
+
+    /** Eval 2026-12-17 (E12): left alone after 20:00 she sleeps the night by herself, so at 10:20 she is awake and rested. */
+    @Test fun invS13_leftAloneAtNightSheSleepsByHerself() {
+        val evening = engine.start(at(20))
+        val asleep = engine.advance(evening, at(1, day = 11))
+        assertEquals(Activity.ASLEEP, asleep.activity)
+        assertEquals("fell asleep when the night began", at(23), asleep.activitySince)
+        val morning = engine.advance(evening, at(10, 20, day = 11))
+        assertEquals(Activity.AWAKE, morning.activity)
+        assertEquals("woke when the night was over", at(7, 30, day = 11), morning.activitySince)
+        assertTrue("rested in the morning: ${morning.sleepPressure}", morning.sleepPressure < 0.5)
+        assertEquals("a chat going on at 23:30 keeps her up", Activity.AWAKE, chat(engine.start(at(22, 30)), 60, min) { Signals() }.last().activity)
+        assertEquals("never asleep in the day by herself", Activity.AWAKE, engine.advance(engine.start(at(9)), at(18)).activity)
+    }
+
+    /** Eval 2026-12-17: a warm «Привіт» raised arousal with nothing between them; tenderness warms only a flirt going on. */
+    @Test fun invS14_tendernessAloneRaisesNoArousal() {
+        val warm = engine.step(engine.start(at(12)), Signals(tenderness = 1), at(12, 5))
+        assertEquals(Phase.NONE, warm.phase)
+        assertEquals(0.0, warm.arousal, 0.0)
+    }
 }

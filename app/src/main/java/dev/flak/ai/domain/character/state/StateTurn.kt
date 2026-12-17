@@ -66,17 +66,29 @@ object StateTurn {
             "сварк\\p{L}*|ссор\\p{L}*|образ\\p{L}*|обид\\p{L}*|ненавид\\p{L}*|бісиш|бесишь|набридл\\p{L}*|задовбал\\p{L}*|достал\\p{L}*|" +
             "відчепи\\p{L}*|отстань|неможливо|невозможно|не\\s+слухаєш|не\\s+слушаешь|дурн\\p{L}*|дура|дурак|ідіот\\p{L}*|идиот\\p{L}*|" +
             "сумую|скучаю|хочу\\s+тебе|хочу\\s+тебя|цілу\\p{L}*|целу\\p{L}*|обійм\\p{L}*|обним\\p{L}*|" +
+            "гол(а|е|ий|у|ою|ої|ій|им|еньк\\p{L}*)|оголен\\p{L}*|роздяг\\p{L}*|разде\\p{L}*|секс\\p{L}*|сексуальн\\p{L}*|" +
+            "naked|nude|sexy|undress\\p{L}*|"+
             "sleep\\p{L}*|good\\s*night|sorry|forgive|hate|annoying|leave\\s+me|miss\\s+you|want\\s+you|kiss\\p{L}*|hug\\p{L}*" +
-            ")(?![\\p{L}])"
+            ")(?![\\p{L}])|[\\x{1F60F}\\x{1F618}\\x{1F608}\\x{1F525}\\x{1F48B}\\x{1F975}]"
     )
 
     /** The state her latest reply recorded, if any. */
     fun recorded(meta: String): String? =
         runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONObject("contextSubstagesMs")?.optString(META_KEY) }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    /** The state after the user's newest line at [now]: [previous] (stored JSON; none: a fresh start) stepped by [signals]. */
-    fun step(previous: String?, signals: Signals?, now: Long): EngineState {
-        val before = if (previous == null) engine.start(now) else EngineStateCodec.decode(previous, now)
-        return if (signals == null) engine.advance(before, now) else engine.step(before, signals, now)
+    /**
+     * The state after the user's newest line at [now]: [previous] (stored JSON) stepped by [signals]. With none stored, she starts at
+     * the chat's message before this one ([lastAt]) and lives the time since — at 03:05 after a «good night» at 00:26 she is asleep,
+     * not a fresh state at 03:05 (eval 2026-12-17, E11).
+     */
+    fun step(previous: String?, signals: Signals?, now: Long, lastAt: Long? = null): EngineState {
+        val e = engine
+        val before = when {
+            previous != null -> EngineStateCodec.decode(previous, now)
+            lastAt != null && lastAt in 1 until now -> e.start(lastAt)
+            else -> e.start(now)
+        }
+        // A message arrives either way: unread ([signals] null) it moves nothing, yet it still wakes her if she sleeps.
+        return e.step(before, signals ?: Signals(), now)
     }
 }

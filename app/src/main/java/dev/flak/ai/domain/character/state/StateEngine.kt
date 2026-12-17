@@ -74,6 +74,8 @@ data class EngineConfig(
     val sleepMinHours: Double = 5.0,
     val wakingMin: Double = 15.0,
     val napPressure: Double = 0.85,
+    /** Left alone at night, she falls asleep this long after the last message. */
+    val selfSleepAfterMin: Double = 60.0,
 )
 
 interface CharacterStateEngine {
@@ -116,15 +118,7 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
         if (dt > config.sceneGapMin) s = s.copy(arousal = s.arousal * 0.5.pow(dt / config.arousalHalfLifeMin))
         s = s.copy(irritation = s.irritation * 0.5.pow(dt / 60.0 / config.irritationHalfLifeH))
         if (s.hurt > 0 && minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60) s = s.copy(hurt = 0.0)
-        // Sleep pressure: grows awake (~16 h to full), falls asleep (~8 h to empty).
-        s = if (s.activity == Activity.ASLEEP) s.copy(sleepPressure = (s.sleepPressure - dt / 480.0).coerceAtLeast(0.0))
-            else s.copy(sleepPressure = (s.sleepPressure + dt / 960.0).coerceAtMost(1.0))
-        s = when (s.activity) {
-            Activity.FALLING_ASLEEP -> if (minutes(s.activitySince, now) >= config.fallAsleepMin) s.copy(activity = Activity.ASLEEP, activitySince = s.activitySince + (config.fallAsleepMin * 60_000).toLong()) else s
-            Activity.ASLEEP -> if (minutes(s.activitySince, now) >= config.sleepMinHours * 60 && !inNight(now)) s.copy(activity = Activity.AWAKE, activitySince = now) else s
-            Activity.WAKING -> if (minutes(s.activitySince, now) >= config.wakingMin) s.copy(activity = Activity.AWAKE, activitySince = now) else s
-            Activity.AWAKE -> s
-        }
+        s = live(state, now).let { lived -> s.copy(sleepPressure = lived.sleepPressure, activity = lived.activity, activitySince = lived.activitySince) }
         s = when (s.phase) {
             Phase.PEAK -> s.copy(phase = Phase.AFTERGLOW, phaseSince = now)
             Phase.AFTERGLOW -> if (minutes(s.phaseSince, now) >= config.afterglowMin) s.copy(phase = Phase.REFRACTORY, phaseSince = now) else s
@@ -133,6 +127,42 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
             else -> s
         }
         return s
+    }
+
+    /**
+     * Her day from [start]'s time to [now], piece by piece: awake the pressure to sleep grows (~16 h to full), asleep it falls (~8 h to
+     * empty). Left alone at night she falls asleep by herself [EngineConfig.selfSleepAfterMin] after the last message (2026-12-17 eval:
+     * a quarrel at 20:00 left her «awake 14 hours» at 10:20 the next day), and wakes [EngineConfig.sleepMinHours] later once the night
+     * is over.
+     */
+    private fun live(start: EngineState, now: Long): EngineState {
+        var s = start
+        var t = start.now
+        var pieces = 0
+        while (t < now && pieces++ < 256) {
+            val (next, after) = when (s.activity) {
+                Activity.AWAKE -> firstAt(t + (config.selfSleepAfterMin * 60_000).toLong(), night = true).let { it to Activity.ASLEEP }
+                Activity.FALLING_ASLEEP -> (s.activitySince + (config.fallAsleepMin * 60_000).toLong()) to Activity.ASLEEP
+                Activity.ASLEEP -> firstAt(s.activitySince + (config.sleepMinHours * 3_600_000).toLong(), night = false) to Activity.AWAKE
+                Activity.WAKING -> (s.activitySince + (config.wakingMin * 60_000).toLong()) to Activity.AWAKE
+            }
+            val end = next.coerceIn(t, now)
+            val d = minutes(t, end)
+            s = s.copy(sleepPressure = if (s.activity == Activity.ASLEEP) (s.sleepPressure - d / 480.0).coerceAtLeast(0.0)
+                else (s.sleepPressure + d / 960.0).coerceAtMost(1.0))
+            t = end
+            if (next <= now) s = s.copy(activity = after, activitySince = maxOf(next, start.now))
+        }
+        return s
+    }
+
+    /** The first moment from [from] on that is inside her night window ([night]) or outside it. */
+    private fun firstAt(from: Long, night: Boolean): Long {
+        if (inNight(from) == night) return from
+        val at = Instant.ofEpochMilli(from).atZone(config.zone)
+        var next = at.with(if (night) config.nightStart else config.nightEnd)
+        if (!next.isAfter(at)) next = next.plusDays(1)
+        return next.toInstant().toEpochMilli()
     }
 
     private fun end(s: EngineState, now: Long) =
@@ -160,7 +190,8 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
             if (s.topicShifts >= 2) s = stepDown(s, now).copy(topicShifts = 0)
         } else if (signals.stimulates) s = s.copy(topicShifts = 0)
         if (signals.stimulates) {
-            val wanted = signals.initiative * 0.05 + signals.tenderness * 0.01 + (if (signals.climaxCue) 0.05 else 0.0)
+            // Tenderness warms only a flirt or intimacy already going on: «Привіт» read as warm raised arousal at NONE (eval 2026-12-17).
+            val wanted = signals.initiative * 0.05 + (if (s.phase == Phase.NONE) 0.0 else signals.tenderness * 0.01) + (if (signals.climaxCue) 0.05 else 0.0)
             var cap = min(config.maxRisePerTurn, config.maxRisePerMinute * dt)
             if (s.phase == Phase.REFRACTORY || s.phase == Phase.AFTERGLOW) cap /= 2
             s = s.copy(arousal = (s.arousal + min(wanted, cap)).coerceIn(0.0, 1.0), lastStimulusAt = now,
