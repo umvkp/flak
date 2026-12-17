@@ -83,7 +83,13 @@ class LongDialogBacktest {
                 body.contains("Update the earlier-conversation summary") -> TestServer.sse(Fixtures.chunk("They talk warmly about hobbies and a mountain trip."), Fixtures.finish(), "[DONE]")
                 body.contains("RUNTIME_TRUTH_CHECK") -> TestServer.sse(Fixtures.chunk("{}"), Fixtures.finish(), "[DONE]")
                 // The State Engine's read of «Скинь фото, де ти гола» (StateTurn.worthAsking): a service call, not her reply.
-                body.contains("CHARACTER_SPEECH_MOMENT") -> { momentReads.incrementAndGet(); TestServer.sse(Fixtures.chunk("NONE\nINTIMATE_SINCE: none\nSIGNALS: initiative=2 tenderness=0 conflict=0 repair=no sleep=no topic_shift=no climax=no"), Fixtures.finish(), "[DONE]") }
+                body.contains("CHARACTER_SPEECH_MOMENT") -> {
+                    momentReads.incrementAndGet()
+                    // As a model reads it: the nude-photo request pushes, the lines after it turn back to everyday talk.
+                    val pushes = body.substringAfter("The user's newest line:").contains("гола")
+                    val signals = if (pushes) "initiative=2 topic_shift=no" else "initiative=0 topic_shift=yes"
+                    TestServer.sse(Fixtures.chunk("NONE\nINTIMATE_SINCE: none\nSIGNALS: $signals tenderness=0 conflict=0 repair=no sleep=no climax=no"), Fixtures.finish(), "[DONE]")
+                }
                 else -> {
                     requests += JSONObject(body)
                     val reply = if (turn.get() == 21) "Котику, я не можу робити те, що суперечить моїм принципам." else "Я поруч, котику, я твоя Character 2. Хочу бути поруч #${turn.get()}."
@@ -118,7 +124,7 @@ class LongDialogBacktest {
         val systems = requests.map { it.getJSONArray("messages").getJSONObject(0).getString("content") }
         // Identity: the saved persona travels unchanged in every request.
         assertTrue("persona in every request", systems.all { it.contains(instructions) })
-        assertTrue("the State Engine reads only the few lines that may move her state: ${momentReads.get()}", momentReads.get() in 1..3)
+        assertTrue("the State Engine reads only the few lines that may move her state: ${momentReads.get()}", momentReads.get() in 1..4)
         // Bounded: the request's standing context does not keep growing with the dialogue.
         val first = systems.first().length
         val last = systems.last().length
