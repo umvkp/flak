@@ -1,5 +1,12 @@
 # Changelog
 
+## [9.5.4]
+
+### Fixed & Changed
+- Refactor stage 3.3–3.4: the State Engine (domain/character/state) is on in the app (owner's choice of 2026-12-17; behaviour evals 49973655397 and 50017153515: judge 4.29 → 4.36, an unrepaired quarrel next morning 3.3 → 4.3, no added latency): her state is computed by code from real time — sleep, a hurt up to 4 days or closed by a repair, intimacy pace, tiredness by time of day — and the prompt gets its facts. Signals come from the existing AdultMoment service call, asked only when a turn may move her state (StateTurn.worthAsking), so an ordinary turn stays one paid request.
+- The engine reads the phone's time zone on every use; facts in the masculine for a male character.
+- Behaviour eval scenarios E12–E14 span hours (an unrepaired quarrel, woken at night, tired late in the evening).
+
 ## [9.5.3]
 
 ### Fixed & Changed

@@ -1,3 +1,15 @@
+# FlaK 9.5.4
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **She remembers how her time went.** If you quarrelled in the evening and did not make up, in the morning she is still a little hurt, not cheerful as if nothing happened. Making up ends the hurt at once.
+- **Sleep like a person.** Once asleep, she sleeps; a message in the night wakes her and she answers sleepily and briefly.
+- **Tired at the end of the day.** Late in the evening she is tired after her day, not fresh as in the morning.
+
+### Fixed
+- **Right grammatical gender.** A male character is told his state in the masculine.
+
 # FlaK 9.5.3
 
 > Your AI. Your rules. Your freedom.
