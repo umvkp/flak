@@ -1828,7 +1828,8 @@ constructor(
                 .map { s -> runCatching { JSONObject(s.context).optString("posture") }.getOrDefault("") }
             val recent = PoseEngine.recent(earlier)
             val mirror = (type ?: "").contains("MIRROR", ignoreCase = true)
-            PoseEngine.vary(scene.posture, scene.action, scene.location.ifBlank { stored.location }, mirror, recent)?.let { family ->
+            PoseEngine.vary(scene.posture, scene.action, scene.location.ifBlank { stored.location }, mirror, recent,
+                selfie = (type ?: "").equals("SELFIE", ignoreCase = true))?.let { family ->
                 dev.flak.ai.domain.background.JobLog.event("POSE_VARIED", detail = "from=${PoseEngine.familyOf(scene.posture)} to=$family recent=$recent")
                 update = scene.copy(posture = family.words)
             }

@@ -56,4 +56,15 @@ class PoseEngineTest {
         }
         listOf("Скинь фото", "що робиш? покажи", "належать мені", "позавчора було гарно").forEach { assertFalse(it, PoseEngine.asksPose(it)) }
     }
+
+    /** CI 50024132271: a selfie in a cafe got «half-turned away … over the shoulder», read as a view from behind; no longer a selfie. */
+    @Test fun aSelfieIsNeverTurnedAwayFromItsOwnCamera() {
+        val random = Random(1)
+        repeat(500) {
+            val next = PoseEngine.vary("standing beside the window", "drinking tea", "cafe", false, listOf(Family.STANDING), random, selfie = true)
+            assertTrue("$next", next != Family.TURNED)
+            assertFalse("a selfie pose is never a view from behind: $next", next != null && dev.flak.ai.domain.character.seenFromBehind(next.words))
+        }
+        assertTrue("other photos may still turn", (1..200).any { PoseEngine.vary("standing beside the window", "drinking tea", "cafe", false, listOf(Family.STANDING), random) == Family.TURNED })
+    }
 }

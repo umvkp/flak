@@ -79,13 +79,17 @@ object PoseEngine {
      * The posture this photo gets: the brief's own, unless its family repeats [recent]; then another family that fits [place], at
      * random. A mirror selfie keeps its pose (phone and reflection). Null when the brief's posture stays.
      */
-    fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default): Family? {
+    /**
+     * [selfie]: a front-camera selfie never gets a pose turned away from its own camera — «half-turned away … over the shoulder»
+     * read as a view from behind and turned the selfie into someone else's photo of her (VisualEngineTest, CI 50024132271).
+     */
+    fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default, selfie: Boolean = false): Family? {
         val now = familyOf(posture) ?: return null
         // An action that names a pose itself («lying close to Oleh») sets the body as cooking does.
         if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || familyOf(action) != null ||
             CARRIES_THE_SHOT.containsMatchIn(posture)) return null
         val fits = Family.entries.filter { f ->
-            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place))
+            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && !(selfie && f == Family.TURNED)
         }
         return fits.randomOrNull(random)
     }
