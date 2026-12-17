@@ -225,6 +225,24 @@ dependencies {
 configurations.all { exclude(group = "org.jetbrains", module = "annotations-java5") }
 // Room exports schemas during KSP; include the current schema even on a clean first build.
 tasks.matching { it.name == "mergeDebugAndroidTestAssets" }.configureEach { dependsOn("kspDebugKotlin") }
+// Robolectric's android-all for SDK 36 (robolectric.properties), fetched by Gradle — with its retries and the CI's Gradle cache —
+// instead of by Robolectric itself at test time: its own download (MavenArtifactFetcher) failed on a cold CI runner and took
+// 352 tests down at once (CI 50019611073, 2026-12-17). The version is the one Robolectric 4.17 asks for SDK 36; a new Robolectric
+// that wants another fails at once with «unable to locate» and the name to put here.
+val robolectricAndroidAll: Configuration by configurations.creating { isTransitive = false }
+dependencies { robolectricAndroidAll("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7") }
+val robolectricDeps = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricDeps by tasks.registering(Copy::class) {
+    from(robolectricAndroidAll)
+    into(robolectricDeps)
+}
+tasks.withType<Test>().configureEach {
+    if (project.findProperty("robolectricRepo") == null) {
+        dependsOn(copyRobolectricDeps)
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", robolectricDeps.get().asFile.absolutePath)
+    }
+}
 // Optional mirror for Robolectric's android-all download (set robolectricRepo in ~/.gradle/gradle.properties).
 tasks.withType<Test>().configureEach {
     (project.findProperty("robolectricRepo") as String?)?.let { systemProperty("robolectric.dependency.repo.url", it) }
