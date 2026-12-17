@@ -789,13 +789,13 @@ class CharacterContextProvider @Inject constructor(
                     // CHR-41: how long the physical intimacy has really lasted, as a fact of this turn beside her reply (her pace is hers).
                     // Refactor stage 3.4: with the State Engine's experiment on, its facts (time, sleep, intimacy, a hurt) stand in for the clock.
                     val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
+                    // When the lines say an intimacy goes on (the clock), the clock says what is between them and the engine the rest.
+                    val since = if (person && scope.conversation.kind != ConversationType.ROOM) request.intimateSinceAsync?.invoke() else null
                     if (engineState != null)
                         append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English",
-                            masculine = dev.flak.ai.domain.character.AdultWordsSection.gender(c) == dev.flak.ai.domain.character.AdultWordsSection.Gender.MASCULINE))
-                    else if (person && scope.conversation.kind != ConversationType.ROOM)
-                        request.intimateSinceAsync?.invoke()?.let { since ->
-                            append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
-                        }
+                            masculine = dev.flak.ai.domain.character.AdultWordsSection.gender(c) == dev.flak.ai.domain.character.AdultWordsSection.Gender.MASCULINE,
+                            phase = since == null))
+                    if (since != null) append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
                     if (person) append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
                     // The reply's language has one owner, the stable «Default response language» part («Reply strictly in Ukrainian
                     // … no unprompted language switches»). 9.3.8 said it again here every turn; it cost the cached prefix its share

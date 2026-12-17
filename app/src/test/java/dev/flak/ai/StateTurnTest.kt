@@ -56,4 +56,27 @@ class StateTurnTest {
             assertEquals(java.time.ZoneId.of("America/New_York"), StateTurn.engine.config.zone)
         } finally { java.util.TimeZone.setDefault(saved) }
     }
+
+    /** An ordinary turn stays one paid request: only a line that may move her state, or a state still moving, is read. */
+    @Test fun onlyATurnThatMayMoveHerStateIsRead() {
+        val now = 1_797_400_000_000L
+        assertFalse(StateTurn.worthAsking(listOf("Оля: як день?", "User: Нормально, на роботі завал"), null, now))
+        assertFalse(StateTurn.worthAsking(listOf("User: Привіт, як ти?"), null, now))
+        assertTrue(StateTurn.worthAsking(listOf("User: Все, я спати"), null, now))
+        assertTrue(StateTurn.worthAsking(listOf("User: Вибач, я був різкий"), null, now))
+        assertTrue(StateTurn.worthAsking(listOf("User: Та ну тебе, з тобою неможливо говорити"), null, now))
+        assertTrue("her own good night", StateTurn.worthAsking(listOf("Оля: Добраніч ❤️", "User: ❤️"), null, now))
+        val calm = EngineStateCodec.encode(StateTurn.engine.start(now - 60_000L))
+        assertFalse(StateTurn.worthAsking(listOf("User: що на вечерю?"), calm, now))
+        val hurt = EngineStateCodec.encode(StateTurn.engine.start(now - 60_000L).copy(hurt = 0.6, hurtSince = now - 60_000L))
+        assertTrue("a hurt still open: an apology must be read", StateTurn.worthAsking(listOf("User: що на вечерю?"), hurt, now))
+    }
+
+    @Test fun theClockSaysWhatIsBetweenThemWhenItKnows() {
+        val now = 1_797_400_000_000L
+        val s = StateTurn.engine.start(now).copy(hurt = 0.6, hurtSince = now)
+        val without = StateTurn.engine.facts(s, "Ukrainian", phase = false)
+        assertFalse(without, without.contains("Близькості") || without.contains("флірт"))
+        assertTrue(without, without.contains("ображена") && !without.contains("  "))
+    }
 }

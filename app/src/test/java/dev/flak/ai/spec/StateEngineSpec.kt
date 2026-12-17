@@ -120,7 +120,7 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
     override fun mayWishGoodNight(state: EngineState, signals: Signals): Boolean =
         signals.goingToSleep || between(local(state.now), config.eveningStart, config.nightEnd)
 
-    override fun facts(state: EngineState, language: String, masculine: Boolean): String {
+    override fun facts(state: EngineState, language: String, masculine: Boolean, phase: Boolean): String {
         fun g(f: String, m: String) = if (masculine) m else f
         val time = local(state.now).let { "%02d:%02d".format(it.hour, it.minute) }
         val uk = language == "Ukrainian"
@@ -137,7 +137,7 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
             Activity.WAKING -> if (uk) "Тебе щойно розбудило повідомлення, ти ще ${g("сонна", "сонний")}." else "A message has just woken you; you are still sleepy."
         }
         val intimacyMin = if (state.intimateSince > 0) minutes(state.intimateSince, state.now).toInt() else 0
-        val phase = when (state.phase) {
+        val phaseLine = when (state.phase) {
             Phase.NONE -> if (uk) "Близькості між вами зараз немає." else "There is no intimacy between you now."
             Phase.FLIRT, Phase.WARMUP -> if (uk) "Між вами легкий флірт; збудження $level." else "There is light flirting between you; arousal $level."
             Phase.INTIMATE, Phase.PLATEAU -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, наростає поступово." else "Intimacy has gone on $intimacyMin min; arousal $level, rising gradually."
@@ -147,6 +147,6 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
         }
         val hurt = if (state.hurt > 0) (if (uk) " Ти ще ${g("ображена", "ображений")} через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
         val tired = if (state.activity == Activity.AWAKE && state.sleepPressure >= 0.75) (if (uk) "Ти вже ${g("втомлена", "втомлений")} за день." else "You are tired after the day.") else ""
-        return listOf((if (uk) "Зараз $time." else "It is $time."), activity, tired, phase + hurt).filter { it.isNotBlank() }.joinToString(" ")
+        return listOf((if (uk) "Зараз $time." else "It is $time."), activity, tired, ((if (phase) phaseLine else "") + hurt).trim()).filter { it.isNotBlank() }.joinToString(" ")
     }
 }

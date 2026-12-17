@@ -962,7 +962,11 @@ constructor(
         val previousSince = recent.lastOrNull { it.role == "assistant" && it.text.isNotBlank() && moment.isNotEmpty() && it.created >= moment.first().created }
             ?.let { dev.flak.ai.domain.character.IntimacyClock.recorded(it.meta) }
         // With the State Engine on, every turn is read: a quarrel, a «good night» or a change of topic moves her state too.
-        if (!stateOn && !words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null)) return MomentReading(none, null)
+        // With the State Engine on, a turn is also read when it may move her state (StateTurn.worthAsking); an everyday line costs no
+        // call and only lets time pass, so an ordinary turn stays one paid request.
+        if (!words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null) &&
+            !(stateOn && dev.flak.ai.domain.character.state.StateTurn.worthAsking(moment.map { it.text }, previousState, stateNow)))
+            return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow) else null)
         val charState = scopeNow.state
         val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
         val now = System.currentTimeMillis()

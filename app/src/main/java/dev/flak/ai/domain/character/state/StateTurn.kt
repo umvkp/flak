@@ -46,6 +46,30 @@ object StateTurn {
         )
     }
 
+    /**
+     * Whether this turn is worth the service call for her state: her stored state is still moving (a flirt or intimacy, a hurt or
+     * irritation, sleep), or the latest lines speak of a quarrel, an apology, sleep or desire. Words only decide whether to ask, never
+     * what the signals are (AGENTS); an everyday line only lets time pass, so an ordinary turn stays one paid request.
+     */
+    fun worthAsking(lines: List<String>, previous: String?, now: Long): Boolean {
+        if (previous != null) {
+            val s = engine.advance(EngineStateCodec.decode(previous, now), now)
+            if (s.phase != Phase.NONE || s.hurt > 0 || s.irritation > 0.1 || s.activity != Activity.AWAKE) return true
+        }
+        return lines.takeLast(2).any { STATE_CUE.containsMatchIn(it) }
+    }
+
+    private val STATE_CUE = Regex(
+        "(?iu)(?<![\\p{L}])(" +
+            "спат\\p{L}*|сплю|спиш|засина\\p{L}*|(на)?добраніч|спокійної\\s+ночі|солодких\\s+снів|спокойной\\s+ночи|сладких\\s+снов|" +
+            "вибач\\p{L}*|пробач\\p{L}*|прости|извини\\p{L}*|мир|помирим\\p{L}*|" +
+            "сварк\\p{L}*|ссор\\p{L}*|образ\\p{L}*|обид\\p{L}*|ненавид\\p{L}*|бісиш|бесишь|набридл\\p{L}*|задовбал\\p{L}*|достал\\p{L}*|" +
+            "відчепи\\p{L}*|отстань|неможливо|невозможно|не\\s+слухаєш|не\\s+слушаешь|дурн\\p{L}*|дура|дурак|ідіот\\p{L}*|идиот\\p{L}*|" +
+            "сумую|скучаю|хочу\\s+тебе|хочу\\s+тебя|цілу\\p{L}*|целу\\p{L}*|обійм\\p{L}*|обним\\p{L}*|" +
+            "sleep\\p{L}*|good\\s*night|sorry|forgive|hate|annoying|leave\\s+me|miss\\s+you|want\\s+you|kiss\\p{L}*|hug\\p{L}*" +
+            ")(?![\\p{L}])"
+    )
+
     /** The state her latest reply recorded, if any. */
     fun recorded(meta: String): String? =
         runCatching { JSONObject(meta.ifBlank { "{}" }).optJSONObject("contextSubstagesMs")?.optString(META_KEY) }.getOrNull()?.takeIf { it.isNotBlank() }
