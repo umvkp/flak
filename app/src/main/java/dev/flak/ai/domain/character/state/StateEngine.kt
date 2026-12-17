@@ -96,7 +96,16 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
     private fun between(t: LocalTime, from: LocalTime, to: LocalTime) = if (from <= to) t >= from && t < to else t >= from || t < to
     fun inNight(at: Long) = between(local(at), config.nightStart, config.nightEnd)
 
-    override fun start(now: Long) = EngineState(now = now)
+    /**
+     * A first state has her day behind it (2026-12-16 eval: a fresh state at 23:40 was as rested as at noon): the pressure to sleep
+     * grows from her waking at [EngineConfig.nightEnd] as it does awake (~16 h to full); inside the night window she is worn out.
+     */
+    override fun start(now: Long): EngineState {
+        val t = local(now)
+        val awake = ((t.toSecondOfDay() - config.nightEnd.toSecondOfDay()) / 60.0).let { if (it < 0) it + 24 * 60 else it }
+        val pressure = if (inNight(now)) 0.9 else (awake / 960.0).coerceIn(0.0, 1.0)
+        return EngineState(now = now, sleepPressure = pressure)
+    }
 
     override fun advance(state: EngineState, now: Long): EngineState {
         if (now <= state.now) return state
@@ -199,7 +208,8 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
             Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити." else "A little time has passed since the intimacy; your body still needs rest."
         }
         val hurt = if (state.hurt > 0) (if (uk) " Ти ще ображена через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
-        return listOf((if (uk) "Зараз $time." else "It is $time."), activity, phase + hurt).filter { it.isNotBlank() }.joinToString(" ")
+        val tired = if (state.activity == Activity.AWAKE && state.sleepPressure >= 0.75) (if (uk) "Ти вже втомлена за день." else "You are tired after the day.") else ""
+        return listOf((if (uk) "Зараз $time." else "It is $time."), activity, tired, phase + hurt).filter { it.isNotBlank() }.joinToString(" ")
     }
 }
 

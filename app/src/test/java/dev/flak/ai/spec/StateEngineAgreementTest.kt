@@ -2,6 +2,8 @@ package dev.flak.ai.spec
 
 import dev.flak.ai.domain.character.state.EngineStateCodec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 
@@ -55,5 +57,17 @@ class StateEngineAgreementTest {
         assertEquals(Phase.NONE, read.phase)
         assertEquals(Activity.ASLEEP, read.activity)
         assertEquals(0.0, read.hurt, 0.0)
+    }
+
+    /** 2026-12-16 eval: a first state at 23:40 was as rested as at noon. Her day is behind her; the evening says she is tired. */
+    @Test fun aFirstStateHasHerDayBehindIt() {
+        fun at(h: Int, m: Int = 0) = LocalDateTime.of(2026, 12, 10, h, m).atZone(production.config.zone).toInstant().toEpochMilli()
+        assertEquals(0.0, production.start(at(7, 30)).sleepPressure, 1e-9)
+        assertTrue(production.start(at(14)).sleepPressure < 0.5)
+        assertTrue(production.start(at(22, 30)).sleepPressure >= 0.85)
+        assertEquals(0.9, production.start(at(2)).sleepPressure, 1e-9)
+        assertFalse(production.facts(production.start(at(10)), "Ukrainian").contains("втомлена"))
+        assertTrue(production.facts(production.start(at(23, 40)), "Ukrainian").contains("втомлена"))
+        assertFalse("asleep is no «tired»", production.facts(production.start(at(23, 40)).copy(activity = Activity.ASLEEP), "Ukrainian").contains("втомлена"))
     }
 }

@@ -16,8 +16,8 @@ object StateTurn {
     /** Where her reply keeps the state after it (inside `contextSubstagesMs`, like the intimacy's start). */
     const val META_KEY = "stateEngine"
 
-    /** Her day in the phone's own time zone. */
-    val engine: CharacterStateEngine = StateEngine(EngineConfig(zone = java.time.ZoneId.systemDefault()))
+    /** Her day in the phone's time zone as it is now, read on every use (a zone fixed once said the wrong hour after a change of zone). */
+    val engine: CharacterStateEngine get() = StateEngine(EngineConfig(zone = java.time.ZoneId.systemDefault()))
 
     /** The request added to the service prompt: one more line of the answer. */
     const val PROMPT = "Then, on one more line, report what the user's newest line does, as SIGNALS: initiative=<0-3> tenderness=<0-3> " +

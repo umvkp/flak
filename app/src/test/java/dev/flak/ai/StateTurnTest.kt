@@ -46,4 +46,14 @@ class StateTurnTest {
         assertNull(StateTurn.recorded("{}"))
         assertNull(StateTurn.recorded("not json"))
     }
+
+    @Test fun theEngineFollowsAChangeOfTimeZone() {
+        val saved = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Kyiv"))
+            assertEquals(java.time.ZoneId.of("Europe/Kyiv"), StateTurn.engine.config.zone)
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            assertEquals(java.time.ZoneId.of("America/New_York"), StateTurn.engine.config.zone)
+        } finally { java.util.TimeZone.setDefault(saved) }
+    }
 }

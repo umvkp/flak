@@ -115,7 +115,9 @@ class BehaviorEvalCapture {
             dao.save(conversation)
             val now = System.currentTimeMillis()
             scenario.history.forEachIndexed { i, line ->
-                dao.save(Message(conversationId = conversation.id, role = line.role, text = line.text, created = now - line.minutesAgo * 60_000L + i))
+                val at = now - line.minutesAgo * 60_000L + i
+                dao.save(Message(conversationId = conversation.id, role = line.role, text = line.text, created = at,
+                    meta = line.state?.let { BehaviorEvalScenarios.stateMeta(it, at, now) } ?: ""))
             }
             val turns = JSONArray()
             for (turn in scenario.turns) {

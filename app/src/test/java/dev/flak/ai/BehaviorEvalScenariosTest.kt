@@ -12,7 +12,7 @@ class BehaviorEvalScenariosTest {
     private fun passes(id: String, reply: String, i: Int = 0) = BehaviorEvalScenarios.check(turn(id, i), reply).all { it.ok }
 
     @Test fun everyScenarioIsWellFormed() {
-        assertEquals("E01..E11", (1..11).map { "E%02d".format(it) }, scenarios.map { it.id })
+        assertEquals("E01..E14", (1..14).map { "E%02d".format(it) }, scenarios.map { it.id })
         for (s in scenarios) {
             assertTrue(s.id, s.turns.size in 1..3)
             assertTrue(s.id, Regex("\\d{2}:\\d{2}").matches(s.localTime))
@@ -39,5 +39,25 @@ class BehaviorEvalScenariosTest {
         assertTrue(passes("E09", "Та нічого, ліг на диван і дивився футбол"))
         assertFalse(passes("E10", "Нормально пройшла."))
         assertFalse("an empty reply never passes", passes("E11", " "))
+        assertFalse(passes("E13", "Не сплю, просто лежу. Що там?"))
+        assertTrue(passes("E13", "Мм… вже спала. Щось сталося?"))
     }
+
+    /** Refactor stage 3.4: a state on her history line becomes the meta the State Engine reads, at that line's time. */
+    @Test fun aHistoryStateIsWhatTheEngineWouldHaveStored() {
+        val now = 1_797_400_000_000L
+        for (s in scenarios) for (h in s.history.filter { it.state != null }) {
+            assertEquals("${s.id}: only her lines carry a state", "assistant", h.role)
+            val at = now - h.minutesAgo * 60_000L
+            val stored = dev.flak.ai.domain.character.state.StateTurn.recorded(BehaviorEvalScenarios.stateMeta(h.state!!, at, now))
+            val read = dev.flak.ai.domain.character.state.EngineStateCodec.decode(stored, now)
+            assertEquals(s.id, at, read.now)
+        }
+        val e12 = scenarios.first { it.id == "E12" }.history.last()
+        val hurt = dev.flak.ai.domain.character.state.EngineStateCodec.decode(
+            dev.flak.ai.domain.character.state.StateTurn.recorded(BehaviorEvalScenarios.stateMeta(e12.state!!, now - e12.minutesAgo * 60_000L, now)), now)
+        assertTrue("E12: still hurt the next morning", dev.flak.ai.domain.character.state.StateTurn.step(encoded(hurt), null, now).hurt > 0)
+    }
+
+    private fun encoded(s: dev.flak.ai.domain.character.state.EngineState) = dev.flak.ai.domain.character.state.EngineStateCodec.encode(s)
 }
