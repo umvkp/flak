@@ -63,6 +63,7 @@ class CostBenchmarkTest {
         body.contains("You maintain long-term memory") -> "extraction"
         body.contains("Update the earlier-conversation summary") -> "summary"
         body.contains("WEB_LEARNING") -> "web_learning"
+        body.contains("CHARACTER_SPEECH_MOMENT") -> "moment"
         else -> "main"
     }
 
@@ -77,6 +78,7 @@ class CostBenchmarkTest {
                 "truth" -> plain("{\"unsupported_runtime_claim\":false,\"unsupported_spans\":[]}")
                 "extraction" -> plain("{\"memories\":[]}")
                 "summary" -> plain("Коротко: Character 2 й користувач говорили про ранок, каву й плани.")
+                "moment" -> plain("NONE\nINTIMATE_SINCE: none\nSIGNALS: initiative=0 tenderness=1 conflict=0 repair=no sleep=yes topic_shift=no climax=no")
                 else -> TestServer.sse(Fixtures.chunk(REPLY), Fixtures.finish(), Fixtures.usage(16_000, 150), "[DONE]")
             }
         }
@@ -193,6 +195,8 @@ class CostBenchmarkTest {
             // texting voice is the last text before the reply, per turn (~140 tokens; FlaK's default style line it replaces is gone).
             report.getJSONObject(i).getDouble("reusableShare") >= 0.895)
         assertFalse("a short goodnight in a chat without photos buys no action decision", turns.last().any { it.kind == "decision" })
+        // Refactor stage 3.4: the State Engine reads only a line that may move her state — the goodnight, never the everyday turns.
+        assertEquals("one state read, for the goodnight", listOf(0, 0, 0, 0, 0, 1), turns.map { t -> t.count { it.kind == "moment" } })
     }
 
     /**
