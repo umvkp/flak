@@ -80,14 +80,23 @@ class ContextIsolationTest {
         }
     }
 
-    private fun send(c: Conversation, text: String = "Tell me about coffee"): String = runBlocking {
+    private var sent = 0
+
+    private fun send(c: Conversation, text: String? = null): String = runBlocking {
+        // The default words carry their own mark: a late background request of an earlier test or chat (same server, the same
+        // «Tell me about coffee») is never read as this turn's request (a flaky «expected SECRET_PROJECT_A_123», CI 50354128575).
+        // A text a test gives is sent as it is (one test reads it back word for word) and is its own mark.
+        val words = text ?: "Tell me about coffee MARK_${++sent}_${System.nanoTime()}"
+        // Only plain ASCII is looked for: a JSON body may write other letters escaped.
+        val mark = words.takeLast(64).takeIf { m -> m.all { it.code in 32..126 && it != '"' && it != '\\' } }
         dao.save(c)
-        dao.save(Message(conversationId = c.id, role = "user", text = text))
+        dao.save(Message(conversationId = c.id, role = "user", text = words))
         val before = TestServer.requests.size
         withTimeout(10_000) { engine.generate(c, provider, model, ChatSettings())!!.join() }
         val request = TestServer.requests.drop(before).last {
-            it.path!!.endsWith("/chat/completions") && !it.body.clone().readUtf8().contains("CHARACTER_TURN_DECISION") &&
-                !it.body.clone().readUtf8().contains("RUNTIME_TRUTH_CHECK")
+            val body = it.body.clone().readUtf8()
+            it.path!!.endsWith("/chat/completions") && (mark == null || body.contains(mark)) && !body.contains("CHARACTER_TURN_DECISION") &&
+                !body.contains("RUNTIME_TRUTH_CHECK")
         }
         request.body.readUtf8()
     }

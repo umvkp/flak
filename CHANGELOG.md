@@ -5,7 +5,7 @@
 ### Fixed & Changed
 - Stage 4 (a new user's path): a failure card for a refused key, an empty balance or a denied model (401/402/403) has «Перевірити ключ», opening Settings → Providers (PhotoActions.openKeys, failureNeedsKey); a provider's refusal of a reply ends with «Перефразуйте повідомлення або оберіть іншу модель», a provider's own timeout suggests another model; the explanation shows up to three lines.
 - Chat: «Промпт ⌄» (the prompt inspector) under photos and videos is off by default — ExperimentalFeature.PHOTO_PROMPT («Промпт під фото» in Settings → «Розробник», every build, kept in a backup).
-- Tests: NewUserFailureCardUiTest; TimeoutSourceTest and AppUiTest follow the new text and the switch.
+- Tests: NewUserFailureCardUiTest; TimeoutSourceTest and AppUiTest follow the new text and the switch; ContextIsolationTest reads its own turn's request by a mark (a late request of an earlier test made it flaky).
 
 ## [9.6.0]
 
