@@ -294,7 +294,9 @@ object RepeatedWords {
                 }
             }
         }
-        return counts.entries.filter { it.value >= 2 }.sortedByDescending { it.value }.map { forms.getValue(it.key) to it.value }
+        // The owner, 2026-12-17 («ти мій і далі хто саме не пише а просто мій»): a bare possessive is flagged the first time it
+        // comes, not on its second — the next reply then names who or finishes the phrase.
+        return counts.entries.filter { it.value >= 1 }.sortedByDescending { it.value }.map { forms.getValue(it.key) to it.value }
     }
 
     private fun twoWordFormulas(

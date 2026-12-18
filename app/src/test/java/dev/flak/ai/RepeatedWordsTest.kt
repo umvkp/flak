@@ -356,7 +356,8 @@ class RepeatedWordsTest {
             userLines = listOf("Розкажи"),
         )
         assertTrue("repeated bare «я твоя» must be flagged: $bare", bare.any { it.equals("я твоя", ignoreCase = true) })
-        assertTrue("single bare «ти мій» must not be flagged yet: $bare", bare.none { it.equals("ти мій", ignoreCase = true) })
+        // The owner, 2026-12-17: a single bare «ти мій» is flagged at once, not only on its second time.
+        assertTrue("a single bare «ти мій» is flagged: $bare", bare.any { it.equals("ти мій", ignoreCase = true) })
 
         val bothBare = RepeatedWords.find(
             replies = listOf("Ой, я твоя!", "Ну все, я твоя.", "Слухай, ти мій?", "Так, ти мій."),
