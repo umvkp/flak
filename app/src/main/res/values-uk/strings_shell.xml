@@ -600,6 +600,8 @@
     <string name="web_open_settings">Пошуковик, ключі й читання сторінок: Налаштування → Веб-пошук</string>
     <string name="exp_rooms_title">Спільний чат персонажів</string>
     <string name="exp_rooms_description">Кімнати, де кілька персонажів говорять між собою і з вами. Вони пишуть самі, з паузами: до 50 реплік без вас і 120 на годину; «Зупинити чат» у меню ⋮ чату їх зупиняє; кожна репліка — платний запит моделі цього персонажа.</string>
+    <string name="dev_photo_prompt_visible">Промпт під фото</string>
+    <string name="dev_photo_prompt_visible_hint">Показує «Промпт» під кожним фото: що отримав генератор, з кнопкою копіювання.</string>
     <string name="room_new">Нова кімната</string>
     <string name="room_pick_title">Хто в кімнаті</string>
     <string name="room_pick_too_few">Для кімнати потрібні щонайменше два персонажі.</string>

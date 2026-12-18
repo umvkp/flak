@@ -586,6 +586,8 @@
     <string name="web_open_settings">Engine, keys and page reading: Settings → Web search</string>
     <string name="exp_rooms_title">Shared character chat</string>
     <string name="exp_rooms_description">Rooms where several characters talk with each other and with you. They write on their own, with pauses: up to 50 lines without you and 120 an hour; «Stop the chat» in the chat\'s ⋮ menu stops them; every line is a paid request to that character\'s model.</string>
+    <string name="dev_photo_prompt_visible">Prompt under photos</string>
+    <string name="dev_photo_prompt_visible_hint">Shows «Prompt» under each photo: what the generator received, with a copy button.</string>
     <string name="room_new">New room</string>
     <string name="room_pick_title">Who is in the room</string>
     <string name="room_pick_too_few">A room needs at least two characters.</string>

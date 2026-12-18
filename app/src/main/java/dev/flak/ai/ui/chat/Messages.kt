@@ -178,12 +178,17 @@ class PhotoActions(
      * keeps a conversation on its host for the cache): 2026-11-20 20:09, Alibaba twice.
      */
     val retryWithoutHost: ((String) -> Unit)? = null,
+    /** Opens Settings → Providers, where a refused key or an empty balance is put right (401 / 402 / 403). */
+    val openKeys: (() -> Unit)? = null,
 )
 
 /** Image actions available on generated images (long press / viewer): follow-ups refer to the chosen one. */
 val LocalUseAsReference = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 val LocalPhotoActions = staticCompositionLocalOf<PhotoActions?> { null }
+
+/** Whether «Промпт ⌄» (the prompt inspector) is shown under a photo: the developer's switch, off for an ordinary user. */
+val LocalShowPhotoPrompt = staticCompositionLocalOf { false }
 
 /** Navigation-owned scopes for the chat card ↔ fullscreen image transition. */
 val LocalImageSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
@@ -585,8 +590,10 @@ fun AssistantMessage(
     val waited = remember(message.id) { booleanArrayOf(false) }
     if (active && shown.isEmpty()) waited[0] = true
     // Prompt inspector: only where an image prompt was built (and possibly adapted); collapsed by default.
-    val inspection = remember(meta.visual, rawMeta) {
-        PromptInspection.from(meta.visual, rawMeta.optJSONObject("imageFailure"))
+    val showPrompt = LocalShowPhotoPrompt.current
+    val inspection = remember(meta.visual, rawMeta, showPrompt) {
+        if (!showPrompt) null
+        else PromptInspection.from(meta.visual, rawMeta.optJSONObject("imageFailure"))
             ?: PromptInspection.fromVideo(rawMeta)
     }
     var promptOpen by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -927,6 +934,7 @@ fun AssistantMessage(
                 // A shared chat's line is not gone on with (ROOM-10): the user writes and the room answers.
                 onContinue = if (!running && item.last && !imageOnly && meta.mode.isBlank() && shown.isNotBlank() && meta.roomSpeaker.isBlank()) onContinue else null,
                 onRetryWithoutHost = if (!running && item.last && retriesWithoutHost(view)) actions?.retryWithoutHost?.let { retry -> { retry(view.downstream) } } else null,
+                onOpenKeys = actions?.openKeys,
             )
         }
         if (meta.mode == "video" && item.last && !running && video.isBlank() && failure == null &&
@@ -1404,9 +1412,15 @@ internal fun failureSourceLabel(view: dev.flak.ai.domain.FailureView): String = 
     }
 }
 
-/** Compact failure: icon, short title, 1–2 lines, actions; technical details only on request. */
+/** A failure only the key's owner can put right: the key was refused, its balance is used up, or it is not allowed this model. */
+fun failureNeedsKey(category: dev.flak.ai.domain.FailureCategory): Boolean =
+    category == dev.flak.ai.domain.FailureCategory.AUTH ||
+        category == dev.flak.ai.domain.FailureCategory.INSUFFICIENT_BALANCE ||
+        category == dev.flak.ai.domain.FailureCategory.ACCESS_DENIED
+
+/** Compact failure: icon, short title, 1–3 lines, actions; technical details only on request. */
 @Composable
-fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, onBriefModel: (() -> Unit)? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null, onContinue: (() -> Unit)? = null, onRetryWithoutHost: (() -> Unit)? = null) {
+fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, onChangeModel: (() -> Unit)?, suggested: Pair<String, () -> Unit>? = null, onBriefModel: (() -> Unit)? = null, imageDetails: JSONObject? = null, onAlternative: (() -> Unit)? = null, onContinue: (() -> Unit)? = null, onRetryWithoutHost: (() -> Unit)? = null, onOpenKeys: (() -> Unit)? = null) {
     var details by remember { mutableStateOf(false) }
     val cancelled = view.category == dev.flak.ai.domain.FailureCategory.CANCELLED
     // The error card is a peer of the Tools menu cards: same compact panel radius, same neutral
@@ -1440,7 +1454,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(view.title, style = MaterialTheme.typography.titleSmall)
-                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (view.explanation.isNotBlank()) Text(view.explanation, style = MaterialTheme.typography.bodySmall, color = palette.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     // Who decided: FlaK itself, the provider, or the connection — never one shown as another.
                     if (!cancelled) Text(failureSourceLabel(view), Modifier.padding(top = 2.dp).testTag("failure-source"), style = MaterialTheme.typography.labelSmall, color = palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1462,6 +1476,7 @@ fun FailureCard(view: dev.flak.ai.domain.FailureView, onRetry: (() -> Unit)?, on
                 // no brief in 45 s) — the way out is a model for that description, not another generator.
                 if (onBriefModel != null && !cancelled && imageDetails?.optString("imageResponseOutcome") == "SCENE_NOT_PREPARED")
                     FailureAction(onBriefModel, stringResource(R.string.chat_photo_brief_model), "failure-brief-model")
+                if (onOpenKeys != null && failureNeedsKey(view.category)) FailureAction(onOpenKeys, stringResource(R.string.chat_open_keys), "failure-open-keys")
                 if (onChangeModel != null && !cancelled) FailureAction(onChangeModel, stringResource(if (view.operation == dev.flak.ai.domain.FailureOperation.IMAGE) R.string.chat_change_generator else R.string.chat_change_model), "failure-change-model")
                 if (!cancelled) FailureAction({ details = true }, stringResource(R.string.chat_details), "failure-details")
             }

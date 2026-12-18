@@ -1,3 +1,11 @@
+# FlaK 9.6.1
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **Clearer errors.** When a key is refused or its balance is used up, the error card has a «Check key» button that opens your providers. When a model refuses or does not answer, the card says what helps: rephrase the message or choose another model.
+- **A cleaner chat.** The «Prompt» button under photos is now hidden. Turn it on in Settings → Developer → «Prompt under photos».
+
 # FlaK 9.6.0
 
 > Your AI. Your rules. Your freedom.

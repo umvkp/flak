@@ -86,7 +86,7 @@ class AppUiTest {
         runBlocking {
             session.awaitRestored()
             session.open(null)
-            listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft", dev.flak.ai.domain.visual.ImagePresetState.KEY).forEach { prefs.set(it, "") }
+            listOf("theme", "currentConversation", "web", "reasoning", "displayName", "imageDraft", dev.flak.ai.domain.visual.ImagePresetState.KEY, dev.flak.ai.domain.proactive.ExperimentalFeature.PHOTO_PROMPT.key).forEach { prefs.set(it, "") }
             // Preferences survive Robolectric Activity scenarios within this class. A module
             // gate test must not disable media for the next, unrelated UI test.
             prefs.set("moduleAudio", "true")
@@ -2624,6 +2624,8 @@ class AppUiTest {
 
     @Test
     fun promptInspectorIsAThinCollapsedDisclosure() {
+        // Stage 4: the developer's switch (Settings → «Розробник») shows it; an ordinary user does not see it.
+        runBlocking { prefs.set(dev.flak.ai.domain.proactive.ExperimentalFeature.PHOTO_PROMPT.key, "true") }
         val image = runBlocking { File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "media/inspect.png").apply { parentFile!!.mkdirs(); writeBytes(tinyPng()) } }
         runBlocking {
             Fixtures.seedProvider(dao, prefs)

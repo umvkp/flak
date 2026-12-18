@@ -188,7 +188,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     val rememberAction: ((Message) -> Unit)? =
         if (state.ownerType == ConversationType.AGENT || state.ownerType == ConversationType.CHARACTER ||
             state.ownerType == ConversationType.MAIN && state.ordinaryMemory) vm::remember else null
-    val photoActions = remember(vm, callbacks) { PhotoActions(vm::retryPhoto, regenerate = vm::regeneratePhoto, changeModel = { m -> vm.beginGeneratorChange(m); callbacks.pickModel("photo") }, changeTextModel = { callbacks.pickModel("text") }, pickBriefModel = { callbacks.pickModel("photo_brief") }, useModel = vm::useSuggestedImageModel, alternative = vm::suggestAlternative, widerFraming = vm::retryWiderFraming, stopVideo = vm::stopOwnVideo, animate = { m -> vm.animatePhoto(m) }, retryWithoutHost = vm::retryWithoutHost) }
+    val photoActions = remember(vm, callbacks) { PhotoActions(vm::retryPhoto, regenerate = vm::regeneratePhoto, changeModel = { m -> vm.beginGeneratorChange(m); callbacks.pickModel("photo") }, changeTextModel = { callbacks.pickModel("text") }, pickBriefModel = { callbacks.pickModel("photo_brief") }, useModel = vm::useSuggestedImageModel, alternative = vm::suggestAlternative, widerFraming = vm::retryWiderFraming, stopVideo = vm::stopOwnVideo, animate = { m -> vm.animatePhoto(m) }, retryWithoutHost = vm::retryWithoutHost, openKeys = { callbacks.navigate("settings/providers") }) }
     val saveImage = remember(vm) { { value: String -> vm.saveImage(value); Unit } }
     val alternative by vm.alternative.collectAsStateWithLifecycle()
     alternative?.let { AlternativeDialog(it, onConfirm = vm::confirmAlternative, onDismiss = vm::dismissAlternative) }
@@ -199,6 +199,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
     val modelNames by vm.modelNames.collectAsStateWithLifecycle()
     val smoothKeyboard by vm.smoothKeyboard.collectAsStateWithLifecycle()
     val composeText by vm.composeText.collectAsStateWithLifecycle()
+    val showPhotoPrompt by vm.showPhotoPrompt.collectAsStateWithLifecycle()
     val readingMessageId by vm.readingMessageId.collectAsStateWithLifecycle()
     val voiceJobs by vm.voiceJobs.collectAsStateWithLifecycle()
     val feedbackAction = remember(vm) { { message: Message, value: String -> vm.feedback(message, value); Unit } }
@@ -225,6 +226,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         LocalReplyBubble provides (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.ROOM),
         LocalToolWorkShown provides (state.ownerType != ConversationType.CHARACTER && state.ownerType != ConversationType.ROOM),
         LocalComposeProse provides composeText,
+        LocalShowPhotoPrompt provides showPhotoPrompt,
         LocalModelOwnMark provides developmentAction.takeIf { state.ownerType == ConversationType.CHARACTER },
         LocalReadAloud provides readAloudAction,
         LocalReadingMessageId provides readingMessageId,

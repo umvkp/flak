@@ -300,7 +300,8 @@
     <string name="fail_network">%1$s network error</string>
     <string name="fail_network_body">The connection dropped during the request or the answer. Text already received is kept. Retry or go on with the conversation.</string>
     <string name="fail_timeout">%1$s is not responding</string>
-    <string name="fail_timeout_body">The wait timed out. Try again.</string>
+    <string name="fail_timeout_body">The wait timed out. Try again or choose another model.</string>
+    <string name="fail_blocked_answer_hint">Rephrase the message or choose another model.</string>
     <string name="fail_timeout_stream_body">The model sent no word for longer than allowed. Usually the provider is overloaded or the model is thinking for a long time. Try again or pick another model.</string>
     <string name="fail_timeout_stopped">The answer broke off</string>
     <string name="fail_timeout_stopped_body">The model stopped writing in the middle of the answer. What had arrived is kept. Try again or continue the conversation.</string>

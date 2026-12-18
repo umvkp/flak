@@ -33,7 +33,13 @@ enum class ExperimentalFeature(val key: String, @androidx.annotation.StringRes v
     COMPOSE_TEXT("exp.chat.composeText", R.string.exp_compose_text_title, R.string.exp_compose_text_description, defaultOn = true),
 
     /** Shared chats of several characters and the user (docs/CHARACTER_ROOM_DESIGN.md): the drawer offers «Нова кімната». */
-    CHARACTER_ROOMS("exp.rooms.enabled", R.string.exp_rooms_title, R.string.exp_rooms_description);
+    CHARACTER_ROOMS("exp.rooms.enabled", R.string.exp_rooms_title, R.string.exp_rooms_description),
+
+    /**
+     * Stage 4 (an ordinary user's chat): «Промпт ⌄» under each photo — the inspector of what the generator got — is a tool for
+     * whoever tunes prompts, not for everyone; off until turned on in Settings → «Розробник».
+     */
+    PHOTO_PROMPT("chat.photoPrompt.visible", R.string.dev_photo_prompt_visible, R.string.dev_photo_prompt_visible_hint);
 
     fun enabled(values: Map<String, String>) = values[key]?.let { it == "true" } ?: defaultOn
 }

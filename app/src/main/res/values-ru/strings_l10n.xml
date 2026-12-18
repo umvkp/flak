@@ -300,7 +300,8 @@
     <string name="fail_network">Сетевая ошибка %1$s</string>
     <string name="fail_network_body">Соединение прервалось во время запроса или ответа. Полученный текст сохранён, если он уже пришёл. Повторите или продолжите разговор.</string>
     <string name="fail_timeout">%1$s не отвечает</string>
-    <string name="fail_timeout_body">Время ожидания истекло. Попробуйте ещё раз.</string>
+    <string name="fail_timeout_body">Время ожидания истекло. Попробуйте ещё раз или выберите другую модель.</string>
+    <string name="fail_blocked_answer_hint">Перефразируйте сообщение или выберите другую модель.</string>
     <string name="fail_timeout_stream_body">Модель не прислала ни слова дольше, чем допустимо. Чаще всего провайдер перегружен или модель долго думает. Повторите или выберите другую модель.</string>
     <string name="fail_timeout_stopped">Ответ оборвался</string>
     <string name="fail_timeout_stopped_body">Модель перестала писать посреди ответа. То, что успело прийти, сохранено. Повторите или продолжите разговор.</string>

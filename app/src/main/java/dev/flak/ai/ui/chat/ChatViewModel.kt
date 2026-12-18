@@ -774,6 +774,10 @@ constructor(
     val composeText: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT.enabled(it) }
         .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, dev.flak.ai.domain.proactive.ExperimentalFeature.COMPOSE_TEXT.defaultOn)
 
+    /** ExperimentalFeature.PHOTO_PROMPT: «Промпт ⌄» under a photo (Settings → «Розробник»), off by default. */
+    val showPhotoPrompt: StateFlow<Boolean> = prefs.values.map { dev.flak.ai.domain.proactive.ExperimentalFeature.PHOTO_PROMPT.enabled(it) }
+        .distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val globalDefaults: StateFlow<GlobalDefaults> =
         prefs.values
             .map { s ->

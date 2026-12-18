@@ -17,6 +17,7 @@
     <string name="chat_new_chat_with_character">New chat with character</string>
     <string name="chat_actions">Chat actions</string>
     <string name="chat_change_model">Change model</string>
+    <string name="chat_open_keys">Check key</string>
     <string name="chat_model_details">Model details</string>
     <string name="chat_settings">Chat settings</string>
     <string name="chat_rename">Rename</string>

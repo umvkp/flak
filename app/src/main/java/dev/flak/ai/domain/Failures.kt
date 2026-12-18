@@ -334,6 +334,9 @@ object FailurePresenter {
                             append(": ")
                             append(reported ?: attribution.reason.ifBlank { t(R.string.fail_content_rules) })
                             if (adaptationTried) append(". ").append(t(R.string.fail_adaptation_refused))
+                            // A refused text reply says what helps, as the other cards do (Етап 4: a new user is not left at an
+                            // English provider message): another wording, or another model.
+                            else if (answer) append(if (endsWith('.')) " " else ". ").append(t(R.string.fail_blocked_answer_hint))
                         }
                 }
                 FailureCategory.UNSUPPORTED_PARAMETER ->

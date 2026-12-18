@@ -21,6 +21,7 @@
     <string name="chat_new_chat_with_character">Новий чат з персонажем</string>
     <string name="chat_actions">Дії з чатом</string>
     <string name="chat_change_model">Змінити модель</string>
+    <string name="chat_open_keys">Перевірити ключ</string>
     <string name="chat_model_details">Деталі моделі</string>
     <string name="chat_settings">Налаштування чату</string>
     <string name="chat_rename">Перейменувати</string>

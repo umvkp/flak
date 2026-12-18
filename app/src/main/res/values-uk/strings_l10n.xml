@@ -300,7 +300,8 @@
     <string name="fail_network">Мережева помилка %1$s</string>
     <string name="fail_network_body">З’єднання перервалося під час запиту або відповіді. Отриманий текст збережено, якщо він уже надійшов. Повторіть або продовжіть розмову.</string>
     <string name="fail_timeout">%1$s не відповідає</string>
-    <string name="fail_timeout_body">Час очікування вичерпано. Спробуйте ще раз.</string>
+    <string name="fail_timeout_body">Час очікування вичерпано. Спробуйте ще раз або оберіть іншу модель.</string>
+    <string name="fail_blocked_answer_hint">Перефразуйте повідомлення або оберіть іншу модель.</string>
     <string name="fail_timeout_stream_body">Модель не надіслала жодного слова довше, ніж дозволено. Найчастіше провайдер перевантажений або модель довго думає. Повторіть або виберіть іншу модель.</string>
     <string name="fail_timeout_stopped">Відповідь обірвалася</string>
     <string name="fail_timeout_stopped_body">Модель перестала писати посеред відповіді. Те, що встигло прийти, збережено. Повторіть або продовжіть розмову.</string>

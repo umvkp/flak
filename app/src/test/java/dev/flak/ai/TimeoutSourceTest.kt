@@ -49,7 +49,7 @@ class TimeoutSourceTest {
         assertEquals("Відповідь не встигла підготуватися", cards[2].title)
         assertEquals("Сцену фото не описано вчасно", cards[3].title)
         assertTrue(cards[3].explanation, cards[3].explanation.contains("генератор фото не запускався"))
-        assertEquals("a provider's own timeout keeps the old card", "Час очікування вичерпано. Спробуйте ще раз.", cards[4].explanation)
+        assertEquals("a provider's own timeout keeps the old card, with a way out", "Час очікування вичерпано. Спробуйте ще раз або оберіть іншу модель.", cards[4].explanation)
     }
 
     @Test

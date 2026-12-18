@@ -1393,6 +1393,13 @@ private fun DeveloperSection(vm: SettingsViewModel) {
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DiagnosticsSection(vm, stringResource(R.string.about_diagnostics))
+        // In every build: the prompt under a photo is the developer's tool, off for an ordinary user (stage 4).
+        val values by vm.settings.collectAsStateWithLifecycle()
+        val photoPrompt = dev.flak.ai.domain.proactive.ExperimentalFeature.PHOTO_PROMPT
+        SettingsGroup {
+            SettingsSwitch(stringResource(photoPrompt.titleRes), stringResource(photoPrompt.descriptionRes), photoPrompt.enabled(values),
+                modifier = Modifier.testTag("dev-photo-prompt")) { on -> vm.set(photoPrompt.key, on.toString()) }
+        }
         if (diagnosticsAllowed) {
             // In-memory switches only (both logs are already process-lifetime, capped, in-memory
             // state that a restart clears regardless) — a quick way to pause collection mid-session
