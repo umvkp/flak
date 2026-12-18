@@ -26,6 +26,9 @@ class SceneCarryTest {
         assertFalse("no copy of a copy", SceneCarry.mayCarry(false, true, ShotRelation.SAME_SHOT, chained))
         assertFalse("no copy of a copy", SceneCarry.mayCarry(false, true, ShotRelation.ANOTHER_ANGLE, chained))
         assertTrue("an old snapshot with no record", SceneCarry.mayCarry(false, true, ShotRelation.SAME_SHOT, null))
+        assertTrue("«повтори позу» asks for those pixels", SceneCarry.mayCarry(false, true, ShotRelation.SAME_SHOT, chained, asked = true))
+        assertTrue("«інший ракурс» asks for them too", SceneCarry.mayCarry(false, true, ShotRelation.ANOTHER_ANGLE, chained, asked = true))
+        assertFalse("asked words never carry another frame", SceneCarry.mayCarry(false, true, ShotRelation.ANOTHER_FRAME, clean, asked = true))
     }
 
     @Test fun aPhotoTheUserPickedOrAsksToChangeIsAlwaysItsBase() {

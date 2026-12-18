@@ -54,11 +54,12 @@ class QualityCoreTest {
         }
     }
 
+    /** The labelled layout keeps its skin line, at least in its approved short form (IMG-133), whatever the budget. */
     @Test fun theLabelledSkinLineIsNeverRewrittenShorter() {
         val skin = PhotoRealismProfile.skinFor(freckles = false)
         val prompt = "Subject: Ann.\nCurrent request: a photo at home.\nSkin and anatomy: $skin\nLight: " + "soft generic realism commentary ".repeat(80)
         val sent = ImagePromptBudget.prepare(prompt, ModelInfo.parse(JSONObject().put("id", "vendor/model").put("max_prompt_length", 900)))
-        assertTrue(sent, sent.contains(PhotoRealismProfile.NATURAL_SKIN.trimEnd(' ', ';')))
+        assertTrue(sent, sent.contains("authentic unretouched skin for her age with real fine pores"))
         assertTrue(sent, sent.length <= 900)
     }
 

@@ -1977,7 +1977,8 @@ constructor(
             selection.explicit ||
                 !switchingFromClothedToUndressed && !rejectedOrReplacedOutfit && ImageIntent.of(state.lastIntent).isCharacter &&
                 dev.flak.ai.domain.photo.SceneCarry.mayCarry(false, continueScene,
-                    if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT) ShotRelation.EDIT else shotRelation, referentReferences)
+                    if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT) ShotRelation.EDIT else shotRelation, referentReferences,
+                    asked = ShotCommands.of(userText).isNotEmpty() || MultimodalIntentRouter.continues(userText))
         }
         if (supporting.isNotEmpty()) {
             val imageTarget = models.requireImage(scope, edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT, frozen = imageRoute)

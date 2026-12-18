@@ -16,9 +16,9 @@ object QualityCore {
         PhotoPromptAssembler.SEEDREAM_CAMERA,
         PhotoPromptAssembler.CORE_SKIN,
         PhotoPromptAssembler.CORE_SKIN_FRECKLED,
-        PhotoRealismProfile.NATURAL_SKIN.trimEnd(' ', ';'),
-        PhotoRealismProfile.FRECKLED_SKIN.trimEnd(' ', ';'),
     ).sortedByDescending { it.length }
+    // The labelled layout's skin line (PhotoRealismProfile.NATURAL_SKIN) is not here: for an editor of 1 500 characters it is said in its
+    // approved short form («authentic unretouched skin for her age with real fine pores», IMG-133) — whole, it made the photo refused.
 
     private fun token(i: Int) = "QUALITYCORE$i"
 
