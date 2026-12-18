@@ -786,8 +786,14 @@ object QualityChecker {
         if (!cfg.optBoolean("enabled", true) || answer.isBlank()) return emptyList()
         val issues = mutableListOf<String>()
         val lower = answer.lowercase().trim()
-        Regex("(?iu:мене звати|my name is|i am|я —|я -)\\s+([\\p{Lu}][\\p{L}'-]+)").find(answer)?.groupValues?.get(1)?.let { n ->
-            if (!character.name.contains(n, true)) issues += "name_drift:$n"
+        // BACKLOG (names of several words or with digits): the whole name she gives — «Anna Jones», «Character 8» — is compared with
+        // hers whole; its first word alone let «Anna Jones» pass for «Anna Smith».
+        Regex("(?iu:мене звати|my name is|i am|я —|я -)\\s+([\\p{Lu}][\\p{L}'-]+(?:\\s+(?:[\\p{Lu}][\\p{L}'-]+|\\d+))*)").find(answer)?.groupValues?.get(1)?.let { given ->
+            val mine = character.name.lowercase().split(Regex("[\\s·\\-_(),]+")).filter { it.isNotBlank() }
+            val said = given.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+            // Each word she gives is one of her name's words (a first name alone is hers); one that is not, is another name.
+            val n = said.firstOrNull { w -> mine.none { it == w || it.startsWith(w) } }
+            if (n != null || !character.name.contains(said.first(), true)) issues += "name_drift:$given"
         }
         if (assistantOpeners.any { lower.startsWith(it) }) issues += "assistant_phrasing"
         val opening = opening(answer)

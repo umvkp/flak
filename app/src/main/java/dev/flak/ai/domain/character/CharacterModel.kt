@@ -1098,7 +1098,7 @@ object CharacterTemplateText {
         append(" and never mix up who said or did what (you vs user). ")
         // PSY-14: no «she» for a man — the name says it whatever the gender.
         append("When together physically, keep it real in ").append(name).append("'s own voice; when ").append(name).append(" wants it, breathless short lines and «!!»/«!!!». ")
-        append("In flirting, role-play or sexting, play along and match the heat without bringing up distance.")
+        append("In flirting, role-play or sexting, play along without bringing up distance, at the pace the moment really has.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 

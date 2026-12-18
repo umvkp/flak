@@ -59,6 +59,25 @@ internal enum class EvalPromptStyle(val id: String) {
     PHONE_NATURAL("phone_natural"),
 }
 
+/**
+ * RR-16 / INV-E01: one slow generator never eats the whole eval. Each model gets [perModelMs] of wall time; past it, its remaining
+ * items are skipped and the next model starts (d9361c98 and PR #26: a slow model ran the 45-minute job out).
+ */
+internal class EvalTimeGuard(val perModelMs: Long, private val clock: () -> Long = System::currentTimeMillis) {
+    private val started = mutableMapOf<String, Long>()
+
+    @Synchronized
+    fun mayRun(model: String): Boolean {
+        val at = started.getOrPut(model) { clock() }
+        return clock() - at < perModelMs
+    }
+
+    companion object {
+        /** EVAL_MODEL_MINUTES, 7 by default: five generators fit the 45-minute job with room for the judge and the report. */
+        fun fromEnv(): EvalTimeGuard = EvalTimeGuard(((System.getenv("EVAL_MODEL_MINUTES")?.toDoubleOrNull() ?: 7.0) * 60_000).toLong())
+    }
+}
+
 internal class EvalBudgetGuard(val limitUsd: Double) {
     @Synchronized
     fun canAfford(estimatedNextUsd: Double): Boolean = spentUsd + estimatedNextUsd <= limitUsd + 1e-9
@@ -521,11 +540,16 @@ class ImageGeneratorEvalCapture {
         var generatedOkCount = 0
         var judgedOkCount = 0
 
+        val timeGuard = EvalTimeGuard.fromEnv()
         loop@ for (gen in generators) {
             val info = modelInfos.getValue(gen.id)
-            for (scene in ImageGeneratorEvalPrompts.SCENES) {
+            model@ for (scene in ImageGeneratorEvalPrompts.SCENES) {
                 for (style in EvalPromptStyle.entries) {
                     itemIdx++
+                    if (!timeGuard.mayRun(gen.id)) {
+                        progress("[eval] model_time_limit model=${gen.id} item=$itemIdx/$totalPlanned: its other items are skipped")
+                        break@model
+                    }
                     val estimatedStep = gen.fallbackCostUsd + judgeFallbackCost
                     if (!budget.canAfford(estimatedStep)) {
                         budgetStopped = true

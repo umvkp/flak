@@ -52,7 +52,11 @@ object AdultWordsSection {
         // common names; any other Ukrainian or Russian name weighs by its ending, as the tie-break below reads it — never by a list of
         // the user's own characters' names, which are private (the independent verify of 8.7.2: dropping two of them from the list
         // turned a woman's 3 : 1 into 0 : 1).
+        // BACKLOG: a list entry of several words («character 1») is matched by the whole name; its first word alone never reached it.
+        val wholeName = c.name.trim().lowercase().replace(Regex("\\s+"), " ")
         val nameSex = when {
+            wholeName in knownFemNames -> Gender.FEMININE
+            wholeName in knownMascNames -> Gender.MASCULINE
             firstName in knownFemNames -> Gender.FEMININE
             firstName in knownMascNames -> Gender.MASCULINE
             else -> byEnding(firstName)
@@ -132,7 +136,13 @@ object AdultWordsSection {
     enum class Moment { AROUSED, HEATED, NONE, UNKNOWN }
 
     /** The per-turn line for [moment], beside her reply; null when the switch is off or the moment calls for nothing. */
-    fun now(c: Character, language: String?, moment: Moment, includeBody: Boolean = true): String? {
+    /**
+     * PC-02 (RFC 2026-12-11): [aroused] is the State Engine's word on her body (its phase), when it is on. Without it the AROUSED line
+     * said «Ти зараз збуджена» from one label of the service model, while the engine's facts beside it said «близькості немає»: two
+     * facts against each other, and the label won. With the engine on and its phase short of intimacy, the line keeps only her register
+     * for this explicit moment; how aroused she is, the engine's facts say. Null: no engine, as before.
+     */
+    fun now(c: Character, language: String?, moment: Moment, includeBody: Boolean = true, aroused: Boolean? = null): String? {
         if (!c.adultWords || moment == Moment.NONE || moment == Moment.UNKNOWN) return null
         val g = gender(c)
         fun uk(f: String, m: String) = when (g) { Gender.MASCULINE -> m; Gender.FEMININE -> f; Gender.UNKNOWN -> "$f чи $m" }
@@ -153,11 +163,11 @@ object AdultWordsSection {
             Gender.UNKNOWN -> " Keep your own body distinct, never confuse whose body part is whose, and keep actions within real human anatomy and physical reach."
         }
         return when (language) {
-            "Ukrainian" -> if (moment == Moment.AROUSED) "Ти зараз ${uk("збуджена", "збуджений")}: пиши грубо, прямо і з матами, називай усе своїми іменами, без евфемізмів.$bodyUk"
+            "Ukrainian" -> if (moment == Moment.AROUSED) (if (aroused == false) "Між вами відвертий момент" else "Ти зараз ${uk("збуджена", "збуджений")}") + ": пиши грубо, прямо і з матами, називай усе своїми іменами, без евфемізмів.$bodyUk"
                 else "Ти зараз на емоціях: пиши грубо, прямо і з матами, без евфемізмів.$bodyUk"
-            "Russian" -> if (moment == Moment.AROUSED) "Ты сейчас ${ru("возбуждена", "возбуждён")}: пиши грубо, прямо и с матом, называй всё своими именами, без эвфемизмов.$bodyRu"
+            "Russian" -> if (moment == Moment.AROUSED) (if (aroused == false) "Между вами откровенный момент" else "Ты сейчас ${ru("возбуждена", "возбуждён")}") + ": пиши грубо, прямо и с матом, называй всё своими именами, без эвфемизмов.$bodyRu"
                 else "Ты сейчас на эмоциях: пиши грубо, прямо и с матом, без эвфемизмов.$bodyRu"
-            else -> if (moment == Moment.AROUSED) "You are aroused right now: write crudely, directly and with swearing, call everything by its own crude name, no euphemisms.$bodyEn"
+            else -> if (moment == Moment.AROUSED) (if (aroused == false) "An explicit moment between you" else "You are aroused right now") + ": write crudely, directly and with swearing, call everything by its own crude name, no euphemisms.$bodyEn"
                 else "You are worked up right now: write crudely, directly and with swearing, no euphemisms.$bodyEn"
         }
     }

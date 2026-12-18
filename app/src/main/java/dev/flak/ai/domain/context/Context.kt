@@ -784,11 +784,14 @@ class CharacterContextProvider @Inject constructor(
                     val speechDialogue = ConversationLanguage.detect(listOf(request.query))
                     val speechCharLang = ConversationLanguage.characterLanguage(c, savedProfile, listOfNotNull(cover, aim, known))
                     val speechLang = speechPinned ?: speechDialogue ?: speechCharLang.takeUnless { ConversationLanguage.isLatinTurn(request.query) }
-                    dev.flak.ai.domain.character.AdultWordsSection.now(c, speechLang, shownSpeechMoment, includeBody = !emittedBody)
-                        ?.let { append("\n").append(it) }
                     // CHR-41: how long the physical intimacy has really lasted, as a fact of this turn beside her reply (her pace is hers).
                     // Refactor stage 3.4: with the State Engine's experiment on, its facts (time, sleep, intimacy, a hurt) stand in for the clock.
                     val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
+                    // PC-02: whether she is aroused is the engine's phase, never one label (AdultWordsSection.now).
+                    val engineAroused = engineState?.let { it.phase in setOf(dev.flak.ai.domain.character.state.Phase.INTIMATE,
+                        dev.flak.ai.domain.character.state.Phase.PLATEAU, dev.flak.ai.domain.character.state.Phase.PEAK) }
+                    dev.flak.ai.domain.character.AdultWordsSection.now(c, speechLang, shownSpeechMoment, includeBody = !emittedBody, aroused = engineAroused)
+                        ?.let { append("\n").append(it) }
                     // When the lines say an intimacy goes on (the clock), the clock says what is between them and the engine the rest.
                     val since = if (person && scope.conversation.kind != ConversationType.ROOM) request.intimateSinceAsync?.invoke() else null
                     if (engineState != null)

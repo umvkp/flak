@@ -114,7 +114,7 @@ class IntimacyClockTest {
         val (request, answer) = turn(false, scene, "Ще")
         val all = request.getJSONArray("messages").toString()
         assertTrue(all, all.contains("Близькість між вами триває вже 2 хв"))
-        assertFalse("never «ти зараз збуджена» without Adult words: $all", all.contains("збуджена:") || all.contains("Ти зараз збуджена"))
+        assertFalse("never «ти зараз збуджена» without Adult words: $all", all.contains("збуджена:") || all.contains("пиши грубо, прямо і з матами, називай"))
         val stages = JSONObject(answer.meta).getJSONObject("contextSubstagesMs")
         assertTrue(stages.optLong("intimateSince") > 0L)
         assertFalse("no speech moment recorded (CHR-24/25 quarantine stays as it was)", stages.has("speechMoment"))

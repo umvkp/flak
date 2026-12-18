@@ -35,6 +35,9 @@ class MentionsTest {
         assertEquals(all.size, Mentions.suggestions("@", all).size)
         assertTrue("an e-mail is not a mention", Mentions.suggestions("a@re", all).isEmpty())
         assertTrue("a finished name stops suggesting", Mentions.suggestions("@Researcher ", all).isEmpty())
+        // BACKLOG: the space inside a name of two words keeps the list open.
+        assertEquals(listOf("Марина Ковальчук"), Mentions.suggestions("Привіт @Марина ", all).map { it.name })
+        assertTrue(Mentions.suggestions("@Марина  ", all).isEmpty())
         assertTrue(Mentions.suggestions("рядок\n", all).isEmpty())
         assertEquals("Привіт @Марина Ковальчук ", Mentions.complete("Привіт @мар", "Марина Ковальчук"))
     }

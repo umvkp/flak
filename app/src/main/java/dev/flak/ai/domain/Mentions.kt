@@ -62,7 +62,9 @@ object Mentions {
         val at = draft.lastIndexOf('@')
         if (at < 0 || (at > 0 && !draft[at - 1].isWhitespace())) return null
         val token = draft.substring(at + 1)
-        return token.takeIf { it.length <= 40 && '\n' !in it && !it.endsWith(' ') }
+        // BACKLOG (names of several words): the space inside «@Anna Maria» keeps the list open; a name already whole and a space after
+        // it match nothing (suggestions), and two spaces or a space first end it.
+        return token.takeIf { it.length <= 40 && '\n' !in it && !it.endsWith("  ") && !it.startsWith(' ') }
     }
 
     /** Names that complete what is being typed; nothing once a full name is followed by a space. */

@@ -186,7 +186,7 @@ class CharacterIntimacyDynamicsTest {
             val req = sendTurn(conv, "Давай швидко потрахаємося")
             val momentReq = requests.first(::isMoment)
             assertTrue("$tag should pass brake hint to speechMoment prompt", momentReq.contains("Current state before this turn:"))
-            assertFalse("$tag must suppress automatic arousal command", req.toString().contains("Ти зараз збуджена"))
+            assertFalse("$tag must suppress automatic arousal command", req.toString().contains("пиши грубо, прямо і з матами, називай"))
             val reply = dao.recentHistory(conv.id, 10).last { it.role == "assistant" }
             assertNotEquals("AROUSED", JSONObject(reply.meta).getJSONObject("contextSubstagesMs").getString("speechMoment"))
         }
@@ -209,7 +209,7 @@ class CharacterIntimacyDynamicsTest {
         val calmConv = Conversation.character(calmChar).copy(modelOverride = "or|" + model.id).also { dao.save(it) }
         momentAnswer = "AROUSED"
         val calmReq = sendTurn(calmConv, "Хочу тебе так сильно")
-        assertTrue(calmReq.toString().contains("Ти зараз збуджена:"))
+        assertTrue(calmReq.toString().contains("пиши грубо, прямо і з матами, називай"))
     }
 
     @Test fun groundedDeclineAndSlowPacePersistAcrossTurnsInsteadOfErasingIntoDeclinedReplies() = runBlocking {
@@ -261,7 +261,7 @@ class CharacterIntimacyDynamicsTest {
         extractionAnswer = """{"memories":[]}"""
         val turn2 = sendTurn(conv, "Та ну перестань, я вже завівся")
         val allTurn2 = turn2.getJSONArray("messages").toString()
-        assertFalse("persisted slow_pace/dampened must block auto-arousal command", allTurn2.contains("Ти зараз збуджена"))
+        assertFalse("persisted slow_pace/dampened must block auto-arousal command", allTurn2.contains("пиши грубо, прямо і з матами, називай"))
         assertTrue("slow warmth preference persists in per-turn state", allTurn2.contains("preferring slow warmth first"))
     }
 
@@ -464,7 +464,7 @@ class CharacterIntimacyDynamicsTest {
         // Under cross-chat isolation in morningChat, baselineEnergy clamps energy=0.20 (<0.25) with stress=0.70 -> inhibited,
         // AND slow_pace/stirring from nightChat are stripped so slow_pace wording is NOT falsely carried across chats.
         assertFalse("transient slow_pace from nightChat must not enter morningChat moment hint", momentPrompt.contains("wanting slow warmth"))
-        val hasArousedPrompt = req.toString().contains("Ти зараз збуджена:")
+        val hasArousedPrompt = req.toString().contains("пиши грубо, прямо і з матами, називай")
         val recordedMoment = JSONObject(dao.recentHistory(morningChat.id, 10).last { it.role == "assistant" }.meta)
             .getJSONObject("contextSubstagesMs").getString("speechMoment")
         assertEquals("recorded speechMoment meta must stay 100% synchronized with AdultWordsSection.now", hasArousedPrompt, recordedMoment == "AROUSED")
@@ -492,7 +492,7 @@ class CharacterIntimacyDynamicsTest {
         val aiReq = sendTurn(aiConv, "Запам'ятай: ти цифровий асистент, який допомагає з текстами.")
         assertTrue("speechMoment is skipped for AI characters", requests.none(::isMoment))
         assertFalse("no human desire/readiness in AI prompt", aiReq.toString().contains("desire:") || aiReq.toString().contains("readiness for closeness"))
-        assertFalse("no human arousal command in AI prompt", aiReq.toString().contains("Ти зараз збуджена"))
+        assertFalse("no human arousal command in AI prompt", aiReq.toString().contains("пиши грубо, прямо і з матами, називай"))
         assertTrue("AI extraction must run on cue", requests.any(::isExtraction))
         val aiExtPrompt = JSONObject(requests.first(::isExtraction)).getJSONArray("messages").getJSONObject(0).getString("content")
         assertFalse("extractor must not ask human desire/willingness for AI characters", aiExtPrompt.contains("Separate desire"))

@@ -394,6 +394,12 @@ object MultimodalIntentRouter {
      * own. Only a turn with a picture verb needs it; «Привіт, як минув день?» stays the ordinary line it was.
      */
     private fun questionAfterAddress(t: String, characterName: String? = null): Boolean {
+        // BACKLOG: a name of several words («Anna Maria, ти де?») is the address whole.
+        val full = characterName?.trim().orEmpty()
+        if (full.contains(' ') && t.length > full.length && t.startsWith(full, ignoreCase = true) && !t[full.length].isLetterOrDigit()) {
+            val rest = t.substring(full.length).trimStart(',', '!', ' ')
+            return rest.isNotEmpty() && question.containsMatchIn(rest) && !create.containsMatchIn(rest.substringBefore(' '))
+        }
         val first = t.substringBefore(' ').trimEnd(',', '!')
         if (first.isEmpty() || first.length == t.length || !MediaAuthorization.isAddress(first, characterName)) return false
         val rest = t.substringAfter(' ').trimStart()
@@ -789,7 +795,11 @@ object MultimodalIntentRouter {
             val name = ctx.characterName.orEmpty().lowercase()
             // «фото в парку», «Character 2, селфі з кавою»: the request opens with the picture noun.
             // Leading connectives and the address do not count: «а тепер фото на кухні», «Галь, ну фото з моря».
-            val lead = words.dropWhile { w -> w.lowercase().let { it in LEAD_WORDS || name.isNotBlank() && it.startsWith(name.take(3)) } }
+            // BACKLOG (names of several words or with digits): «Character 2 фото», «Anna Maria, селфі» — every word of her name is the
+            // address, the digit too; the first three letters of the whole name stopped at its second word.
+            val nameWords = name.split(Regex("[\\s·\\-_(),]+")).filter { it.isNotBlank() }
+            val lead = words.dropWhile { w -> w.lowercase().let { lw -> lw in LEAD_WORDS ||
+                nameWords.any { n -> lw == n || n.length >= 3 && lw.startsWith(n.take(3)) } } }
             val opensWithNoun = lead.firstOrNull()?.let { visualNoun.containsMatchIn(it) } == true
             // A question about a photo already taken — who took it, did someone take it — is talk about that photo: «Тебе хтось
             // фоткав» (three words, «фоткав» read as the picture noun) started a new paid photo (Pixel 10, 6.0.0-rc.2, 10:55).

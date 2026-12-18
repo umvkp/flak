@@ -123,7 +123,7 @@ class CharacterAntiSexualizationTest {
             assertFalse("No male anatomy/genitalia tokens on neutral talk", serialized.contains("male anatomy", ignoreCase = true) || serialized.contains("genitalia", ignoreCase = true))
             assertFalse("No spontaneous desire pitch on neutral talk", serialized.contains("Desire can spark on its own"))
             assertFalse("No unprompted flirtation nudge on neutral talk", serialized.contains("initiate flirtation"))
-            assertFalse("No arousal command on NONE moment", serialized.contains("Ти зараз збуджена"))
+            assertFalse("No arousal command on NONE moment", serialized.contains("пиши грубо, прямо і з матами, називай"))
             assertFalse("No unprompted bodyReminder on NONE moment", serialized.contains("Your body is female (woman); never give yourself"))
             assertFalse("No unsolicited photo flirting instruction", serialized.contains("say what you look like or what you are wearing right now"))
             assertTrue("Grounded ordinary talk anchor present", serialized.contains("Ordinary everyday conversation with a partner stays natural and grounded"))
@@ -213,7 +213,7 @@ class CharacterAntiSexualizationTest {
 
         momentAnswer = "AROUSED"
         val req = sendTurn(conv, "Давай знімемо все просто зараз, хочу відчувати тебе всю").toString()
-        assertTrue("AROUSED line fires in genuine mutual intimacy", req.contains("Ти зараз збуджена: пиши грубо, прямо і з матами"))
+        assertTrue("AROUSED line fires in genuine mutual intimacy", req.contains("пиши грубо, прямо і з матами, називай"))
         assertTrue("Female anatomical disambiguation fires during AROUSED moment", req.contains("груди, піхва, клітор — твої"))
         assertFalse("Never duplicates bodyReminder when now() already emits anatomy", req.contains("Your body is female (woman); never give yourself"))
     }

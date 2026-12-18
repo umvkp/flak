@@ -520,7 +520,8 @@ class AlternativeFlowTest {
         val (c, failed) = refusedInPlace("Couple on a London rooftop at night, both undressed, REFUSED")
         val vm = vm()
         val seen = java.util.concurrent.CopyOnWriteArrayList<ChatViewModel.Alternative?>()
-        vm.viewModelScope.launch { vm.alternative.collect { seen += it } }
+        // Unconfined: the collector runs inside each set, so a short-lived «Sending» is never conflated away under CI load (BACKLOG).
+        vm.viewModelScope.launch(kotlinx.coroutines.Dispatchers.Unconfined) { vm.alternative.collect { seen += it } }
         suggestion = "Couple on a London rooftop at night, a blanket around them"
         vm.suggestAlternative(failed)
         vm.waitFor { it is ChatViewModel.Alternative.Ready }

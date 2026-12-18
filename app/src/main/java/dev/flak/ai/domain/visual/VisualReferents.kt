@@ -91,7 +91,7 @@ object ImageReferentResolver {
      * («будь ласка», «ну», «давай»). Anchoring the verb at the very start made «Галь, скинь фото в
      * маєчці» a pointer into history, and FlaK stopped on an ambiguous referent.
      */
-    private const val LEAD = "^\\s*(?:[\\p{L}'’]+(?:\\s+[\\p{L}'’]+){0,2}\\s*[,!]\\s*)*(?:(?:будь\\s+ласка|пожалуйста|please|ну|давай|а)\\s*,?\\s+)*"
+    private const val LEAD = "^\\s*(?:[\\p{L}\\p{N}'’]+(?:\\s+[\\p{L}\\p{N}'’]+){0,2}\\s*[,!]\\s*)*(?:(?:будь\\s+ласка|пожалуйста|please|ну|давай|а)\\s*,?\\s+)*"
 
     /**
      * A request for a new image, wherever its verb stands: «Character 2 зроби фото…» (an address without a

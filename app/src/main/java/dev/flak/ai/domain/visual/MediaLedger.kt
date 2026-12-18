@@ -136,10 +136,11 @@ object MediaAuthorization {
     /** A form of the character's own name («Анюш», «Анюнь», «Character 1» for Character 1) or a term of endearment. */
     fun isAddress(word: String, characterName: String?): Boolean {
         if (word in CharacterIntentDecisionPolicy.endearments) return true
+        // BACKLOG: a short or numbered part of her name («Bot 2», «Li») is the address when the word is that part whole.
         return words(characterName.orEmpty()).any { name ->
             val stem = name.take(minOf(3, name.length - 1).coerceAtLeast(2))
             name.length >= 3 && word.startsWith(stem)
-        }
+        } || characterName.orEmpty().lowercase().split(Regex("[\\s·\\-_(),]+")).any { it.isNotBlank() && it == word.lowercase() }
     }
 
     /**

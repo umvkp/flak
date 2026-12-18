@@ -142,8 +142,8 @@ class AdultWordsTest {
         moment = "AROUSED"
         val hot = turn(true, "Я тебе хочу просто зараз", she).first.getJSONArray("messages").toString()
         assertTrue("the service call was made: $momentAsks", momentAsks > 0)
-        assertTrue(hot, hot.contains("Ти зараз збуджена: пиши грубо, прямо і з матами, називай усе своїми іменами, без евфемізмів."))
-        assertTrue("beside her reply, after how she speaks", hot.indexOf("Ти зараз збуджена") > hot.indexOf("How Ember speaks"))
+        assertTrue(hot, hot.contains("пиши грубо, прямо і з матами, називай усе своїми іменами, без евфемізмів."))
+        assertTrue("beside her reply, after how she speaks", hot.indexOf("пиши грубо, прямо і з матами, називай") > hot.indexOf("How Ember speaks"))
         moment = "HEATED"
         assertTrue(turn(true, "Ти знову запізнилась!", she).first.getJSONArray("messages").toString().contains("Ти зараз на емоціях: пиши грубо"))
         moment = "NONE"

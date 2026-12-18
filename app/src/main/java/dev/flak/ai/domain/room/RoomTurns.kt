@@ -73,13 +73,43 @@ object RoomTurns {
         return lines.lastOrNull { l -> fits.any { it.id == roomSpeaker(l)?.first } }?.let { roomSpeaker(it)?.first }
     }
 
+    /**
+     * BACKLOG (names of several words or with digits): «Character 2», «Anna Maria», «Bot1». A word alone stopped at the space or the
+     * digit, so «@Character 2» named whoever's name starts with «Character», and «Character 1» never matched itself. Such a name is found
+     * whole first, the longest first («Character 1 · копія» before «Character 1»); its span is then out of the word-by-word reading.
+     */
+    private fun whole(text: String, members: List<Character>): List<Triple<IntRange, String, Boolean>> {
+        val found = mutableListOf<Triple<IntRange, String, Boolean>>()
+        members.filter { m -> m.name.trim().let { it.length >= 2 && (it.any(Char::isWhitespace) || it.any(Char::isDigit)) } }
+            .sortedByDescending { it.name.trim().length }
+            .forEach { m ->
+                Regex("(?iu)(?<![\\p{L}\\p{N}])" + Regex.escape(m.name.trim()) + "(?![\\p{L}\\p{N}])").findAll(text).forEach { hit ->
+                    if (found.none { it.first.first <= hit.range.last && hit.range.first <= it.first.last })
+                        found += Triple(hit.range, m.id, hit.range.first > 0 && text[hit.range.first - 1] == '@')
+                }
+            }
+        return found.sortedBy { it.first.first }
+    }
+
+    /** [text] with the [spans] blanked, so a word inside a whole name is not read again. */
+    private fun masked(text: String, spans: List<IntRange>): String =
+        if (spans.isEmpty()) text else buildString { text.forEachIndexed { i, c -> append(if (spans.any { i in it }) ' ' else c) } }
+
     /** The members [text] tags with «@», in the order it names them, each once. */
-    fun tagged(text: String, members: List<Character>, lines: List<Message> = emptyList()): List<String> =
-        tag.findAll(text).mapNotNull { m -> one(m.groupValues[1], members, lines) }.distinct().toList()
+    fun tagged(text: String, members: List<Character>, lines: List<Message> = emptyList()): List<String> {
+        val wholes = whole(text, members)
+        val rest = masked(text, wholes.map { it.first })
+        val byTag = tag.findAll(rest).mapNotNull { m -> one(m.groupValues[1], members, lines)?.let { m.range.first to it } }
+        return (wholes.filter { it.third }.map { it.first.first to it.second } + byTag).sortedBy { it.first }.map { it.second }.distinct()
+    }
 
     /** The members a line tags or names, tags first, in the order it names them, never its own speaker. */
     fun named(text: String, speakerId: String?, members: List<Character>, lines: List<Message> = emptyList()): List<String> {
-        val byName = word.findAll(text).mapNotNull { w -> one(w.value, members.filter { it.id != speakerId }, lines) }.toList()
+        val others = members.filter { it.id != speakerId }
+        val wholes = whole(text, others)
+        val rest = masked(text, wholes.map { it.first })
+        val byName = (wholes.filterNot { it.third }.map { it.first.first to it.second } +
+            word.findAll(rest).mapNotNull { w -> one(w.value, others, lines)?.let { w.range.first to it } }).sortedBy { it.first }.map { it.second }
         return (tagged(text, members, lines) + byName).filter { it != speakerId }.distinct()
     }
 

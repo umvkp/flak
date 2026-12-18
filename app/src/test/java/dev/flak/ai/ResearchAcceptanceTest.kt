@@ -17,6 +17,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -146,6 +148,9 @@ class ResearchAcceptanceTest {
             withTimeout(60_000) { reachedStop.await() }
             first.cancel()
             runCatching { first.await() }
+            // BACKLOG (flaky): a read in flight puts its source back after the stop on its own coroutine; the test waits for that
+            // cleanup (at most 10 s) instead of racing it.
+            withTimeoutOrNull(10_000) { while (rdao.sources(r.id).any { it.status == SourceStatus.FETCHING.name }) delay(20) }
         }
         val readBefore = rdao.sources(r.id).filter { it.status == SourceStatus.READ.name }.map { it.canonicalUrl }.toSet()
         assertTrue("some sources were read before the stop: ${readBefore.size}", readBefore.isNotEmpty())
