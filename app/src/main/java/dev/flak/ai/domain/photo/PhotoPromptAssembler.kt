@@ -40,7 +40,9 @@ object PhotoPromptAssembler {
     internal const val DEFAULT_CANDID_EXPRESSION_FALLBACK =
         "candid unposed expression for this moment, natural gaze and relaxed mouth"
 
-    fun render(spec: PhotoShotSpec): String {
+    fun render(briefSpec: PhotoShotSpec): String {
+        // A face-down pose seen from behind keeps her head within a real neck's reach (NeckReach, the owner 2026-12-17).
+        val spec = NeckReach.apply(briefSpec)
         val environment = spec.request.type == "ENVIRONMENT"
         val mirror = spec.request.type == "MIRROR" || isMirrorShot(spec.cast?.composition.orEmpty())
         val frontCamera = spec.request.capture == PhotoCapture.SELFIE && !mirror

@@ -21,11 +21,11 @@ object PoseEngine {
         KNEELING("kneeling on the bed, sitting back on the heels", BED),
         SITTING_FLOOR("sitting on the floor with the knees drawn up, back against the furniture", HOME),
         PERCHED("perched on the edge of the windowsill or counter, one foot on the floor", PERCH),
-        SITTING("sitting sideways on the seat, one leg crossed over the other", SEAT),
+        SITTING("sitting back comfortably on the seat, legs relaxed", SEAT),
         WALKING("caught mid-step, the body turned slightly toward the camera", WALK),
         LEANING("leaning one shoulder against the wall beside, body relaxed", null),
         TURNED("half-turned away from the camera, looking back over the shoulder", null),
-        STANDING("standing relaxed with the weight on one leg, hips slightly angled", null),
+        STANDING("standing relaxed with the weight on one leg", null),
     }
 
     private const val P = "(?iu)"
@@ -68,6 +68,15 @@ object PoseEngine {
         "\\b(back|behind|rear|butt|bum|ass)\\b|(?<!\\p{L})(ззаду|зі\\s+спини|спин[аиуоіею]|сідниц|поп[аиуоік]|задок|" +
         "поз[аиуоіею](?!\\p{L})|стоя|стоячи|сто[їя]ш|сид[иія]ш?(?!\\p{L})|сидячи|сидя|лежа(?!\\p{L})|лежачи|лежиш|лёжа|ляж|ляг|сядь|встань|стань|на\\s+колін|навколішки|рачк|нахил))")
 
+    /**
+     * Read, never given: «half-turned away, looking back over the shoulder» twists her torso against a camera the brief put in front
+     * of her (the owner, 2026-12-17: «повернулася але бік спав вниз»); a look back stays the brief's, under its rules of the neck.
+     */
+    private val NEVER_GIVEN = setOf(Family.TURNED)
+
+    /** A front-camera selfie has one free hand: a pose propped on both forearms would need a third (the 2026-10-19 «3 руки» rule). */
+    private val SELFIE_NEEDS_BOTH_ARMS = setOf(Family.LYING_FRONT)
+
     fun asksPose(userText: String): Boolean = ASKED.containsMatchIn(userText)
 
     fun familyOf(posture: String): Family? = READ.firstOrNull { it.second.containsMatchIn(posture) }?.first
@@ -83,13 +92,18 @@ object PoseEngine {
      * [selfie]: a front-camera selfie never gets a pose turned away from its own camera — «half-turned away … over the shoulder»
      * read as a view from behind and turned the selfie into someone else's photo of her (VisualEngineTest, CI 50024132271).
      */
-    fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default, selfie: Boolean = false): Family? {
+    fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default, selfie: Boolean = false,
+             composition: String = ""): Family? {
         val now = familyOf(posture) ?: return null
         // An action that names a pose itself («lying close to Oleh») sets the body as cooking does.
+        // The brief's camera is fixed with its pose: a view from behind, a mirror or her phone in the composition keeps the pose too
+        // (the owner, 2026-12-17: a pose swapped under the brief's camera came twisted — «бік спав вниз, бедро занадто стиснуте»).
         if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || familyOf(action) != null ||
-            CARRIES_THE_SHOT.containsMatchIn(posture)) return null
+            CARRIES_THE_SHOT.containsMatchIn(posture) || CARRIES_THE_SHOT.containsMatchIn(composition) ||
+            dev.flak.ai.domain.character.seenFromBehind(composition)) return null
         val fits = Family.entries.filter { f ->
-            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && !(selfie && f == Family.TURNED)
+            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && f !in NEVER_GIVEN &&
+                !(selfie && f in SELFIE_NEEDS_BOTH_ARMS)
         }
         return fits.randomOrNull(random)
     }

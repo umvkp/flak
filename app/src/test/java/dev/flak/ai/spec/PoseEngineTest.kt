@@ -65,6 +65,27 @@ class PoseEngineTest {
             assertTrue("$next", next != Family.TURNED)
             assertFalse("a selfie pose is never a view from behind: $next", next != null && dev.flak.ai.domain.character.seenFromBehind(next.words))
         }
-        assertTrue("other photos may still turn", (1..200).any { PoseEngine.vary("standing beside the window", "drinking tea", "cafe", false, listOf(Family.STANDING), random) == Family.TURNED })
+    }
+
+    /**
+     * The owner, 2026-12-17 («повернулася але бік спав вниз або бедро занадто стиснуте»): the engine never gives a twisted pose under
+     * the brief's camera — no «half-turned away … over the shoulder» for any photo, no «sitting sideways, one leg crossed», no
+     * «hips angled» — and a selfie with one free hand is never propped on both forearms.
+     */
+    @Test fun theEngineNeverGivesATwistedPose() {
+        val random = Random(7)
+        repeat(1000) {
+            val recent = listOf(Family.STANDING)
+            val photo = PoseEngine.vary("standing beside the bed", "reading", "her bedroom", false, recent, random)
+            assertTrue("$photo", photo != Family.TURNED)
+            val selfie = PoseEngine.vary("standing beside the bed", "reading", "her bedroom", false, recent, random, selfie = true)
+            assertTrue("$selfie", selfie != Family.TURNED && selfie != Family.LYING_FRONT)
+        }
+        for (f in Family.entries) assertFalse("$f: ${f.words}", Regex("(?i)sideways|crossed over|hips slightly angled").containsMatchIn(f.words))
+    }
+
+    @Test fun aViewFromBehindInTheCompositionKeepsThePose() {
+        assertNull(PoseEngine.vary("lying on the bed", "resting", "bedroom", false, listOf(Family.LYING), composition = "three-quarters view from behind and slightly above"))
+        assertNull(PoseEngine.vary("sitting on the bed", "resting", "bedroom", false, listOf(Family.SITTING), composition = "a mirror shot, her phone at chest height"))
     }
 }

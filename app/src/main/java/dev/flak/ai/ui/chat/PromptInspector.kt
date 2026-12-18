@@ -186,14 +186,15 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
             // The final prompt comes first. Expanding the inspector must not land at the tail of
             // the chat item (where only References and Copy were visible on a phone).
             Label(stringResource(R.string.chat_pi_final_prompt))
-            // The owner, 2026-12-10 («немає кнопки скопіювати промт»): at the end of a long prompt it was below the fold — now first.
-            TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
-            }
             SelectionContainer {
                 Text(inspection.final.ifBlank { inspection.original }.ifBlank { "—" },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("final-prompt-text"))
+            }
+            // The owner, 2026-12-10 («немає кнопки скопіювати промт»): at the very end of the panel it was below the fold.
+            // The owner, 2026-12-17 («кнопку копіювати промт перемісти вниз промту»): right under the final prompt's text, not above it.
+            TextButton({ copyToClipboard(context, inspection.final.ifBlank { inspection.original }, "FlaK prompt") }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(R.string.chat_pi_copy_final), style = MaterialTheme.typography.labelMedium)
             }
             Label(stringResource(R.string.chat_pi_original))
             SelectionContainer { Text(inspection.original.ifBlank { "—" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface) }
