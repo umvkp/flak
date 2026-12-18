@@ -905,6 +905,23 @@ class ImageRoutingTest {
         assertEquals("unknown metadata keeps the user's values", 4, ImageParams.supportedBy(unknown, carried).length())
     }
 
+    /** SCR-13 (audit 9.5.0): «Параметри зображень за замовчуванням» apply to a plain image in chat, as their hint promises. */
+    @Test
+    fun scr13TheSettingsDefaultsReachAPlainImageInChat() {
+        val info = ModelInfo.parse(grok)
+        val built = JSONObject().put("aspect_ratio", "3:4").put("resolution", "1K")
+        val defaults = JSONObject().put("aspect_ratio", "16:9").put("resolution", "2K").put("quality", "ultra").toString()
+        val merged = ImageParams.withUserDefaults(info, built, defaults, requestShape = false)
+        assertEquals("the user's 16:9 is used", "16:9", merged.getString("aspect_ratio"))
+        assertEquals("the user's resolution is used", "2K", merged.getString("resolution"))
+        assertFalse("a value the model cannot take is left out", merged.has("quality"))
+        val named = ImageParams.withUserDefaults(info, built, defaults, requestShape = true)
+        assertEquals("a shape the request named stays", "3:4", named.getString("aspect_ratio"))
+        assertEquals("2K", named.getString("resolution"))
+        assertEquals("no defaults: as built", built.toString(), ImageParams.withUserDefaults(info, built, "{}", requestShape = false).toString())
+        assertEquals("broken defaults: as built", built.toString(), ImageParams.withUserDefaults(info, built, "not json", requestShape = false).toString())
+    }
+
     @Test
     fun t3b_normalizationRules() {
         val info = ModelInfo.parse(grok)

@@ -32,7 +32,7 @@ object PhotoRealismProfile {
     const val NATURAL_SKIN =
         "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases; "
 
-    private const val FRECKLED_SKIN =
+    internal const val FRECKLED_SKIN =
         "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles; "
 
     const val NATURAL_STYLE =

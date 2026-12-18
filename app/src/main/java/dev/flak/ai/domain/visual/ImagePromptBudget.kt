@@ -82,8 +82,15 @@ internal object ImagePromptBudget {
     fun prepare(prompt: String, info: ModelInfo, stronger: Boolean = false, ceilingOverride: Int? = null,
         identityReferenceAvailable: Boolean = false): String {
         val ceiling = ceilingOverride ?: limit(info) ?: return prompt
-        val safe = (ceiling * if (stronger) 0.86 else 0.95).toInt()
-        if (prompt.length <= safe && !stronger) return prompt
+        val fullSafe = (ceiling * if (stronger) 0.86 else 0.95).toInt()
+        if (prompt.length <= fullSafe && !stronger) return prompt
+        // RFC 5.3.1: the Quality Core is lifted out before any shortening and goes back word for word (QualityCore).
+        val (protectedPrompt, cores) = dev.flak.ai.domain.photo.QualityCore.protect(prompt)
+        val safe = fullSafe - dev.flak.ai.domain.photo.QualityCore.reserve(cores)
+        return dev.flak.ai.domain.photo.QualityCore.restore(shorten(protectedPrompt, ceiling, safe, stronger, identityReferenceAvailable), cores)
+    }
+
+    private fun shorten(prompt: String, ceiling: Int, safe: Int, stronger: Boolean, identityReferenceAvailable: Boolean): String {
         // IMG-133: before anything is left out, FlaK's own fixed wording is said in its fewest words; a prompt that fits stays as it is.
         val prompt = dev.flak.ai.domain.character.CharacterImagePromptCompiler.compact(prompt)
         if (prompt.length <= safe && !stronger) return prompt

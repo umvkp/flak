@@ -1477,6 +1477,13 @@ constructor(
         val wanted = routed.count.coerceIn(1, 4)
         val nativeCount = info.param("n") != null && wanted > 1
         if (nativeCount) params.put("n", wanted)
+        // SCR-13: the user's image defaults from Settings; a replayed request keeps what it was sent with.
+        if (frozenPrompt == null) {
+            val userDefaults = runCatching { dev.flak.ai.data.ImageDraft.decode(preferences.values.first()["imageDraft"]).parameters }.getOrNull()
+            val merged = ImageParams.withUserDefaults(info, params, userDefaults, requestShape = styled.aspect.isNotBlank() || toolArgs?.optString("aspect_ratio").orEmpty().isNotBlank())
+            merged.keys().forEach { params.put(it, merged.get(it)) }
+            params.keys().asSequence().toList().filterNot { merged.has(it) }.forEach { params.remove(it) }
+        }
         // Reference fidelity: an attached photo's outfit / place / light / framing / props are locked,
         // and the latest request's explicit attributes win over everything else.
         val userReferences = attached + listOfNotNull(referent?.takeIf { conversationalIdentity || conversationalBase })
@@ -1963,10 +1970,14 @@ constructor(
             ShotCommands.of(userText).none { it == ShotCommands.Kind.SAME || it == ShotCommands.Kind.KEEP_POSE }
         val attachedTryOn = attached.isNotEmpty() && (ReferenceRole.OUTFIT in roles || ReferenceRole.POSE in roles) &&
             routed.intent != ImageIntent.CHARACTER_IMAGE_EDIT
+        // The owner, 2026-12-18 («шкіра… лице не те»): a previous photo goes beside her clean face references only where its pixels
+        // are the point, and never a photo that was itself made from an earlier one (SceneCarry: no copy of a copy).
+        val referentReferences = selection.primary?.snapshotId?.takeIf { it.isNotBlank() }?.let { visual.snapshot(it) }?.references
         val previous = if (attachedTryOn) null else referent?.takeIf {
-            !switchingFromClothedToUndressed && !rejectedOrReplacedOutfit &&
-                (selection.explicit || continueScene && shotRelation != ShotRelation.ANOTHER_FRAME && ImageIntent.of(state.lastIntent).isCharacter) ||
-                selection.explicit
+            selection.explicit ||
+                !switchingFromClothedToUndressed && !rejectedOrReplacedOutfit && ImageIntent.of(state.lastIntent).isCharacter &&
+                dev.flak.ai.domain.photo.SceneCarry.mayCarry(false, continueScene,
+                    if (routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT) ShotRelation.EDIT else shotRelation, referentReferences)
         }
         if (supporting.isNotEmpty()) {
             val imageTarget = models.requireImage(scope, edit = routed.intent == ImageIntent.CHARACTER_IMAGE_EDIT, frozen = imageRoute)

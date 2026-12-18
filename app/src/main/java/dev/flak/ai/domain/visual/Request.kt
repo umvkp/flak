@@ -312,6 +312,28 @@ object ImageParams {
         return kept
     }
 
+    /** The frame's shape keys: an aspect the user named in the request keeps them. */
+    private val SHAPE_KEYS = setOf("aspect_ratio", "size", "width", "height")
+
+    /**
+     * SCR-13 (audit 9.5.0): the image defaults the user sets in Settings («Параметри зображень за замовчуванням», the studio's
+     * draft) apply to a plain image in chat, as their hint promises. Only values [info] takes; a shape the request named
+     * ([requestShape]) and a count it asked for ([params] already has `n`) stay the request's. A character's photo keeps its own.
+     */
+    fun withUserDefaults(info: ModelInfo, params: JSONObject, defaults: String?, requestShape: Boolean): JSONObject {
+        val wanted = runCatching { JSONObject(defaults?.ifBlank { "{}" } ?: "{}") }.getOrNull() ?: return params
+        val kept = supportedBy(info, wanted)
+        val out = JSONObject(params.toString())
+        val keepShape = requestShape || kept.keys().asSequence().none { it in SHAPE_KEYS }
+        if (!keepShape) SHAPE_KEYS.forEach { out.remove(it) }
+        kept.keys().forEach { key ->
+            if (key == "n" && out.has("n")) return@forEach
+            if (key in SHAPE_KEYS && requestShape) return@forEach
+            out.put(key, kept.get(key))
+        }
+        return out
+    }
+
     fun normalize(info: ModelInfo, defaults: JSONObject, explicit: JSONObject = JSONObject(), rejected: Set<String> = RouteRejections.of(info.id)): Normalized {
         val sent = JSONObject()
         val dropped = JSONObject()
