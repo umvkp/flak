@@ -10,7 +10,7 @@
 
 ### Fixed
 - **Names of several words or with digits** («Anna Maria», «Bot 2») in group chats, «@» mentions and photo requests.
-- In Russian her state (time, tiredness, hurt) is now said in Russian and in her gender.
+- **Her state in Russian.** Time, tiredness and hurt are now said in Russian and in her gender.
 
 # FlaK 9.5.6
 
