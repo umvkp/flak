@@ -1,3 +1,17 @@
+# FlaK 9.6.0
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **Cleaner skin and the same face across a series of photos.** «One more photo» no longer redraws her from the previous generated shot. Her face comes from your real reference photos, so her skin does not turn plastic and her face does not drift.
+- **The approved skin description is never cut**, even for generators with a short prompt limit.
+- **Intimacy at a living pace.** One word no longer sets her alight: how aroused she is follows her state, not a single line.
+- **Image settings now apply in chat.** Aspect ratio, resolution and the other parameters from Settings apply to plain pictures in chat too.
+
+### Fixed
+- **Names of several words or with digits** («Anna Maria», «Bot 2») in group chats, «@» mentions and photo requests.
+- In Russian her state (time, tiredness, hurt) is now said in Russian and in her gender.
+
 # FlaK 9.5.6
 
 > Your AI. Your rules. Your freedom.

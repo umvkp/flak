@@ -1,5 +1,14 @@
 # Changelog
 
+## [9.6.0]
+
+### Fixed & Changed
+- Photo: SceneCarry — the previous photo goes beside her clean face references only for an edit, a pick, the same shot or another angle, and never a photo itself made from an earlier one (RR-18, no copy of a copy). QualityCore (RFC 5.3.1) — the approved skin/camera text is lifted out before a length budget and goes back word for word. SCR-13: Settings image defaults apply to plain chat images (ImageParams.withUserDefaults); a shape the request names stays.
+- Character: PC-01 «match the heat» removed from the texting voice; PC-02 the AROUSED line claims «збуджена» only when the State Engine's phase is intimate, otherwise it keeps the register; State Engine facts in Russian, gendered.
+- Regression registry: RR-01 and RR-05 guarded by QualityCore/Pose Engine tests, RR-07/08 by the State Engine invariants and PromptConflictsTest, RR-16 by a per-model time slice in the image eval (EvalTimeGuard); RR-18 added. No OPEN rows.
+- Names of several words or with digits: RoomTurns, Mentions, Intent, VisualReferents, MediaAuthorization, QualityChecker, AdultWordsSection.
+- Tests: AlternativeFlowTest and ResearchAcceptanceTest no longer race; KON-12 has its own guard.
+
 ## [9.5.6]
 
 ### Fixed & Changed
