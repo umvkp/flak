@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.5.6]
+
+### Fixed & Changed
+- Photo: NeckReach — a face-down pose seen from behind loses «over her shoulder / eyes at the lens» in framing, posture and expression; her face rests sideways on her arms (the owner's 2026-12-17 bath photo). Pose Engine never gives TURNED, never LYING_FRONT to a selfie, keeps the pose when the composition is a rear/mirror/phone view; SITTING and STANDING words lose «sideways, leg crossed» and «hips angled».
+- State Engine: `letdown` signal — a cancelled visit or a promise broken hurts her (0.4; 0.2 with an apology), facts say the arrangement fell through; the first line after a pause gets the user's pre-pause promise lines with their times; cancellation words gate the state read.
+- Repeated words: a dangling «ти мій» / «я твоя» is flagged on its first appearance.
+- Prompt inspector: the copy button sits under the final prompt's text.
+
 ## [9.5.5]
 
 ### Fixed & Changed

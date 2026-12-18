@@ -1,3 +1,15 @@
+# FlaK 9.5.6
+
+> Your AI. Your rules. Your freedom.
+
+### Improved
+- **She gets hurt like a real girlfriend.** Cancel a date, not show up, forget the call you promised — she is a little hurt until you apologise.
+
+### Fixed
+- **Natural poses in photos.** No more twisted bodies: lying on her front she no longer looks back over her shoulder past what a neck can do; she rests her head on her arms.
+- **«You're my…» finished.** She says who, instead of breaking off at a bare possessive.
+- **The «Copy prompt» button** sits under the prompt's text.
+
 # FlaK 9.5.5
 
 > Your AI. Your rules. Your freedom.
