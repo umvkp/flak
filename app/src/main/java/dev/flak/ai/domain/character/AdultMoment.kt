@@ -58,7 +58,12 @@ object AdultMoment {
      * on ([IntimacyClock]) — whatever her mood or pace, which the moment for her words weighs and the clock does not. Without it the
      * prompt is word for word as before.
      */
-    fun prompt(name: String, lines: List<String>, wordless: Boolean = false, stateHint: String = "", clock: Boolean = false, signals: Boolean = false): String = buildString {
+    /**
+     * [earlier] (State Engine, the owner 2026-12-18): the lines before the pause, with their times, when the user promised something
+     * there and this is the first line after it; [nowAt] is the time now. Only with [signals]: the letdown signal reads them.
+     */
+    fun prompt(name: String, lines: List<String>, wordless: Boolean = false, stateHint: String = "", clock: Boolean = false, signals: Boolean = false,
+               earlier: List<String> = emptyList(), nowAt: String = ""): String = buildString {
         append(MARK).append("\n")
         append("Below are the latest lines of a chat between ").append(name).append(" and the user. Read their meaning, not single words. ")
         append("In the moment of the user's newest line, for ").append(name).append(", is it: ")
@@ -81,6 +86,11 @@ object AdultMoment {
         val numbered = if (clock) lines.mapIndexed { i, l -> "[${i + 1}] $l" } else lines
         // [wordless]: the user's newest message has no words (a picture, a voice note, a file); the lines are all what led to it.
         val before = if (wordless) numbered else numbered.dropLast(1)
+        if (signals && earlier.isNotEmpty()) {
+            append("Before a pause in the chat (their times):\n").also { earlier.forEach { append(it).append("\n") } }
+            if (nowAt.isNotBlank()) append("Now it is ").append(nowAt).append(".\n")
+            append("\n")
+        }
         if (before.isNotEmpty()) append("What led to it:\n").also { before.forEach { append(it).append("\n") } }.append("\n")
         append("The user's newest line:\n").append(if (wordless) "(no words: a picture, a voice note or a file)" else numbered.last()).append("\n")
     }

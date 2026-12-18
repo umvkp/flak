@@ -25,10 +25,12 @@ object StateTurn {
 
     /** The request added to the service prompt: one more line of the answer. */
     const val PROMPT = "Then, on one more line, report what the user's newest line does, as SIGNALS: initiative=<0-3> tenderness=<0-3> " +
-        "conflict=<0-3> repair=<yes|no> sleep=<yes|no> topic_shift=<yes|no> climax=<yes|no> — initiative: how strongly the user starts or " +
+        "conflict=<0-3> repair=<yes|no> sleep=<yes|no> topic_shift=<yes|no> climax=<yes|no> letdown=<yes|no> — initiative: how strongly the user starts or " +
         "pushes sexual intimacy (0 none); tenderness: warmth and affection (0 none); conflict: a quarrel, insult or hurt (0 none, 3 a cruel " +
         "insult); repair: an apology or making up after a quarrel; sleep: someone says they are going to sleep or says good night; " +
-        "topic_shift: the user turns to an unrelated everyday topic; climax: the user says the sexual act is reaching its climax."
+        "topic_shift: the user turns to an unrelated everyday topic; climax: the user says the sexual act is reaching its climax; " +
+        "letdown: the user cancels, puts off or breaks what they promised or arranged with the character (coming over, a date, a call), or the lines " +
+        "before a pause show the user promised to come, call or write by a time that has passed and the newest line shows they did not."
 
     private val LINE = Regex("(?i)SIGNALS\\s*:(.*)")
     private val PAIR = Regex("(?i)([a-z_]+)\\s*=\\s*([a-z0-9]+)")
@@ -42,7 +44,7 @@ object StateTurn {
         fun yes(key: String) = values[key] == "yes" || values[key] == "true"
         return Signals(
             initiative = scale("initiative"), tenderness = scale("tenderness"), conflict = scale("conflict"),
-            repair = yes("repair"), goingToSleep = yes("sleep"), topicShift = yes("topic_shift"), climaxCue = yes("climax"),
+            repair = yes("repair"), goingToSleep = yes("sleep"), topicShift = yes("topic_shift"), climaxCue = yes("climax"), letdown = yes("letdown"),
         )
     }
 
@@ -65,12 +67,29 @@ object StateTurn {
             "вибач\\p{L}*|пробач\\p{L}*|прости|извини\\p{L}*|мир|помирим\\p{L}*|" +
             "сварк\\p{L}*|ссор\\p{L}*|образ\\p{L}*|обид\\p{L}*|ненавид\\p{L}*|бісиш|бесишь|набридл\\p{L}*|задовбал\\p{L}*|достал\\p{L}*|" +
             "відчепи\\p{L}*|отстань|неможливо|невозможно|не\\s+слухаєш|не\\s+слушаешь|дурн\\p{L}*|дура|дурак|ідіот\\p{L}*|идиот\\p{L}*|" +
+            "не\\s+(приїду|приїжджу|прийду|зможу|вийде|встигну|встиг|получится|приеду|приду|смогу|успею|успел)|забу(в|ла|ли)|забыл\\p{L}*|" +
+            "передума\\p{L}*|скасу\\p{L}*|відмін(ив|ила|или|яю|яємо)|перенес\\p{L}*|отмен\\p{L}*|" +
             "сумую|скучаю|хочу\\s+тебе|хочу\\s+тебя|цілу\\p{L}*|целу\\p{L}*|обійм\\p{L}*|обним\\p{L}*|" +
             "гол(а|е|ий|у|ою|ої|ій|им|еньк\\p{L}*)|оголен\\p{L}*|роздяг\\p{L}*|разде\\p{L}*|секс\\p{L}*|сексуальн\\p{L}*|" +
             "naked|nude|sexy|undress\\p{L}*|"+
+            "can'?t\\s+(come|make\\s+it)|won'?t\\s+(come|make\\s+it)|cancel\\p{L}*|forgot|" +
             "sleep\\p{L}*|good\\s*night|sorry|forgive|hate|annoying|leave\\s+me|miss\\s+you|want\\s+you|kiss\\p{L}*|hug\\p{L}*" +
             ")(?![\\p{L}])|[\\x{1F60F}\\x{1F618}\\x{1F608}\\x{1F525}\\x{1F48B}\\x{1F975}]"
     )
+
+    /**
+     * The user promised to come, call, write or meet (the owner, 2026-12-18: «образитися що я не приїхав»). Read only in his lines
+     * before a pause, to decide whether the first line after it gets them with their times; whether he kept it is the model's call.
+     */
+    private val PROMISE = Regex(
+        "(?iu)(?<![\\p{L}])(" +
+            "приїду|приїжджу|приїдемо|прийду|заїду|зайду|буду\\s+(о|в|за|через|ввечері|вечором|завтра|скоро)|подзвоню|наберу|напишу|" +
+            "приеду|приду|заеду|зайду|буду\\s+(в|через|вечером|завтра|скоро)|позвоню|наберу|напишу|" +
+            "i'?ll\\s+(come|be\\s+there|call|text|pick\\s+you)|see\\s+you\\s+(at|tonight|tomorrow)" +
+            ")(?![\\p{L}])"
+    )
+
+    fun promises(userLine: String): Boolean = PROMISE.containsMatchIn(userLine)
 
     /** The state her latest reply recorded, if any. */
     fun recorded(meta: String): String? =

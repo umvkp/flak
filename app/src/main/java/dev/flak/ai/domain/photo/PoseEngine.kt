@@ -72,10 +72,11 @@ object PoseEngine {
      * Read, never given: «half-turned away, looking back over the shoulder» twists her torso against a camera the brief put in front
      * of her (the owner, 2026-12-17: «повернулася але бік спав вниз»); a look back stays the brief's, under its rules of the neck.
      */
-    private val NEVER_GIVEN = setOf(Family.TURNED)
+    // A function, not a set: [Family]'s constructor reads this object, so a set of families built here could hold nulls.
+    private fun neverGiven(f: Family) = f == Family.TURNED
 
     /** A front-camera selfie has one free hand: a pose propped on both forearms would need a third (the 2026-10-19 «3 руки» rule). */
-    private val SELFIE_NEEDS_BOTH_ARMS = setOf(Family.LYING_FRONT)
+    private fun needsBothArms(f: Family) = f == Family.LYING_FRONT
 
     fun asksPose(userText: String): Boolean = ASKED.containsMatchIn(userText)
 
@@ -102,8 +103,7 @@ object PoseEngine {
             CARRIES_THE_SHOT.containsMatchIn(posture) || CARRIES_THE_SHOT.containsMatchIn(composition) ||
             dev.flak.ai.domain.character.seenFromBehind(composition)) return null
         val fits = Family.entries.filter { f ->
-            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && f !in NEVER_GIVEN &&
-                !(selfie && f in SELFIE_NEEDS_BOTH_ARMS)
+            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && !neverGiven(f) && !(selfie && needsBothArms(f))
         }
         return fits.randomOrNull(random)
     }

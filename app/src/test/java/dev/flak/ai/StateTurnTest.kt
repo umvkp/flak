@@ -86,4 +86,34 @@ class StateTurnTest {
         assertFalse(without, without.contains("Близькості") || without.contains("флірт"))
         assertTrue(without, without.contains("ображена") && !without.contains("  "))
     }
+
+    /** The owner, 2026-12-18: «не вистачає моментів коли вона як дівчина може образитися що я не приїхав». */
+    @Test fun aBrokenPromiseHurtsHerAndAnApologyMakesUp() {
+        assertEquals(Signals(letdown = true), StateTurn.parse("NONE\nINTIMATE_SINCE: none\nSIGNALS: initiative=0 tenderness=0 conflict=0 repair=no letdown=yes"))
+        val noon = java.time.LocalDateTime.of(2026, 12, 10, 13, 0).atZone(StateTurn.engine.config.zone).toInstant().toEpochMilli()
+        val let = StateTurn.step(null, Signals(letdown = true), noon)
+        assertTrue(let.hurt > 0 && let.letdown)
+        val facts = StateTurn.engine.facts(let, "Ukrainian")
+        assertTrue(facts, facts.contains("ображена") && facts.contains("домовленість") && !facts.contains("сварк"))
+        val sorry = StateTurn.step(EngineStateCodec.encode(let), Signals(repair = true), noon + 600_000L)
+        assertEquals(0.0, sorry.hurt, 0.0)
+        assertFalse(sorry.letdown)
+        val withApology = StateTurn.step(null, Signals(letdown = true, repair = true), noon)
+        assertTrue("an apology with it leaves her a little disappointed", withApology.hurt in 0.1..0.3)
+        assertEquals("kept as it was", let, EngineStateCodec.decode(EngineStateCodec.encode(let), let.now))
+    }
+
+    @Test fun aCancelledVisitIsReadAndAPromiseBeforeAPauseIsSeen() {
+        listOf("Сорі, сьогодні не приїду", "не зможу ввечері", "я забув зовсім", "давай перенесемо", "sorry, can't make it").forEach {
+            assertTrue(it, StateTurn.worthAsking(listOf(it), null, System.currentTimeMillis()))
+        }
+        assertFalse("відмінно is no cancellation", StateTurn.worthAsking(listOf("відмінно"), null, System.currentTimeMillis()))
+        listOf("буду о 19", "приїду ввечері", "наберу тебе після роботи", "I'll call you tonight").forEach { assertTrue(it, StateTurn.promises(it)) }
+        listOf("як справи?", "я на роботі").forEach { assertFalse(it, StateTurn.promises(it)) }
+        val earlier = listOf("[18:02] User: буду о 19", "[18:03] Оля: чекаю)")
+        val with = AdultMoment.prompt("Оля", listOf("User: привіт"), clock = true, signals = true, earlier = earlier, nowAt = "22:40")
+        assertTrue(with, with.contains("[18:02] User: буду о 19") && with.contains("Now it is 22:40") && with.contains("letdown="))
+        val off = AdultMoment.prompt("Оля", listOf("User: привіт"), clock = true, earlier = earlier, nowAt = "22:40")
+        assertFalse("without the State Engine the prompt is as before", off.contains("18:02"))
+    }
 }

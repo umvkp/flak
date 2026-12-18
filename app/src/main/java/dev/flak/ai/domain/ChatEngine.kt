@@ -966,8 +966,18 @@ constructor(
         // With the State Engine on, every turn is read: a quarrel, a «good night» or a change of topic moves her state too.
         // With the State Engine on, a turn is also read when it may move her state (StateTurn.worthAsking); an everyday line costs no
         // call and only lets time pass, so an ordinary turn stays one paid request.
+        // The owner, 2026-12-18 («образитися що я не приїхав»): the first line after a pause gets the lines before it, with their
+        // times, when the user promised something there — whether the promise was kept is the model's call (the letdown signal).
+        val zone = java.time.ZoneId.systemDefault()
+        fun hhmm(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
+        val momentStart = moment.firstOrNull()?.created
+        val beforePause = if (stateOn && momentStart != null && moment.count { it.fromUser } == 1)
+            recent.filter { it.created < momentStart && HiddenBlocks.visible(it.text).isNotBlank() }.takeLast(6) else emptyList()
+        val earlier = if (beforePause.any { it.role == "user" && dev.flak.ai.domain.character.state.StateTurn.promises(HiddenBlocks.visible(it.text)) })
+            beforePause.map { "[${hhmm(it.created)}] " + (if (it.role == "user") "User" else character.name) + ": " + HiddenBlocks.visible(it.text).trim().take(300) }
+        else emptyList()
         if (!words && !dev.flak.ai.domain.character.IntimacyClock.worthAsking(moment.map { it.text }, previousSince != null) &&
-            !(stateOn && dev.flak.ai.domain.character.state.StateTurn.worthAsking(moment.map { it.text }, previousState, stateNow)))
+            !(stateOn && (earlier.isNotEmpty() || dev.flak.ai.domain.character.state.StateTurn.worthAsking(moment.map { it.text }, previousState, stateNow))))
             return MomentReading(none, null, if (stateOn) dev.flak.ai.domain.character.state.StateTurn.step(previousState, null, stateNow, lastAt) else null)
         val charState = scopeNow.state
         val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
@@ -977,7 +987,8 @@ constructor(
             charState, profile, character.relationshipEnabled, scopeNow.conversation.id, clearedAt, scopeNow.conversation.incognito, now,
         )
         val stateHint = dev.flak.ai.domain.character.CharacterPsychology.speechMomentHint(snap, rel)
-        val prompt = dev.flak.ai.domain.character.AdultMoment.prompt(character.name, lines, wordless, stateHint, clock = true, signals = stateOn)
+        val prompt = dev.flak.ai.domain.character.AdultMoment.prompt(character.name, lines, wordless, stateHint, clock = true, signals = stateOn,
+            earlier = earlier, nowAt = hhmm(stateNow))
         val out = StringBuilder()
         var answered = false
         val raw = try {

@@ -51,7 +51,7 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
         // Arousal fades with no stimulus; a short gap inside a scene is no pause.
         if (dt > config.sceneGapMin) s = s.copy(arousal = s.arousal * 0.5.pow(dt / config.arousalHalfLifeMin))
         s = s.copy(irritation = s.irritation * 0.5.pow(dt / 60.0 / config.irritationHalfLifeH))
-        if (s.hurt > 0 && minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60) s = s.copy(hurt = 0.0)
+        if (s.hurt > 0 && minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60) s = s.copy(hurt = 0.0, letdown = false)
         s = live(state, now).let { lived -> s.copy(sleepPressure = lived.sleepPressure, activity = lived.activity, activitySince = lived.activitySince) }
         s = when (s.phase) {
             Phase.PEAK -> s.copy(phase = Phase.AFTERGLOW, phaseSince = now)
@@ -116,8 +116,12 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
         if (s.activity == Activity.ASLEEP) s = s.copy(activity = Activity.WAKING, activitySince = now)
         if (signals.goingToSleep && s.activity == Activity.AWAKE && (inNight(now) || s.sleepPressure > config.napPressure))
             s = s.copy(activity = Activity.FALLING_ASLEEP, activitySince = now)
-        if (signals.repair) s = s.copy(hurt = 0.0, irritation = s.irritation * 0.5)
-        if (signals.conflict >= 2) s = s.copy(hurt = maxOf(s.hurt, signals.conflict / 3.0), hurtSince = now)
+        if (signals.repair) s = s.copy(hurt = 0.0, irritation = s.irritation * 0.5, letdown = false)
+        // The owner, 2026-12-18 («не вистачає моментів коли вона як дівчина може образитися що я не приїхав»): a promise he broke —
+        // not coming, a cancelled date, a call that never came — hurts her a little; an apology with it leaves her only disappointed.
+        if (signals.letdown) s = s.copy(hurt = maxOf(s.hurt, if (signals.repair) 0.2 else 0.4), hurtSince = now, letdown = true,
+            irritation = (s.irritation + 0.2).coerceAtMost(1.0))
+        if (signals.conflict >= 2) s = s.copy(hurt = maxOf(s.hurt, signals.conflict / 3.0), hurtSince = now, letdown = false)
         if (signals.conflict > 0) s = s.copy(irritation = (s.irritation + signals.conflict * 0.2).coerceAtMost(1.0), arousal = s.arousal * 0.5)
         if (signals.topicShift && !signals.stimulates) {
             s = s.copy(topicShifts = s.topicShifts + 1)
@@ -174,7 +178,11 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
             Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти ${g("розслаблена", "розслаблений")}." else "The intimacy has just ended; you are relaxed."
             Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити." else "A little time has passed since the intimacy; your body still needs rest."
         }
-        val hurt = if (state.hurt > 0) (if (uk) " Ти ще ${g("ображена", "ображений")} через недавню сварку." else " You are still hurt by a recent quarrel.") else ""
+        val hurt = when {
+            state.hurt <= 0 -> ""
+            state.letdown -> if (uk) " Ти ще ${g("ображена", "ображений")}: домовленість між вами зірвалась." else " You are still hurt: what the two of you arranged fell through."
+            else -> if (uk) " Ти ще ${g("ображена", "ображений")} через недавню сварку." else " You are still hurt by a recent quarrel."
+        }
         val tired = if (state.activity == Activity.AWAKE && state.sleepPressure >= 0.75) (if (uk) "Ти вже ${g("втомлена", "втомлений")} за день." else "You are tired after the day.") else ""
         return listOf((if (uk) "Зараз $time." else "It is $time."), activity, tired, ((if (phase) phaseLine else "") + hurt).trim()).filter { it.isNotBlank() }.joinToString(" ")
     }
