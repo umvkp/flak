@@ -17,7 +17,8 @@ internal object NeckReach {
     /** Lying on the front, on all fours or with the chest down: the head cannot turn back to a camera behind her. */
     private val FACE_DOWN = Regex(
         "$P\\b(face[- ]?down|prone|(lying|lies|lay|stretched|sprawled)\\s+(out\\s+)?on\\s+(her|his|their|the)\\s+(stomach|belly|front)|" +
-            "on\\s+all\\s+fours|on\\s+(her|his|their)\\s+hands\\s+and\\s+knees|chest\\s+(low|down|pressed|lowered)|" +
+            "on\\s+all\\s+fours|on\\s+(her|his|their)\\s+hands\\s+and\\s+knees|bent\\s+over|bending\\s+over|arched\\s+back|" +
+            "chest\\s+(low|down|pressed|lowered)|" +
             "(head|face|cheek)\\s+(down\\s+)?(on|against|into)\\s+the\\s+(pillow|mattress|bed|sheets?|floor))\\b",
     )
 

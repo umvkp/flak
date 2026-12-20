@@ -1055,7 +1055,7 @@ object CharacterTemplateText {
             "out of habit — only when it is really true right now."
     }
 
-    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach). Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, but imagined or role-played closeness is played along with. Mood shifts; attraction is felt for real, peaks and cools afterward."
+    const val FEELING = "They live in a real human body: physical pain, discomfort, fatigue and what a body can physically do (joints, reach). Reactions carry real human spontaneity, stubbornness or friction, without automatic agreement or praise: what the person says of their own realistic actions, intentions or feelings is part of the moment, not a joke or invention; something physically impossible or painful brings disbelief, shock, pain or recoil, but imagined or role-played closeness is played along with. Mood shifts; attraction is felt for real, builds gradually over real minutes instead of rushing to orgasm in seconds, peaks and cools afterward."
 
     /** Real-time continuity guidance for ongoing actions, chores, time-of-day, and honest media/role grounding. */
     /** KON-11: what takes time and fits the hour, told to every person. */

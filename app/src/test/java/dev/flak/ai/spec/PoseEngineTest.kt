@@ -81,11 +81,23 @@ class PoseEngineTest {
             val selfie = PoseEngine.vary("standing beside the bed", "reading", "her bedroom", false, recent, random, selfie = true)
             assertTrue("$selfie", selfie != Family.TURNED && selfie != Family.LYING_FRONT)
         }
-        for (f in Family.entries) assertFalse("$f: ${f.words}", Regex("(?i)sideways|crossed over|hips slightly angled").containsMatchIn(f.words))
+        for (f in Family.entries) assertFalse("$f: ${f.words}", Regex("(?i)sideways|crossed over|hips slightly angled|propped up on an elbow|legs tucked under|armrest").containsMatchIn(f.words))
     }
 
     @Test fun aViewFromBehindInTheCompositionKeepsThePose() {
         assertNull(PoseEngine.vary("lying on the bed", "resting", "bedroom", false, listOf(Family.LYING), composition = "three-quarters view from behind and slightly above"))
         assertNull(PoseEngine.vary("sitting on the bed", "resting", "bedroom", false, listOf(Family.SITTING), composition = "a mirror shot, her phone at chest height"))
+    }
+
+    @Test fun compositionPoseAndTightCropsAreRespectedAndBathroomNeverPerches() {
+        assertNull("composition names its own pose", PoseEngine.vary("standing", "resting", "bedroom", false, listOf(Family.STANDING), composition = "sitting on the edge of the bed, waist-up"))
+        val random = Random(99)
+        repeat(500) {
+            val bath = PoseEngine.vary("standing", "drying hair", "bathroom", false, listOf(Family.STANDING), random)
+            assertTrue("never perched in bathroom: $bath", bath != Family.PERCHED)
+            val close = PoseEngine.vary("standing", "smiling", "her bedroom", false, listOf(Family.STANDING), random, composition = "close-up chest-up frame")
+            assertTrue("tight crop never gets wide pose: $close",
+                close !in setOf(Family.SITTING_FLOOR, Family.KNEELING, Family.LYING_FRONT, Family.WALKING))
+        }
     }
 }

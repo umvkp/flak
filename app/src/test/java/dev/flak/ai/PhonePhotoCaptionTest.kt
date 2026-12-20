@@ -82,27 +82,29 @@ class PhonePhotoCaptionTest {
             assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
             // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
             val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
-            val skin = caption.indexOf("fine natural pores")
+            val skin = caption.indexOf("real fine pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
-            assertTrue(caption, caption.contains("skin tone across face, neck, and body"))
+            assertTrue(caption, caption.contains("authentic unretouched skin") && caption.contains("subtle under-eye creases"))
+            assertFalse(caption, caption.contains("freckle-free") || caption.contains("even skin tone"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..140)
+            assertTrue("caption of $words words: $caption", words in 25..155)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
-            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 170)
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 185)
             assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
         }
     }
 
     @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
         val prompt = PhotoPromptAssembler.render(bathroom)
-        assertTrue(prompt, prompt.contains("skin tone across face, neck, and body"))
+        assertTrue(prompt, prompt.contains("faint tonal variation"))
+        assertFalse(prompt, prompt.contains("freckle-free") || prompt.contains("even skin tone"))
         // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("JPEG grain"))
+        assertTrue(prompt, prompt.contains("authentic unretouched skin") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("real fine pores") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("JPEG grain"))
         // A face lit evenly in a dark room and beauty sheen read as AI (backup 2026-12-04): none of it.
         assertFalse(prompt, Regex("(?i)seamlessly lighting|sheen on cheekbones|high-resolution|phone HDR|Exact same person").containsMatchIn(prompt))
         // Any other generator keeps the labelled layout.
@@ -182,5 +184,14 @@ class PhonePhotoCaptionTest {
         val mixedPrompt = PhotoPromptAssembler.render(mixed)
         assertTrue(mixedPrompt, mixedPrompt.startsWith("Subject: Character 3"))
         assertTrue(mixedPrompt, mixedPrompt.contains("References: 1=character identity, 2=previous scene only"))
+    }
+
+    @Test fun veniceNewPhotoCanvasKeepsSeedreamCompactModeAndBindsFaceIndex() {
+        val withCanvas = bathroom.copy(referenceLabels = listOf("NEW_PHOTO_CANVAS", "IDENTITY_PRIMARY_FACE"))
+        val prompt = PhotoPromptAssembler.render(withCanvas)
+        assertTrue(prompt, prompt.startsWith("The same person as in reference image 2:"))
+        assertTrue(prompt, prompt.contains("Candid iPhone mirror selfie"))
+        assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
+        assertFalse(prompt, prompt.startsWith("Subject:"))
     }
 }

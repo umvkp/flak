@@ -47,18 +47,44 @@ object IntimacyClock {
     )
 
     /** The per-turn fact, in her language, beside her reply; [now] and [since] in epoch milliseconds. */
-    fun line(c: Character, language: String?, now: Long, since: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    fun line(
+        c: Character,
+        language: String?,
+        now: Long,
+        since: Long,
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+        phase: dev.flak.ai.domain.character.state.Phase? = null,
+    ): String {
         val minutes = ((now - since).coerceAtLeast(0L) / 60_000L).toInt()
         val at = java.time.Instant.ofEpochMilli(since).atZone(zone).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-        // T3 (2026-12-03): a bare fact of this turn. The 45-minute norm and «if rushed, gently say you need more time» read as an
-        // order to slow down and made every intimate reply cautious and cardboard; her pace stays hers, said once.
-        return when (language) {
-            "Ukrainian" -> (if (minutes == 0) "Близькість між вами щойно почалася (о $at)." else "Близькість між вами триває вже $minutes хв (з $at).") +
-                " Твоє тіло і темп — твої."
-            "Russian" -> (if (minutes == 0) "Близость между вами только что началась (в $at)." else "Близость между вами длится уже $minutes мин (с $at).") +
-                " Твоё тело и темп — твои."
-            else -> (if (minutes == 0) "The physical intimacy between you has just begun (at $at)." else "The physical intimacy between you has lasted $minutes min (since $at).") +
-                " Your body and pace are your own."
+        val started = when (language) {
+            "Ukrainian" -> if (minutes == 0) "Близькість між вами щойно почалася (о $at)." else "Близькість між вами триває вже $minutes хв (з $at)."
+            "Russian" -> if (minutes == 0) "Близость между вами только что началась (в $at)." else "Близость между вами длится уже $minutes мин (с $at)."
+            else -> if (minutes == 0) "The physical intimacy between you has just begun (at $at)." else "The physical intimacy between you has lasted $minutes min (since $at)."
         }
+        val bodyPace = when {
+            phase == dev.flak.ai.domain.character.state.Phase.AFTERGLOW ||
+                phase == dev.flak.ai.domain.character.state.Phase.REFRACTORY -> when (language) {
+                "Ukrainian" -> " Тіло щойно дійшло розрядки й відпочиває — новий оргазм одразу фізично неможливий. Твоє тіло і темп — твої."
+                "Russian" -> " Тело только что дошло до разрядки и отдыхает — новый оргазм сразу физически невозможен. Твоё тело и темп — твои."
+                else -> " Your body has just climaxed and needs rest — another orgasm right away is not physically possible. Your body and pace are your own."
+            }
+            phase == dev.flak.ai.domain.character.state.Phase.PEAK || (phase == null && minutes >= 15) -> when (language) {
+                "Ukrainian" -> " Твоє тіло і темп — твої."
+                "Russian" -> " Твоё тело и темп — твои."
+                else -> " Your body and pace are your own."
+            }
+            phase == dev.flak.ai.domain.character.state.Phase.PLATEAU -> when (language) {
+                "Ukrainian" -> " Збудження вже високе й наростає, але сам пік і оргазм ще не настали — тіло ще не дійшло розрядки. Твоє тіло і темп — твої."
+                "Russian" -> " Возбуждение уже высокое и нарастает, но сам пик и оргазм ещё не наступили — тело ещё не дошло до разрядки. Твоё тело и темп — твои."
+                else -> " Arousal is high and building, but peak and orgasm have not arrived yet — your body has not reached climax. Your body and pace are your own."
+            }
+            else -> when (language) {
+                "Ukrainian" -> " Зараз ще ранній етап — тіло лише розігрівається й набирає темп; до піку й оргазму ще далеко, розрядка й фініш на такому ранньому етапі фізично неможливі. Твоє тіло і темп — твої."
+                "Russian" -> " Сейчас ещё ранний этап — тело только разогревается и набирает темп; до пика и оргазма ещё далеко, разрядка и финиш на таком раннем этапе физически невозможны. Твоё тело и темп — твои."
+                else -> " It is still early — your body is only warming up and building pace; peak and orgasm are still far off, and climax this early is not physically possible. Your body and pace are your own."
+            }
+        }
+        return started + bodyPace
     }
 }

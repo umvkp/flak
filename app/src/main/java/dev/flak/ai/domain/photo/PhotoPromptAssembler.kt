@@ -151,7 +151,7 @@ object PhotoPromptAssembler {
         // negative; every other generator keeps the labelled layout below.
         // An edit keeps the labelled layout: its reference legend and the user's words say what changes on which image.
         val edit = spec.referenceLabels.any { it == "PREVIOUS_SHOT_TO_EDIT" } || spec.sourceGuide.isNotBlank()
-        val onlyIdentityRefs = spec.referenceLabels.all { it.startsWith("IDENTITY_") }
+        val onlyIdentityRefs = spec.referenceLabels.all { it.startsWith("IDENTITY_") || it == "NEW_PHOTO_CANVAS" }
         if (spec.compact && phoneLook(spec) && !edit && onlyIdentityRefs) {
             val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
             val bound = !environment && face >= 0 && spec.cast?.faceInFrame != false
@@ -159,7 +159,11 @@ object PhotoPromptAssembler {
             val out = buildString {
                 // The user, 2026-12-03: «на фото зовсім інша дівчина, а не з референсу» — the face reference is said first and its words
                 // win; her face, eyes and hair colour from the saved look never compete with it.
-                if (bound) append(REFERENCE_BINDING).append(' ')
+                if (bound) {
+                    val binding = if (face == 0) REFERENCE_BINDING
+                    else "The same person as in reference image ${face + 1}: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
+                    append(binding).append(' ')
+                }
                 appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene, bound)
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
@@ -271,16 +275,16 @@ object PhotoPromptAssembler {
     /** Seedream's first words when the face reference travels: the reference decides who they are. */
     internal const val REFERENCE_BINDING = "The same person as in the reference photo: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
 
-    /** Her skin as a phone camera sees it: live micro-detail, one tone from face to body. */
-    internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
-        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+    /** Her skin as a phone camera sees it: authentic unretouched texture, promoted from the 2026-12-12 A/B CORE winner. */
+    internal const val SEEDREAM_SKIN = "authentic unretouched skin true to the person's age, real fine pores, faint tonal variation, a slight natural sheen on nose and cheeks, " +
+        "subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
 
     /**
      * PHO-03 (audit 9.5.0): [SEEDREAM_SKIN] for a character whose saved look has freckles. A `replace` of a phrase the constant no longer
      * held (0d8a98a6) left «freckle-free skin» in her prompt.
      */
-    internal const val SEEDREAM_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
-        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+    internal const val SEEDREAM_SKIN_FRECKLED = "authentic unretouched skin true to the person's age with the person's own natural freckles, real fine pores, faint tonal variation, " +
+        "a slight natural sheen on nose and cheeks, subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
 
     /**
      * Refactor stage 3.2, A/B arm (c) (RFC 5.3.4): one skin standard without «freckle-free» and «even skin tone», which RR-01 suspects of

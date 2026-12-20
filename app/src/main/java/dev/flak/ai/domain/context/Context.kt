@@ -798,7 +798,7 @@ class CharacterContextProvider @Inject constructor(
                         append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English",
                             masculine = dev.flak.ai.domain.character.AdultWordsSection.gender(c) == dev.flak.ai.domain.character.AdultWordsSection.Gender.MASCULINE,
                             phase = since == null))
-                    if (since != null) append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since))
+                    if (since != null) append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since, phase = engineState?.phase))
                     if (person) append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
                     // The reply's language has one owner, the stable «Default response language» part («Reply strictly in Ukrainian
                     // … no unprompted language switches»). 9.3.8 said it again here every turn; it cost the cached prefix its share

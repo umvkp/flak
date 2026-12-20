@@ -61,4 +61,14 @@ class NeckReachTest {
         ))
         assertTrue(prompt, prompt.contains("looking back at the lens"))
     }
+
+    @Test fun aBentOverRearPoseDropsImpossibleLookBack() {
+        val prompt = PhotoPromptAssembler.render(spec(
+            posture = "bent over the bed edge, hips lifted",
+            composition = "rear view from behind her, face turned back over her shoulder",
+            expression = "eyes peeking back at the lens",
+        ))
+        assertFalse(prompt, Regex("(?i)over her shoulder|peeking back|back at the lens").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("face resting sideways"))
+    }
 }

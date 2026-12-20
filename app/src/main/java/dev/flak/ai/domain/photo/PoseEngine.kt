@@ -16,11 +16,11 @@ object PoseEngine {
         val needs: Regex? = null,
     ) {
         LYING_FRONT("lying on the stomach, propped up on both forearms, feet raised behind", BED),
-        LYING("lying on one side, propped up on an elbow, legs loosely bent", SOFT),
-        CURLED_UP("curled up with the legs tucked under, leaning into the armrest or pillows", SOFT),
+        LYING("lying comfortably on one side on the pillows, head resting on one hand, body relaxed", SOFT),
+        CURLED_UP("sitting relaxed with one leg loosely bent to the side, leaning back comfortably", SOFT),
         KNEELING("kneeling on the bed, sitting back on the heels", BED),
         SITTING_FLOOR("sitting on the floor with the knees drawn up, back against the furniture", HOME),
-        PERCHED("perched on the edge of the windowsill or counter, one foot on the floor", PERCH),
+        PERCHED("sitting casually on the edge of the counter or windowsill, body relaxed", PERCH),
         SITTING("sitting back comfortably on the seat, legs relaxed", SEAT),
         WALKING("caught mid-step, the body turned slightly toward the camera", WALK),
         LEANING("leaning one shoulder against the wall beside, body relaxed", null),
@@ -32,7 +32,7 @@ object PoseEngine {
     private val BED = Regex("$P\\bbed(room)?\\b")
     private val SOFT = Regex("$P\\b(bed(room)?|sofa|couch|armchair|living room)\\b")
     private val HOME = Regex("$P\\b(bed(room)?|living room|sofa|couch|apartment|flat|home|room)\\b")
-    private val PERCH = Regex("$P\\b(kitchen|counter|windowsill|window sill|bathroom|balcony)\\b")
+    private val PERCH = Regex("$P\\b(kitchen|counter|windowsill|window sill|balcony)\\b")
     private val SEAT = Regex("$P\\b(bed(room)?|sofa|couch|armchair|chair|stool|bench|cafe|café|restaurant|bar|table|desk|kitchen|living room|office|car|balcony|park)\\b")
     private val WALK = Regex("$P\\b(street|park|road|sidewalk|pavement|square|beach|hallway|corridor|outside|outdoors|city|town|alley|promenade|embankment)\\b")
 
@@ -40,11 +40,11 @@ object PoseEngine {
     // Lazy: [Family]'s own constructor reads this object, so an eager list could be built while Family is still being made (null entries).
     private val READ by lazy { listOf(
         Family.LYING_FRONT to Regex("$P\\b(lying|lies|lay)\\s+(face\\s*down|on\\s+(her|his|the|their)\\s+(stomach|belly|front))"),
-        Family.CURLED_UP to Regex("$P\\b(curled|curls|tucked\\s+under|legs\\s+tucked)"),
+        Family.CURLED_UP to Regex("$P\\b(curled|curls|tucked\\s+under|legs\\s+tucked|loosely\\s+bent\\s+to\\s+the\\s+side)"),
         Family.LYING to Regex("$P\\b(lying|lies|lay|reclin\\w*|sprawl\\w*)\\b"),
         Family.KNEELING to Regex("$P\\bkneel\\w*"),
         Family.SITTING_FLOOR to Regex("$P\\b(sitting|sits|seated)\\s+on\\s+the\\s+floor"),
-        Family.PERCHED to Regex("$P\\b(perched|perching|sitting\\s+on\\s+the\\s+(edge\\s+of\\s+the\\s+)?(counter|windowsill|window\\s+sill))"),
+        Family.PERCHED to Regex("$P\\b(perched|perching|sitting\\s+(?:casually\\s+)?on\\s+the\\s+(edge\\s+of\\s+the\\s+)?(counter|windowsill|window\\s+sill))"),
         Family.SITTING to Regex("$P\\b(sitting|sits|seated|sat|squat\\w*|crouch\\w*)\\b"),
         Family.WALKING to Regex("$P\\b(walking|walks|mid-step|mid\\s+step|strolling|striding)\\b"),
         Family.LEANING to Regex("$P\\blean\\w*"),
@@ -78,6 +78,11 @@ object PoseEngine {
     /** A front-camera selfie has one free hand: a pose propped on both forearms would need a third (the 2026-10-19 «3 руки» rule). */
     private fun needsBothArms(f: Family) = f == Family.LYING_FRONT
 
+    /** Tight upper-body framing cannot fit full-body floor, kneeling, prone or walking poses without distorting anatomy. */
+    private val TIGHT_CROP = Regex("$P\\b(close[- ]?up|head[- ]?and[- ]?shoulders|chest[- ]?up|shoulders[- ]?up|portrait\\s+of\\s+(her|his)\\s+face)\\b")
+    private fun needsWideFrame(f: Family) =
+        f == Family.SITTING_FLOOR || f == Family.KNEELING || f == Family.LYING_FRONT || f == Family.WALKING
+
     fun asksPose(userText: String): Boolean = ASKED.containsMatchIn(userText)
 
     fun familyOf(posture: String): Family? = READ.firstOrNull { it.second.containsMatchIn(posture) }?.first
@@ -100,10 +105,13 @@ object PoseEngine {
         // The brief's camera is fixed with its pose: a view from behind, a mirror or her phone in the composition keeps the pose too
         // (the owner, 2026-12-17: a pose swapped under the brief's camera came twisted — «бік спав вниз, бедро занадто стиснуте»).
         if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || familyOf(action) != null ||
+            familyOf(composition) != null ||
             CARRIES_THE_SHOT.containsMatchIn(posture) || CARRIES_THE_SHOT.containsMatchIn(composition) ||
             dev.flak.ai.domain.character.seenFromBehind(composition)) return null
+        val tightCrop = TIGHT_CROP.containsMatchIn(composition)
         val fits = Family.entries.filter { f ->
-            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && !neverGiven(f) && !(selfie && needsBothArms(f))
+            f !in recent && f != now && (f.needs == null || f.needs.containsMatchIn(place)) && !neverGiven(f) &&
+                !(selfie && needsBothArms(f)) && !(tightCrop && needsWideFrame(f))
         }
         return fits.randomOrNull(random)
     }

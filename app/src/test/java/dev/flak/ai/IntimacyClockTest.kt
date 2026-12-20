@@ -147,6 +147,21 @@ class IntimacyClockTest {
         assertTrue(IntimacyClock.worthAsking(listOf("Роздягаю тебе повільно"), ongoing = false))
         assertTrue("a scene going on", IntimacyClock.worthAsking(listOf("Ще"), ongoing = true))
     }
+
+    @Test fun earlyIntimacyAndAfterglowRuleOutImpossibleOrgasm() {
+        val ch = Character(id = "pace", name = "Character 7", adultWords = true, instructions = "Ти Character 7.")
+        val now = 1_797_400_000_000L
+        val thirtySec = IntimacyClock.line(ch, "Ukrainian", now, now - 30_000L)
+        assertTrue(thirtySec, thirtySec.contains("щойно почалася") && thirtySec.contains("фізично неможливі") && thirtySec.contains("Твоє тіло і темп — твої."))
+        val twoMinIntimate = IntimacyClock.line(ch, "Ukrainian", now, now - 2 * minute, phase = dev.flak.ai.domain.character.state.Phase.INTIMATE)
+        assertTrue(twoMinIntimate, twoMinIntimate.contains("триває вже 2 хв") && twoMinIntimate.contains("фізично неможливі"))
+        val plateau = IntimacyClock.line(ch, "Ukrainian", now, now - 12 * minute, phase = dev.flak.ai.domain.character.state.Phase.PLATEAU)
+        assertTrue(plateau, plateau.contains("ще не настали"))
+        val peak = IntimacyClock.line(ch, "Ukrainian", now, now - 20 * minute, phase = dev.flak.ai.domain.character.state.Phase.PEAK)
+        assertFalse(peak, peak.contains("неможлив") || peak.contains("ще не настали"))
+        val after = IntimacyClock.line(ch, "Ukrainian", now, now - 25 * minute, phase = dev.flak.ai.domain.character.state.Phase.AFTERGLOW)
+        assertTrue(after, after.contains("новий оргазм одразу фізично неможливий"))
+    }
 }
 
 private typealias AdultWordsMoment = dev.flak.ai.domain.character.AdultWordsSection.Moment

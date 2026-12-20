@@ -37,7 +37,9 @@ class PhotoExperimentTest {
         assertEquals(PhotoExperiment.Variant.CURRENT, PhotoExperiment.variant)
         val prompt = PhotoPromptAssembler.render(spec(false))
         assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
-        assertFalse(prompt, prompt.contains(PhotoPromptAssembler.CORE_SKIN))
+        assertEquals(PhotoPromptAssembler.CORE_SKIN, PhotoPromptAssembler.SEEDREAM_SKIN)
+        assertFalse(prompt, prompt.contains("freckle-free"))
+        assertFalse(prompt, prompt.contains("even skin tone"))
     }
 
     @Test fun theCoreArmSendsTheNewSkinAndKeepsHerFreckles() {

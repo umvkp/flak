@@ -75,4 +75,14 @@ class QualityCoreTest {
         assertTrue(restored.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
         assertTrue(restored.endsWith(PhotoPromptAssembler.SEEDREAM_CAMERA + "."))
     }
+
+    @Test fun seedreamHighQualityStaysAt2KToAvoidOversmoothing() {
+        val params = JSONObject().put("id", "bytedance-seed/seedream-5.5")
+            .put("supported_parameters", JSONObject().put("resolution", JSONObject().put("type", "enum").put("values", org.json.JSONArray(listOf("1K", "2K", "4K")))))
+        val info = ModelInfo.parse(params)
+        val high = dev.flak.ai.domain.character.CharacterImagePromptCompiler.parameters("HIGH", "SELFIE", info)
+        assertEquals("2K", high.getString("resolution"))
+        val other = ModelInfo.parse(JSONObject(params.toString()).put("id", "vendor/other-image-model"))
+        assertEquals("4K", dev.flak.ai.domain.character.CharacterImagePromptCompiler.parameters("HIGH", "SELFIE", other).getString("resolution"))
+    }
 }

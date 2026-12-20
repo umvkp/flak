@@ -1106,7 +1106,12 @@ object CharacterImagePromptCompiler {
         (info.param("resolution") as? ParamSpec.Choice)?.values?.let { values ->
             val want = when (profile) {
                 "FAST" -> values.firstOrNull()
-                "HIGH", "MAX" -> values.lastOrNull()
+                "HIGH" -> if (info.id.contains("seedream", ignoreCase = true)) {
+                    values.firstOrNull { it.equals("2K", ignoreCase = true) } ?: values.lastOrNull()
+                } else {
+                    values.lastOrNull()
+                }
+                "MAX" -> values.lastOrNull()
                 "AUTO" -> largestAtTheSmallestPrice(info, values)
                 else -> defaultResolution(info, values)
             }

@@ -116,4 +116,17 @@ class StateTurnTest {
         val off = AdultMoment.prompt("Оля", listOf("User: привіт"), clock = true, earlier = earlier, nowAt = "22:40")
         assertFalse("without the State Engine the prompt is as before", off.contains("18:02"))
     }
+
+    @Test fun stateFactsForbidPrematurePeakAndAllowItAtPeak() {
+        val now = java.time.LocalDateTime.of(2026, 12, 10, 21, 0).atZone(StateTurn.engine.config.zone).toInstant().toEpochMilli()
+        val base = StateTurn.engine.start(now)
+        val intimate = StateTurn.engine.facts(base.copy(phase = Phase.INTIMATE, intimateSince = now - 60_000L, arousal = 0.5), "Ukrainian")
+        assertTrue(intimate, intimate.contains("до піку й оргазму ще далеко") && intimate.contains("фізично неможлива"))
+        val plateau = StateTurn.engine.facts(base.copy(phase = Phase.PLATEAU, intimateSince = now - 10 * 60_000L, arousal = 0.8), "Ukrainian")
+        assertTrue(plateau, plateau.contains("ще не настали"))
+        val peak = StateTurn.engine.facts(base.copy(phase = Phase.PEAK, intimateSince = now - 20 * 60_000L, arousal = 0.95), "Ukrainian")
+        assertTrue(peak, peak.contains("дозріло до оргазму"))
+        val after = StateTurn.engine.facts(base.copy(phase = Phase.AFTERGLOW, intimateSince = now - 25 * 60_000L), "Ukrainian")
+        assertTrue(after, after.contains("Новий оргазм одразу неможливий"))
+    }
 }

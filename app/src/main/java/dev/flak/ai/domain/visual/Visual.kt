@@ -2436,7 +2436,7 @@ constructor(
             if (label.isNotBlank()) append("she is his ").append(label) else append("there is real warmth and attraction between them")
             if (snap.mood.isNotBlank() && !snap.mood.equals("calm", ignoreCase = true)) append(", mood ").append(snap.mood)
             if (warmAsk || warmDesire || warmMood) {
-                append(". This photo is taken FOR HIM with genuine warmth, flirtation and spark: let her eyes meet the camera with real playful/intimate interest, a subtle teasing half-smile or parted lips, relaxed off-duty poise (leaning her hip on a counter/doorframe, tucking one leg up on a sofa or windowsill, an off-shoulder top or soft stretch, glancing back over her shoulder), rather than a stiff polite passport/catalog stare.")
+                append(". This photo is taken FOR HIM with genuine warmth, flirtation and spark: let her eyes meet the camera with real playful/intimate interest, a subtle teasing half-smile or parted lips, relaxed off-duty poise (relaxed, natural unposed posture and genuine warmth in her eyes and subtle half-smile), rather than a stiff polite passport/catalog stare.")
             } else {
                 append(". Keep comfortable natural warmth in her eyes and relaxed lived-in posture.")
             }

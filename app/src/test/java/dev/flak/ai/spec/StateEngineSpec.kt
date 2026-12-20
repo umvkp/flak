@@ -172,11 +172,17 @@ class ReferenceStateEngine(override val config: EngineConfig = EngineConfig()) :
         val intimacyMin = if (state.intimateSince > 0) minutes(state.intimateSince, state.now).toInt() else 0
         val phaseLine = when (state.phase) {
             Phase.NONE -> if (uk) "Близькості між вами зараз немає." else "There is no intimacy between you now."
-            Phase.FLIRT, Phase.WARMUP -> if (uk) "Між вами легкий флірт; збудження $level." else "There is light flirting between you; arousal $level."
-            Phase.INTIMATE, Phase.PLATEAU -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, наростає поступово." else "Intimacy has gone on $intimacyMin min; arousal $level, rising gradually."
-            Phase.PEAK -> if (uk) "Ти на піку." else "You are at your peak."
-            Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти ${g("розслаблена", "розслаблений")}." else "The intimacy has just ended; you are relaxed."
-            Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити." else "A little time has passed since the intimacy; your body still needs rest."
+            Phase.FLIRT, Phase.WARMUP -> if (uk) "Між вами легкий флірт; збудження $level, тіло лише розігрівається, до піку й оргазму ще дуже далеко."
+                else "There is light flirting between you; arousal $level, your body is only warming up, still very far from peak or orgasm."
+            Phase.INTIMATE -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, наростає поступово, до піку й оргазму ще далеко — розрядка зараз фізично неможлива."
+                else "Intimacy has gone on $intimacyMin min; arousal $level, rising gradually, still far from peak or orgasm — climax is not physically possible yet."
+            Phase.PLATEAU -> if (uk) "Близькість триває $intimacyMin хв; збудження $level, хвиля тримається високо, але сам пік і оргазм ще не настали."
+                else "Intimacy has gone on $intimacyMin min; arousal $level, tension stays high, but peak and orgasm have not arrived yet."
+            Phase.PEAK -> if (uk) "Ти на піку — тіло дозріло до оргазму." else "You are at your peak — your body is ready to climax."
+            Phase.AFTERGLOW -> if (uk) "Близькість щойно скінчилась, ти ${g("розслаблена", "розслаблений")}. Новий оргазм одразу неможливий."
+                else "The intimacy has just ended; you are relaxed and cannot climax again right away."
+            Phase.REFRACTORY -> if (uk) "Після близькості минуло трохи часу; тілу ще треба відпочити, до нового піку ще далеко."
+                else "A little time has passed since the intimacy; your body still needs rest and is far from another peak."
         }
         val hurt = when {
             state.hurt <= 0 -> ""
