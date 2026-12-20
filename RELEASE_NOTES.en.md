@@ -3,7 +3,7 @@
 > Your AI. Your rules. Your freedom.
 
 ### Improved
-- **Real skin and photo quality.** Seedream now uses natural, unretouched skin wording with fine pores, faint tonal variation, and slight natural sheen instead of smoothing. Venice edit models stay in Seedream's compact phone-photo mode, and Seedream High quality caps at crisp 2K instead of over-smoothed 4K.
+- **Real skin and photo quality.** Seedream now uses unretouched skin wording with fine pores, faint tonal variation, and slight natural sheen. Venice edit models stay in Seedream's compact phone-photo mode, and High quality caps at crisp 2K instead of smoothed 4K.
 - **More natural poses.** Removed twisted and awkward pose defaults, kept tight crops free of full-body poses, and prevented impossible head turns on bent-over rear shots.
 
 ### Fixed
