@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.6.2]
+
+### Fixed & Changed
+- Photo realism (skin & quality): promoted the A/B-proven unretouched `CORE_SKIN` wording (real fine pores, faint tonal variation, slight natural sheen on nose and cheeks, subtle under-eye creases) to `SEEDREAM_SKIN` / `SEEDREAM_SKIN_FRECKLED`; kept Venice `NEW_PHOTO_CANVAS` requests inside Seedream's compact phone-photo mode with the correct face reference index; capped Seedream `HIGH` quality mode at `2K` to avoid 4K oversmoothing.
+- Photo poses: replaced twisted/awkward `PoseEngine` defaults (`LYING`, `CURLED_UP`, `PERCHED`), removed `bathroom` from `PERCHED`, skipped varying when `composition` already names a pose, excluded wide/floor/kneeling poses on tight upper-body crops, extended `NeckReach` to `bent over / arched back` rear poses, and removed hardcoded over-shoulder/twisted pose hints from `buildPhotoIntentContext`.
+- Intimacy pace: wired `StateEngine.phase` into `IntimacyClock.line`, explicitly stated in early phases (`FLIRT`/`WARMUP`/`INTIMATE`/`PLATEAU`) and `AFTERGLOW`/`REFRACTORY` that premature or immediate repeat orgasm is not physically possible, updated `StateEngine.facts` (and `StateEngineSpec` to match) and `CharacterTemplateText.FEELING` to keep attraction building over real minutes instead of seconds.
+- Tests: updated `CharacterAudit950Test`, `PhotoExperimentTest`, `PhonePhotoCaptionTest`, and `AliveCharacterBehaviorTest`; added guards for Venice canvas compact mode, Seedream `HIGH` → `2K`, pose/crop compatibility, bent-over `NeckReach`, and early-intimacy/afterglow pace facts.
+
 ## [9.6.1]
 
 ### Fixed & Changed

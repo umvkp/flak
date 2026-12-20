@@ -33,7 +33,7 @@ class AliveCharacterBehaviorTest {
     @Test
     fun feelingAndCoupleGuidanceStayConciseNaturalAndWithinContracts() {
         val feeling = CharacterTemplateText.FEELING
-        assertTrue("FEELING <= 560 chars (was ${feeling.length})", feeling.length <= 560)
+        assertTrue("FEELING <= 640 chars (was ${feeling.length})", feeling.length <= 640)
         assertTrue(feeling.contains("spontaneity, stubbornness or friction"))
         assertTrue(feeling.contains("peaks and cools afterward"))
         assertFalse("no slow-down norm (T3)", feeling.contains("warms gradually"))

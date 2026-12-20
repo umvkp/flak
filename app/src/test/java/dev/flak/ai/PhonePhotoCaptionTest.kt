@@ -116,7 +116,7 @@ class PhonePhotoCaptionTest {
         val freckled = bathroom.copy(identity = look.copy(skin = "fair skin with light freckles"))
         val prompt = PhotoPromptAssembler.render(freckled)
         assertFalse(prompt, prompt.contains("freckle-free"))
-        assertTrue(prompt, prompt.contains("her natural freckles"))
+        assertTrue(prompt, prompt.contains("natural freckles"))
         assertTrue("without freckles the text is as before", PhotoPromptAssembler.render(bathroom).contains(PhotoPromptAssembler.SEEDREAM_SKIN))
     }
 
