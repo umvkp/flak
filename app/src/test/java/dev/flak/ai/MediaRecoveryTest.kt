@@ -819,7 +819,9 @@ class MediaRecoveryTest {
         assertEquals("Completed", send(c, "Попку зай").status)
         assertEquals("a brief in the camera's words is asked once", before + 1, bodies.count { it.second.contains("CHARACTER_SCENE_BRIEF") })
         val cropped = imageBodies().last().getString("prompt")
-        assertTrue("9.3.16 preserves requested framing without silent deletion: $cropped", cropped.contains("mid-back down to the hips"))
+        assertTrue("10.0.0-beta.8 overrides a frontal brief on «Попку зай» with rear hip-level framing: $cropped",
+            cropped.contains("three-quarter rear view from behind at hip level") && cropped.contains("buttocks clearly visible"))
+        assertFalse("frontal angle must not leak on a buttocks request: $cropped", cropped.contains("shot from in front"))
     }
 
     /**
