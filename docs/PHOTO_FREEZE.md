@@ -42,6 +42,7 @@ A failing fingerprint is never fixed by copying the new value without permission
 | Date | Version | Fingerprint | Scope |
 | --- | --- | --- | --- |
 | 2026-12-06 | 9.5.0 | `5339abfa4fa16ca1cce94317ed953752c53e5ceba1258fcbc0a8e2fcfc699ddd` | The state the 9.5.0 audit started from |
+| 2026-12-22 | 10.0.0-beta.8 | `9eb3fe73e02464979b1011df21ecde50182401d3d10ef2913f190d51a98d04ad` | Restored authentic unretouched skin and phone sensor grain, close-up front-camera selfie perspective without hardcoded pose, first-try buttocks rear framing and everyday-action pose protection |
 
 ## Permitted changes with the same fingerprint
 
