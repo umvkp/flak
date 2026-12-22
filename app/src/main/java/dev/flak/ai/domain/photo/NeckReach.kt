@@ -48,6 +48,7 @@ internal object NeckReach {
         val asksButtocks = buttocksRequest.containsMatchIn(words) && !frontalOverride.containsMatchIn(words)
         val alreadyRear = seenFromBehind(cast.composition, scene.posture)
         if (!alreadyRear && !asksButtocks) return null
+        if (asksButtocks && alreadyRear) return null
         fun clean(value: String) = value.split(',', ';').map { part ->
             val cue = listOfNotNull(LOOK_BACK.find(part), gaze.find(part)).minOfOrNull { it.range.first }
             if (cue == null) part.trim() else {

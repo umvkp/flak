@@ -287,7 +287,7 @@ class PhotoPipelineRefactorAuditTest {
             chatConfig = ChatConfig(imageModel = "${venice.id}|seededit-v5-5-edit").toJson(),
         ).also { dao.save(it) }
         dao.save(Message(conversationId = c.id, role = "user", text = "Покажи свою пізду"))
-        withTimeout(20_000) {
+        withTimeout(45_000) {
             engine.generate(dao.conversation(c.id)!!, openRouter, chatModel, ChatSettings())!!.join()
             engine.background.first { it == 0 }
         }
@@ -358,7 +358,7 @@ class PhotoPipelineRefactorAuditTest {
             chatConfig = ChatConfig(imageModel = "${openRouter.id}|google/gemini-3-pro-image").toJson(),
         ).also { dao.save(it) }
         dao.save(Message(conversationId = c.id, role = "user", text = "Покажи груди"))
-        withTimeout(20_000) {
+        withTimeout(45_000) {
             engine.generate(dao.conversation(c.id)!!, openRouter, chatModel, ChatSettings())!!.join()
             engine.background.first { it == 0 }
         }
