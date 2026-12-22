@@ -28,6 +28,7 @@ data class Signals(
     val climaxCue: Boolean = false,
     /** The user broke or cancelled what was promised or arranged with her (not coming, a date called off, a call that never came). */
     val letdown: Boolean = false,
+    val stop: Boolean = false,
 ) {
     val stimulates get() = initiative > 0 || tenderness > 0 || climaxCue
 }
@@ -51,6 +52,7 @@ data class EngineState(
     val sleepPressure: Double = 0.3,
     val activity: Activity = Activity.AWAKE,
     val activitySince: Long = now,
+    val recoveringUntil: Long = 0L,
 )
 
 data class EngineConfig(
@@ -121,12 +123,21 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
         // Arousal fades with no stimulus; a short gap inside a scene is no pause.
         if (dt > config.sceneGapMin) s = s.copy(arousal = s.arousal * 0.5.pow(dt / config.arousalHalfLifeMin))
         s = s.copy(irritation = s.irritation * 0.5.pow(dt / 60.0 / config.irritationHalfLifeH))
-        if (s.hurt > 0 && minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60) s = s.copy(hurt = 0.0, letdown = false)
+        if (s.hurt > 0 && (minutes(s.hurtSince, now) > config.hurtMaxDays * 24 * 60 || s.recoveringUntil in 1..now))
+            s = s.copy(hurt = 0.0, letdown = false, recoveringUntil = 0L)
         s = live(state, now).let { lived -> s.copy(sleepPressure = lived.sleepPressure, activity = lived.activity, activitySince = lived.activitySince) }
         s = when (s.phase) {
-            Phase.PEAK -> s.copy(phase = Phase.AFTERGLOW, phaseSince = now)
-            Phase.AFTERGLOW -> if (minutes(s.phaseSince, now) >= config.afterglowMin) s.copy(phase = Phase.REFRACTORY, phaseSince = now) else s
-            Phase.REFRACTORY -> if (minutes(s.phaseSince, now) >= config.refractoryMin) s.copy(phase = Phase.NONE, phaseSince = now) else s
+            Phase.PEAK, Phase.AFTERGLOW, Phase.REFRACTORY -> {
+                // Anchor each deadline to the original event, even when nobody opened the chat.
+                val restAt = if (s.phase == Phase.REFRACTORY) s.phaseSince
+                    else s.phaseSince + (config.afterglowMin * 60_000).toLong()
+                val doneAt = restAt + (config.refractoryMin * 60_000).toLong()
+                when {
+                    now >= doneAt -> end(s, doneAt).copy(arousal = 0.0)
+                    now >= restAt -> s.copy(phase = Phase.REFRACTORY, phaseSince = restAt)
+                    else -> s.copy(phase = Phase.AFTERGLOW)
+                }
+            }
             in elevated -> if (s.lastStimulusAt > 0 && minutes(s.lastStimulusAt, now) >= config.maxUnstimulatedMin) end(s, now) else s
             else -> s
         }
@@ -186,18 +197,24 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
         if (s.activity == Activity.ASLEEP) s = s.copy(activity = Activity.WAKING, activitySince = now)
         if (signals.goingToSleep && s.activity == Activity.AWAKE && (inNight(now) || s.sleepPressure > config.napPressure))
             s = s.copy(activity = Activity.FALLING_ASLEEP, activitySince = now)
-        if (signals.repair) s = s.copy(hurt = 0.0, irritation = s.irritation * 0.5, letdown = false)
+        if (signals.repair && s.recoveringUntil == 0L) {
+            // An apology can soften an episode without erasing it. Repeating it cannot reset the deadline.
+            val recovery = (s.hurt * 6 * 3_600_000L).toLong()
+            s = s.copy(hurt = s.hurt * 0.5, irritation = s.irritation * 0.5,
+                recoveringUntil = if (recovery > 0) now + recovery else 0L)
+        }
         // The owner, 2026-12-18 («не вистачає моментів коли вона як дівчина може образитися що я не приїхав»): a promise he broke —
         // not coming, a cancelled date, a call that never came — hurts her a little; an apology with it leaves her only disappointed.
-        if (signals.letdown) s = s.copy(hurt = maxOf(s.hurt, if (signals.repair) 0.2 else 0.4), hurtSince = now, letdown = true,
+        if (signals.letdown) s = s.copy(hurt = maxOf(s.hurt, if (signals.repair) 0.2 else 0.4), hurtSince = now, letdown = true, recoveringUntil = 0L,
             irritation = (s.irritation + 0.2).coerceAtMost(1.0))
-        if (signals.conflict >= 2) s = s.copy(hurt = maxOf(s.hurt, signals.conflict / 3.0), hurtSince = now, letdown = false)
+        if (signals.conflict >= 2) s = s.copy(hurt = maxOf(s.hurt, signals.conflict / 3.0), hurtSince = now, letdown = false, recoveringUntil = 0L)
         if (signals.conflict > 0) s = s.copy(irritation = (s.irritation + signals.conflict * 0.2).coerceAtMost(1.0), arousal = s.arousal * 0.5)
+        if (signals.stop) return end(s, now).copy(arousal = 0.0, lastStimulusAt = 0L)
         if (signals.topicShift && !signals.stimulates) {
             s = s.copy(topicShifts = s.topicShifts + 1)
             if (s.topicShifts >= 2) s = stepDown(s, now).copy(topicShifts = 0)
         } else if (signals.stimulates) s = s.copy(topicShifts = 0)
-        if (signals.stimulates) {
+        if (signals.stimulates && (s.phase != Phase.NONE || signals.initiative > 0)) {
             // Tenderness warms only a flirt or intimacy already going on: «Привіт» read as warm raised arousal at NONE (eval 2026-12-17).
             val wanted = signals.initiative * 0.05 + (if (s.phase == Phase.NONE) 0.0 else signals.tenderness * 0.01) + (if (signals.climaxCue) 0.05 else 0.0)
             var cap = min(config.maxRisePerTurn, config.maxRisePerMinute * dt)
@@ -207,7 +224,7 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
         }
         if (s.phase == Phase.INTIMATE || s.phase == Phase.PLATEAU) s = s.copy(intimateTurns = s.intimateTurns + 1)
         s = when (s.phase) {
-            Phase.NONE -> if (signals.initiative >= 1 || signals.tenderness >= 2) s.copy(phase = Phase.FLIRT, phaseSince = now, flirtSince = now) else s
+            Phase.NONE -> if (signals.initiative >= 1) s.copy(phase = Phase.FLIRT, phaseSince = now, flirtSince = now) else s
             Phase.FLIRT -> if (s.arousal >= 0.25) s.copy(phase = Phase.WARMUP, phaseSince = now) else s
             Phase.WARMUP -> if (s.initiativeTurns >= config.intimateMinTurns && minutes(s.flirtSince, now) >= config.intimateMinMinutesFromFlirt && s.arousal >= 0.45)
                 s.copy(phase = Phase.INTIMATE, phaseSince = now, intimateSince = now, intimateTurns = 0) else s
@@ -279,6 +296,11 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
         }
         val hurt = when {
             state.hurt <= 0 -> ""
+            state.recoveringUntil > state.now -> when (language) {
+                "Ukrainian" -> " Після вибачення тобі легше, хоча осад ще є."
+                "Russian" -> " После извинения тебе легче, хотя осадок ещё есть."
+                else -> " The apology helped, though some hurt remains."
+            }
             state.letdown -> t(" Ти ще ${g("ображена", "ображений")}: домовленість між вами зірвалась.", " Ты ещё ${g("обижена", "обижен")}: ваша договорённость сорвалась.",
                 " You are still hurt: what the two of you arranged fell through.")
             else -> t(" Ти ще ${g("ображена", "ображений")} через недавню сварку.", " Ты ещё ${g("обижена", "обижен")} из-за недавней ссоры.", " You are still hurt by a recent quarrel.")
@@ -291,7 +313,7 @@ class StateEngine(override val config: EngineConfig = EngineConfig()) : Characte
 /** The state as stored beside the chat: one JSON object; anything unreadable, or from the future, starts afresh at [now]. */
 object EngineStateCodec {
     fun encode(s: EngineState): String = JSONObject()
-        .put("v", 1).put("now", s.now).put("arousal", s.arousal).put("phase", s.phase.name).put("phaseSince", s.phaseSince)
+        .put("v", 2).put("recoveringUntil", s.recoveringUntil).put("now", s.now).put("arousal", s.arousal).put("phase", s.phase.name).put("phaseSince", s.phaseSince)
         .put("flirtSince", s.flirtSince).put("intimateSince", s.intimateSince).put("intimateTurns", s.intimateTurns)
         .put("initiativeTurns", s.initiativeTurns).put("lastStimulusAt", s.lastStimulusAt).put("topicShifts", s.topicShifts)
         .put("hurt", s.hurt).put("hurtSince", s.hurtSince).put("letdown", s.letdown).put("irritation", s.irritation).put("sleepPressure", s.sleepPressure)
@@ -321,6 +343,7 @@ object EngineStateCodec {
             sleepPressure = unit("sleepPressure", 0.3),
             activity = runCatching { Activity.valueOf(o.getString("activity")) }.getOrDefault(Activity.AWAKE),
             activitySince = o.optLong("activitySince", at),
+            recoveringUntil = o.optLong("recoveringUntil", 0L),
         )
     }.getOrElse { EngineState(now = now) }
 }

@@ -1,3 +1,63 @@
+# FlaK 10.0.0 Beta 8
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Natural photo realism.** Restored authentic unretouched skin, natural tone and real phone sensor grain. Removed conflicting smoothing and duplicate hair cues.
+- **Selfies and poses.** Close-up front-camera selfies keep the phone out of frame with varied natural postures. Everyday actions keep their pose instead of generic overrides.
+- **Rear-view framing.** Buttocks and rear requests frame correctly on the first try. Private bedroom and bathroom outfits stay intact.
+- **Concise replies.** Characters avoid long walls of text in casual chat unless asked for detail.
+
+# FlaK 10.0.0 Beta 7
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Reference quality.** Supported images up to 2048 pixels and 12 MiB can skip re-encoding. Resized PNGs stay in PNG format when the model supports it.
+
+# FlaK 10.0.0 Beta 6
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Character photos.** Large face references retain more original detail. Close portraits prioritise fine hair and skin texture. Shortened prompts keep framing, expression and scene together.
+
+# FlaK 10.0.0 Beta 5
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Selfies.** Direct selfies use close framing and respect requested high and low angles. Close portraits prioritise eye focus.
+
+# FlaK 10.0.0 Beta 4
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Photo zoom.** Double-tap to view large photos at native scale. New photos with face references prioritise skin undertone and hair detail.
+- **Chat.** Each reply stays in a single bubble, including earlier conversations.
+
+# FlaK 10.0.0 Beta 3
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Detail and colour.** Restored the skin description selected in blind testing. Seedream separates style and identity. Face selection considers sharpness. Removed mandatory grain.
+
+# FlaK 10.0.0 Beta 2
+
+- **Conversations and camera angles.** Characters vary the rhythm of a conversation. Camera changes preserve outfit, pose and props.
+
+# FlaK 10.0.0 Beta 1
+
+- **Memory and relationships.** Characters can recall older conversations, follow their schedules and regain trust gradually.
+
 # FlaK 9.6.2
 
 > Your AI. Your rules. Your freedom.

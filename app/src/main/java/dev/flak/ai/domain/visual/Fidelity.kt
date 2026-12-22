@@ -235,10 +235,10 @@ object ExplicitAttributes {
     private val terms =
         listOf(
             Term(Regex("$F${B}(майк|майці|майку|топ без рукав|без рукав|tank ?top|camisole|sleeveless|майка)"), "sleeveless tank top, bare arms", "top", sleeveless),
-            Term(Regex("$F${B}(футболк|t-?shirt|tee$B)"), "t-shirt", "top", listOf("sweater", "hoodie")),
+            Term(Regex("$F${B}(футбол[кц]|t[- ‐‑]?shirt|tee$B)"), "t-shirt", "top", listOf("sweater", "hoodie")),
             Term(Regex("$F${B}(светр|свитер|sweater|jumper)"), "sweater", "top"),
             Term(Regex("$F${B}(худі|худи|hoodie)"), "hoodie", "top"),
-            Term(Regex("$F${B}(сорочк|сорочц|рубашк|(?<![tT]-)(?<![tT])shirt|blouse|блуз)"), "shirt", "top"),
+            Term(Regex("$F${B}(сорочк|сорочц|рубашк|(?<!\\b[tT][- ‐‑])(?<![tT])shirt|blouse|блуз)"), "shirt", "top"),
             Term(Regex("$F${B}(сукн|сукен|платт|плать|dress(es)?$B)"), "dress", "outfit"),
             Term(Regex("$F${B}(шорт|shorts)"), "shorts", "bottom", listOf("trousers", "long pants")),
             Term(Regex("$F${B}(джинс|jeans)"), "jeans", "bottom"),

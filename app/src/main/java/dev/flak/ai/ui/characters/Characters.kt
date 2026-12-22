@@ -932,6 +932,28 @@ private fun Field(
     )
 }
 
+@Composable
+private fun CharacterLifeGroup(life: dev.flak.ai.domain.character.CharacterLife, save: (dev.flak.ai.domain.character.CharacterLife) -> Unit) {
+    SettingsGroup(stringResource(R.string.char_life_title)) {
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        SettingsRow(stringResource(R.string.char_life_open), stringResource(R.string.char_life_hint),
+            modifier = Modifier.testTag("character-life")) { expanded = !expanded }
+        if (expanded) {
+            SettingsField { Field(stringResource(R.string.char_life_routines), life.routines, maxLines = 5, hint = stringResource(R.string.char_life_hours)) { save(life.copy(routines = it)) } }
+            SettingsField { Field(stringResource(R.string.char_life_people), life.people, maxLines = 5) { save(life.copy(people = it)) } }
+            SettingsField {
+                Field(stringResource(R.string.char_life_plans), life.plans, minLines = 2, maxLines = 8,
+                    hint = if (life.invalidPlans()) stringResource(R.string.char_life_invalid)
+                    else stringResource(R.string.char_life_example, java.time.LocalDate.now().plusDays(1).toString())) {
+                    save(life.copy(plans = it))
+                }
+            }
+            SettingsField { Field(stringResource(R.string.char_life_places), life.places, maxLines = 5) { save(life.copy(places = it)) } }
+            SettingsField { Field(stringResource(R.string.char_life_wardrobe), life.wardrobe, maxLines = 5) { save(life.copy(wardrobe = it)) } }
+        }
+    }
+}
+
 /** Web learning: count of learned facts; opens the list with sources, per-item delete and clear-all. */
 @Composable
 internal fun LearnedKnowledgeRow(knowledge: List<CharacterKnowledge>, onDelete: (String) -> Unit, onClear: () -> Unit) {
@@ -1103,6 +1125,9 @@ private fun ProfileTab(c: Character, vm: CharacterDetailViewModel, openProviders
                 }
                 PsychologicalProfileGroup(p) { profile(it) }
                 WorkScheduleGroup(p.workSchedule) { profile(p.copy(workSchedule = it)) }
+                SettingsSwitch(stringResource(R.string.char_short_messages), stringResource(R.string.char_short_messages_hint),
+                    p.shortMessages) { profile(p.copy(shortMessages = it)) }
+                CharacterLifeGroup(p.life) { profile(p.copy(life = it)) }
             }
         }
         item {
@@ -2182,7 +2207,7 @@ private fun StateEditor(snapshot: StateSnapshot, relationship: Relationship, dis
 
 @Composable
 private fun PsychologicalProfileGroup(p: CharacterProfile, profile: (CharacterProfile) -> Unit) {
-    val hasCustomTraits = p.gender.isNotBlank() || p.attachmentStyle.isNotBlank() || p.excitationLevel.isNotBlank() ||
+    val hasCustomTraits = p.stateAnalysis.isNotBlank() || p.gender.isNotBlank() || p.attachmentStyle.isNotBlank() || p.excitationLevel.isNotBlank() ||
         p.inhibitionLevel.isNotBlank() || p.conflictStyle.isNotBlank() || p.humorStyle.isNotBlank() ||
         p.eroticScript.isNotBlank() || p.memoryRules.isNotBlank() || p.baselineMood != "calm" || kotlin.math.abs(p.baselineEnergy - 0.6) > 0.05
     var expanded by rememberSaveable { mutableStateOf(hasCustomTraits) }
@@ -2197,6 +2222,11 @@ private fun PsychologicalProfileGroup(p: CharacterProfile, profile: (CharacterPr
     SettingsGroup(stringResource(R.string.char_traits_group)) {
         SettingsAction(stringResource(R.string.char_traits_group), if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore) { expanded = !expanded }
         if (expanded) {
+            ChipRow(stringResource(R.string.char_state_analysis), p.stateAnalysis, listOf(
+                "economy" to R.string.char_state_economy, "" to R.string.char_state_balanced, "detailed" to R.string.char_state_detailed,
+            )) { profile(p.copy(stateAnalysis = it)) }
+            Text(stringResource(R.string.char_state_analysis_hint), Modifier.listTextInset(),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ChipRow(stringResource(R.string.char_traits_gender), p.gender, listOf(
                 "" to R.string.char_traits_gender_auto, "female" to R.string.char_traits_gender_female,
                 "male" to R.string.char_traits_gender_male, "nonbinary" to R.string.char_traits_gender_nb,

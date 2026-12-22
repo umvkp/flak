@@ -20,6 +20,17 @@ class ShotCommandsTest {
             .forEach { assertEquals(it, ShotRelation.EDIT, ShotCommands.relation(it)) }
     }
 
+    @Test fun pureCameraRequestsPreserveTheMomentWithoutBlockingExplicitChanges() {
+        listOf("Покажи з іншого боку", "з іншого ракурсу, будь ласка", "під іншим кутом", "another angle",
+            "show me from the other side", "с другого ракурса").forEach {
+            org.junit.Assert.assertTrue(it, ShotCommands.angleOnly(it))
+        }
+        listOf("інший ракурс і посміхнись", "покажи з іншого боку в синій сорочці", "another angle but at night",
+            "ти сидиш з іншого боку", "поміняй позу", "не змінюй ракурс").forEach {
+            org.junit.Assert.assertFalse(it, ShotCommands.angleOnly(it))
+        }
+    }
+
     @Test fun anotherAngleChangesOnlyTheViewpoint() {
         listOf("інший ракурс", "з іншого боку", "під іншим кутом", "another angle", "from behind", "з іншого ракурсу, будь ласка")
             .forEach { assertEquals(it, ShotRelation.ANOTHER_ANGLE, ShotCommands.relation(it)) }

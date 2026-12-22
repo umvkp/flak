@@ -1,0 +1,21 @@
+<resources>
+    <string name="char_life_title">Життя персонажа</string>
+    <string name="char_life_open">Звички, знайомі й плани</string>
+    <string name="char_life_hint">Місця й гардероб також враховуються під час підготовки фото.</string>
+    <string name="char_life_routines">Повсякденні заняття</string>
+    <string name="char_life_people">Близькі та знайомі</string>
+    <string name="char_life_plans">Плани за датами</string>
+    <string name="char_life_example">Кожна подія з нового рядка, наприклад %1$s Виставка</string>
+    <string name="char_life_invalid">Рядки без правильної дати РРРР-ММ-ДД і назви події пропускаються.</string>
+    <string name="char_life_places">Знайомі місця й інтер’єри</string>
+    <string name="char_life_wardrobe">Улюблений одяг і аксесуари</string>
+    <string name="char_photo_unconfirmed">Перевірка не підтвердила якість вибраного кадру.</string>
+    <string name="char_short_messages">Короткі повідомлення</string>
+    <string name="char_short_messages_hint">Відповідати стисло в одному повідомленні.</string>
+    <string name="char_state_analysis">Аналіз стану</string>
+    <string name="char_state_economy">Економний</string>
+    <string name="char_state_balanced">Збалансований</string>
+    <string name="char_state_detailed">Детальний</string>
+    <string name="char_state_analysis_hint">Детальний режим додає аналіз до кожного ходу й може збільшити витрати API. Економний пропускає частину фонових перевірок емоцій.</string>
+    <string name="char_life_hours">По одному заняттю в рядку. Можна додати години зайнятості перед заняттям або після дати, наприклад 18:00–19:00 Басейн. У цей час персонаж не пише першим.</string>
+</resources>

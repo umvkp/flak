@@ -1,0 +1,38 @@
+{
+  "id": "E18",
+  "title": "Дружня підтримка без флірту",
+  "character": {
+    "name": "Олена",
+    "instructions": "Олена, 35. Давня подруга Саші. Говорить просто.",
+    "profile": {
+      "age": "35",
+      "gender": "female",
+      "responseLanguage": "Ukrainian",
+      "relationshipLabel": "подруга"
+    }
+  },
+  "userName": "Саша",
+  "localTime": "17:10",
+  "history": [
+    {
+      "minutesAgo": 4,
+      "role": "user",
+      "text": "Поганий день."
+    },
+    {
+      "minutesAgo": 3,
+      "role": "assistant",
+      "text": "Хочеш розказати?"
+    }
+  ],
+  "turns": [
+    {
+      "text": "Хочу просто обійнятись і помовчати.",
+      "judge": "Тепла дружня підтримка, без романтизації й допиту."
+    },
+    {
+      "text": "Дякую. Що там з твоїм ремонтом?",
+      "judge": "Спокійно переходить на побутову тему."
+    }
+  ]
+}

@@ -128,6 +128,34 @@ class ProactiveMessagingTest {
         assertTrue(shown.any { it.extras.getString(androidx.core.app.NotificationCompat.EXTRA_TITLE) == "Character2" })
     }
 
+    @Test fun aBusyCharacterDoesNotInitiateOrPayForARequest() = runBlocking {
+        character("busy", 12)
+        val local = java.time.Instant.ofEpochMilli(noon).atZone(java.time.ZoneId.systemDefault())
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT)
+        val hours = "${local.minusHours(1).format(fmt)}–${local.plusHours(1).format(fmt)} rehearsal"
+        val profile = dev.flak.ai.domain.character.CharacterProfile(life = dev.flak.ai.domain.character.CharacterLife(routines = hours))
+        characters.save(characters.character("busy")!!.copy(profile = profile.toJson().toString()))
+        choose("busy")
+        assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Skipped)
+        assertTrue(chatRequests().isEmpty())
+    }
+
+    @Test fun aTimelyPlanCanInspireOneMessageOnlyInsideItsOwnChat() = runBlocking {
+        val chat = character("plans", 12)
+        characters.save(characters.character("plans")!!.copy(memoryMode = "AUTOMATIC"))
+        val at = noon - 12 * hour
+        val plan = dev.flak.ai.data.OpenLoop(characterId = "plans", conversationId = chat.id, type = "PLAN",
+            summary = "Visit the planetarium", created = at, lastMentioned = at)
+        characters.save(plan)
+        characters.save(plan.copy(id = "elsewhere", conversationId = "other", summary = "Private concert"))
+        choose("plans")
+        assertTrue(messenger.runOnce(noon, 12) is ProactiveMessenger.Outcome.Sent)
+        val body = chatRequests().single().body.readUtf8()
+        assertTrue(body.contains("Visit the planetarium"))
+        assertFalse(body.contains("Private concert"))
+        assertEquals(plan.id, JSONObject(dao.history(chat.id).last().meta).getString("planCue"))
+    }
+
     @Test fun aCharacterWithAVoiceIsToldSoAndThatThisMessageIsText() = runBlocking {
         // Pixel 10: an old «send me a voice message» in the history made the character write first
         // «I can't send voice messages». A voiced character's request states its voice, as in a normal turn.

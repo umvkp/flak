@@ -194,7 +194,7 @@ data class IdentitySet(
         ): IdentitySet {
             val photos = all.filter { !it.isDocument && it.enabled }.sortedWith(compareBy<CharacterReference> { it.sortOrder }.thenBy { it.created })
             // Face references from the default set first; if none is in it, any enabled face photo.
-            // Explicit PRIMARY always leads; otherwise prefer the highest native face resolution so a sharp
+            // Explicit PRIMARY always leads; otherwise prefer the best combination of native face resolution and local detail so a sharp
             // close portrait beats a small blurry JPEG as images[0], breaking ties by manual order.
             val tagged = photos.filter { ReferenceTag.FACE in it.tagList && hasFace(it) }
                 .let { f -> f.filterNot(generated).ifEmpty { f } }

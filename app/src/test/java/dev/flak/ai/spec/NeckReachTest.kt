@@ -6,6 +6,7 @@ import dev.flak.ai.domain.character.VisualIdentity
 import dev.flak.ai.domain.character.VisualScene
 import dev.flak.ai.domain.photo.PhotoPromptAssembler
 import dev.flak.ai.domain.photo.PhotoShotSpec
+import dev.flak.ai.domain.photo.NeckReach
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +30,49 @@ class NeckReachTest {
         cast = PhotoCast(others = "", takenBy = "UNSEEN", composition = composition, faceInFrame = true),
         age = 22,
     )
+
+    private val rear = PhotoCast("", "USER", composition = "waist up from behind, face turned back over her shoulder", faceInFrame = true)
+    private val kitchen = VisualScene(location = "kitchen", clothing = "blue sweater", action = "holding a cup, looking at the camera",
+        posture = "standing by the counter with her head turned back", emotional = "direct eye contact")
+
+    @Test fun rearViewCanLeaveFaceHidden() {
+        val (cast, scene) = requireNotNull(NeckReach.rearPose("Ще одне фото ззаду", rear, kitchen))
+        assertTrue(cast.faceInFrame == false)
+        assertTrue(cast.composition == "waist up from behind")
+        assertTrue(scene.action == "holding a cup")
+        assertTrue(scene.emotional.isEmpty())
+        assertTrue(scene.posture, scene.posture.endsWith("standing by the counter"))
+        assertTrue(scene.posture.contains("head aligned"))
+        assertTrue(scene.clothing == kitchen.clothing)
+    }
+
+    @Test fun explicitLookBackTurnsUpperBodyToo() {
+        val (cast, scene) = requireNotNull(NeckReach.rearPose("Фото зі спини, озирнись через плече", rear, kitchen))
+        assertTrue(cast.faceInFrame == true)
+        assertTrue(scene.posture.contains("partial side profile"))
+        assertTrue(scene.posture.contains("upper torso"))
+        assertFalse(scene.action.contains("camera"))
+    }
+
+    @Test fun frontAndMirrorAndLightingDoNotForceANeckCorrection() {
+        assertTrue(NeckReach.rearPose("світло ззаду", rear.copy(composition = "front, light from behind"), kitchen) == null)
+        assertTrue(NeckReach.rearPose("ззаду", rear.copy(composition = "from behind, facing the mirror"), kitchen) == null)
+        assertTrue(NeckReach.rearPose("спереду", rear, kitchen) == null)
+        assertTrue(NeckReach.rearPose("покажи груди спереду", rear.copy(composition = "eye-level portrait from the front"), kitchen) == null)
+    }
+
+    @Test fun buttocksAsksEnforceRearHipFramingEvenWhenBriefOmittedFromBehind() {
+        val frontal = PhotoCast("", "USER", composition = "eye-level portrait from the front", faceInFrame = true)
+        for (ask in listOf("фото сідниць", "покажи сідниці", "фото попи")) {
+            val (cast, scene) = requireNotNull(NeckReach.rearPose(ask, frontal, kitchen))
+            assertTrue("$ask should hide face by default", cast.faceInFrame == false)
+            assertTrue("$ask framing: ${cast.composition}", cast.composition.contains("from behind") && cast.composition.contains("hip level") && cast.composition.contains("buttocks"))
+            assertFalse("$ask strips camera gaze: ${scene.action}", scene.action.contains("camera"))
+        }
+        val (lookBackCast, lookBackScene) = requireNotNull(NeckReach.rearPose("покажи сідниці, озирнись", frontal, kitchen))
+        assertTrue(lookBackCast.faceInFrame == true)
+        assertTrue(lookBackScene.posture.contains("partial side profile"))
+    }
 
     /** The 2026-12-17 bath photo, as its brief wrote it. */
     @Test fun aFaceDownPoseFromBehindNeverLooksBackAtTheLens() {

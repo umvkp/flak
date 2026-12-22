@@ -670,12 +670,9 @@ class CharacterContextProvider @Inject constructor(
                     // is her mother, yet she answered «з твоєю мамою» and «твоїй мамі» about her own — the model kept the user's words
                     // instead of turning them to her side.
                     append(dev.flak.ai.domain.character.ownership(c.name)).append('\n')
-                    val (projectedSnap, rel) = dev.flak.ai.domain.character.CharacterPsychology.projectForConversation(
-                        state, savedProfile, c.relationshipEnabled, scope.conversation.id, request.clearedAt, scope.conversation.incognito, request.now,
-                    )
-                    val shownSnapshot = if (scope.conversation.kind == ConversationType.ROOM) {
-                        dev.flak.ai.domain.character.CharacterPsychology.isolateForRoom(projectedSnap, profile.baselineEnergy)
-                    } else projectedSnap
+                    val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
+                    val (shownSnapshot, rel) = dev.flak.ai.domain.character.CharacterMoment.project(
+                        c, savedProfile, scope.conversation, state, request.clearedAt, request.now, engineState)
                     val resolvedSpeechMoment = request.speechMomentAsync?.invoke() ?: request.speechMoment
                     val shownSpeechMoment = if (!person) dev.flak.ai.domain.character.AdultWordsSection.Moment.NONE
                         else dev.flak.ai.domain.character.CharacterPsychology.effectiveSpeechMoment(
@@ -713,6 +710,15 @@ class CharacterContextProvider @Inject constructor(
                                 olderThanHistory(e.updated, request) &&
                                 request.now - e.updated <= 7L * 24 * 3_600_000L
                         }.takeLast(2)
+                        if (ruptures.isEmpty() && person) {
+                            MemoryRanker.sharedMoment(shownSnapshot.episodes, scope.conversation.id, request.query,
+                                request.now, request.clearedAt, request.historySince, c.name)?.let { past ->
+                                val date = java.time.Instant.ofEpochMilli(past.updated).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                                append("\nRelated earlier moment (").append(date).append("): ")
+                                    .append(JSONObject.quote(past.summary.take(240)))
+                                    .append(". Recall only if it fits. This says nothing about either person's wishes now.")
+                            }
+                        }
                         ruptures.forEach { e ->
                             append("\nUnresolved hurt").append(if (e.repeatCount > 1) " (repeated ×${e.repeatCount})" else "").append(": ").append(e.summary)
                         }
@@ -743,6 +749,10 @@ class CharacterContextProvider @Inject constructor(
                     // (a 2-on/2-off rotation replayed at Saturday 07:47: «працюю» 5 of 8, «вихідний» 3 of 8). Per turn; nothing when unset.
                     savedProfile.workSchedule.describe(c.name, java.time.Instant.ofEpochMilli(request.now).atZone(java.time.ZoneId.systemDefault()))
                         ?.let { append("\n").append(it) }
+                    if (person && scope.conversation.kind != ConversationType.ROOM) {
+                        val localNow = java.time.Instant.ofEpochMilli(request.now).atZone(java.time.ZoneId.systemDefault())
+                        savedProfile.life.context(localNow, savedProfile.workSchedule).takeIf { it.isNotEmpty() }?.let { append("\n").append(it) }
+                    }
                     // CHR-42 (TIME-U2; the owner, 2026-12-10: «Вона згадує це по-людськи, коли доречно («щойно з роботи, втомилася»), а не
                     // звітує щоразу»): the reply that ends a pause of hours may touch, in passing, what her own hours were — never a report.
                     // Only on that reply; the next ones are not told again, so it is never said twice.
@@ -786,7 +796,6 @@ class CharacterContextProvider @Inject constructor(
                     val speechLang = speechPinned ?: speechDialogue ?: speechCharLang.takeUnless { ConversationLanguage.isLatinTurn(request.query) }
                     // CHR-41: how long the physical intimacy has really lasted, as a fact of this turn beside her reply (her pace is hers).
                     // Refactor stage 3.4: with the State Engine's experiment on, its facts (time, sleep, intimacy, a hurt) stand in for the clock.
-                    val engineState = if (person && scope.conversation.kind != ConversationType.ROOM) request.stateAsync?.invoke() else null
                     // PC-02: whether she is aroused is the engine's phase, never one label (AdultWordsSection.now).
                     val engineAroused = engineState?.let { it.phase in setOf(dev.flak.ai.domain.character.state.Phase.INTIMATE,
                         dev.flak.ai.domain.character.state.Phase.PLATEAU, dev.flak.ai.domain.character.state.Phase.PEAK) }
@@ -798,6 +807,12 @@ class CharacterContextProvider @Inject constructor(
                         append("\n").append(dev.flak.ai.domain.character.state.StateTurn.engine.facts(engineState, speechLang ?: speechCharLang ?: "English",
                             masculine = dev.flak.ai.domain.character.AdultWordsSection.gender(c) == dev.flak.ai.domain.character.AdultWordsSection.Gender.MASCULINE,
                             phase = since == null))
+                    if (person && savedProfile.shortMessages && c.fictionMode != "story" && scope.conversation.kind != ConversationType.ROOM)
+                        append("\nKeep the reply concise and conversational. Send one coherent message.")
+                    if (engineState != null && c.fictionMode != "story") {
+                        val manner = dev.flak.ai.domain.character.state.StateTurn.voice(engineState, savedProfile.conflictStyle, savedProfile.humorStyle)
+                        if (manner.isNotBlank()) append("\n").append(manner)
+                    }
                     if (since != null) append("\n").append(dev.flak.ai.domain.character.IntimacyClock.line(c, speechLang ?: speechCharLang, request.now, since, phase = engineState?.phase))
                     if (person) append("\nHow ").append(c.name).append(" feels (FlaK's default; the saved instructions come first): ").append(dev.flak.ai.domain.character.CharacterTemplateText.FEELING)
                     // The reply's language has one owner, the stable «Default response language» part («Reply strictly in Ukrainian
@@ -1082,11 +1097,18 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
         val sources = sourceMessages.associate { it.id to it.text }
         val userSources = sourceMessages.filter { it.role == "user" }.map { it.id }.toSet()
         // A record's words once, not once per query term.
+        val bridges = mutableMapOf<String, List<String>>()
         fun relevant(record: dev.flak.ai.data.MemoryRecord): Boolean {
             val own = MemoryRanker.relevanceTokens(record.content)
             // The user's own words only bridge languages (a fact written in English from a Ukrainian talk);
             // in the same language they matched nearly every turn through the words around the fact.
-            val words = if (sharesScript(own, terms)) own else own + MemoryRanker.relevanceTokens(sources[record.sourceMessageId].orEmpty())
+            val words = if (sharesScript(own, terms)) own else {
+                val original = MemoryRanker.relevanceTokens(sources[record.sourceMessageId].orEmpty())
+                // Carry the same language bridge into ranking. Otherwise a translated fact
+                // qualifies, then loses every relevance point when the memory budget fills.
+                if (type == "CHARACTER" && record.sourceMessageId in userSources) bridges[record.id] = original
+                own + original
+            }
             return terms.any { term -> words.any { word -> MemoryRanker.related(term, word) } }
         }
         // Room's FTS can miss a newly inserted record before its index catches up. Match the
@@ -1120,7 +1142,7 @@ class MemoryContextProvider @Inject constructor(private val memory: MemoryDao, p
                 .take(3)
         } else emptyList()
         val ranked = MemoryRanker.rank((related + pinned + standing + ellipticRecent).distinctBy { it.id }, request.retrieval, request.now,
-            limit = if (type == "CHARACTER") STANDING_MEMORIES + 8 else 8, names = names)
+            limit = if (type == "CHARACTER") STANDING_MEMORIES + 8 else 8, names = names, sourceTerms = bridges)
         if (ranked.isEmpty()) return emptyList()
         memory.touch(ranked.map { it.id }, request.now)
         val namespace = if (type == "ORDINARY") "ORDINARY_CHAT_MEMORY" else "$type:$owner"
@@ -2622,6 +2644,20 @@ constructor(
                     .flatMap { chat -> dao.recentHistory(chat.id, 12).filter { m -> hers(m) && m.status == GenerationState.Completed.name } }
             val replies = (elsewhere + here).sortedBy { it.created }.map { HiddenBlocks.visible(it.text) }
             val userLines = history.take(currentIndex + 1).filter { it.role == "user" }.takeLast(6).map { it.text }
+            if (!o.throughLatest && scope.conversation.kind == ConversationType.CHARACTER &&
+                c.fictionMode != "story" && dev.flak.ai.domain.OutOfRoleText.toldAsPerson(c)) {
+                val cutoff = request.now - dev.flak.ai.domain.character.HISTORY_GAP_MS
+                val localReplies = here.takeLast(3).filter { it.created > cutoff && it.status == GenerationState.Completed.name }
+                if (localReplies.size == 3) {
+                    val recentUsers = history.take(currentIndex + 1).asReversed().asSequence()
+                        .filter { it.role == "user" && it.created > cutoff }.take(3)
+                        .map { HiddenBlocks.visible(it.text) }.toList().asReversed()
+                    dev.flak.ai.domain.character.ConversationRhythm.cue(
+                        localReplies.map { HiddenBlocks.visible(it.text) }, recentUsers
+                    )?.let { parts += ContextPart(PartKind.CHARACTER_STATE, it, 9, title = "Conversation rhythm",
+                        origin = ContextOrigin.APP_POLICY, subject = ContextSubject.OWNER) }
+                }
+            }
             val bgSections = CharacterProfile.parse(c.profile).backgroundSections()
             val bgItems = bgSections.flatMap { (_, v) -> CharacterProfile.splitItems(v) }
             val suppressedProfileItems = dev.flak.ai.domain.character.RepeatedWords.repeatedProfileItems(replies, userLines.takeLast(1), bgItems)

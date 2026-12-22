@@ -4,7 +4,13 @@ import androidx.test.core.app.ApplicationProvider
 import dev.flak.ai.data.ProviderEntity
 import dev.flak.ai.domain.ApiFailure
 import dev.flak.ai.domain.ModelInfo
+import dev.flak.ai.network.ImageInput
 import dev.flak.ai.network.ImageRequest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.File
+import dev.flak.ai.ui.components.saveImageToGallery
 import dev.flak.ai.network.ProviderClient
 import dev.flak.ai.network.imageRequestPath
 import dev.flak.ai.testing.FakeCredentials
@@ -30,6 +36,45 @@ class ImageProviderResponseTest {
 
     @Before fun before() = TestServer.reset()
     @After fun after() = TestServer.reset()
+
+    @Test fun seedreamReceivesOpaque2kPngAndTheGalleryKeepsTheReturnedPixels() = runBlocking {
+        val width = 1536
+        val height = 2048
+        val file = File(context.cacheDir, "opaque-2k.png")
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setHasAlpha(false)
+        val random = java.util.Random(37)
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            for (x in row.indices) row[x] = random.nextInt() or 0xff000000.toInt()
+            bitmap.setPixels(row, 0, width, 0, y, width, 1)
+        }
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        assertTrue(file.length() > 4L * 1024 * 1024)
+        val reference = ImageInput.dataUrl("image/png|${file.absolutePath}")
+        // A separate response makes it impossible for an accidental reference echo to pass.
+        for (y in 0 until height) bitmap.setPixels(row, 0, width, 0, y, width, 1)
+        val response = java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val encoded = Base64.encodeToString(response, Base64.NO_WRAP)
+        TestServer.handler = { MockResponse().setBody("""{"data":[{"b64_json":"$encoded","media_type":"image/png"}]}""") }
+        val model = ModelInfo.parse(JSONObject().put("id", "bytedance-seed/seedream-5-0-pro").put("_api", "images"))
+        val result = client.generateImages(provider, ImageRequest(model, "portrait", references = listOf(reference)))
+        val request = JSONObject(TestServer.requests.single().body.clone().readUtf8())
+        val wire = request.getJSONArray("input_references").getJSONObject(0).getJSONObject("image_url").getString("url")
+        assertTrue(wire.startsWith("data:image/png;base64,"))
+        assertFalse(ImageInput.prepare(file).reencoded)
+        val payload = Base64.decode(wire.substringAfter(','), Base64.DEFAULT)
+        assertTrue(BitmapFactory.decodeFile(file.path).sameAs(BitmapFactory.decodeByteArray(payload, 0, payload.size)))
+        assertEquals("png", request.getString("output_format"))
+        val (mime, stored) = dev.flak.ai.domain.MediaStore(context).store(result.images.single().second)
+        assertEquals("image/png", mime)
+        val uri = saveImageToGallery(context, stored, mime)
+        val saved = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+        val original = BitmapFactory.decodeByteArray(response, 0, response.size)
+        assertTrue(original.sameAs(BitmapFactory.decodeFile(stored.path)))
+        assertTrue(original.sameAs(BitmapFactory.decodeByteArray(saved, 0, saved.size)))
+        assertArrayEquals(stored.readBytes(), saved)
+    }
 
     @Test fun legacyOpenRouterImagePathUsesCurrentImagesEndpointWithoutChangingCustomPaths() {
         assertEquals("images", imageRequestPath(provider))

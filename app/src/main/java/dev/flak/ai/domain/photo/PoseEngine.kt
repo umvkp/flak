@@ -61,7 +61,9 @@ object PoseEngine {
     /** An action that sets the body itself: the pose follows it, and code does not move her away from what she is doing. */
     private val BODY_SET_BY_ACTION = Regex("$P\\b(cook\\w*|slic\\w*|chopp?\\w*|stirr?\\w*|bak\\w*|washing|iron\\w*|vacuum\\w*|walk\\w*|running|jogg?\\w*|danc\\w*|" +
         "sleep\\w*|asleep|nap\\w*|showering|bathing|in\\s+the\\s+(bath|shower)|swimm?\\w*|driv\\w*|cycl\\w*|exercis\\w*|stretch\\w*|yoga|working\\s+out|" +
-        "putting\\s+on|getting\\s+dressed|undress\\w*|applying|mascara|makeup|brushing)\\b")
+        "putting\\s+on|getting\\s+dressed|undress\\w*|applying|mascara|makeup|brushing|" +
+        "pour\\w*|sipp?\\w*|drink\\w*|eat\\w*|read\\w*|text\\w*|typ\\w*|scroll\\w*|writ\\w*|look\\w*\\s+out|hold\\w*|petting|hugging|tying|braid\\w*|fixing|" +
+        "working\\s+on|at\\s+the\\s+laptop|at\\s+her\\s+desk|on\\s+the\\s+phone|taking\\s+a\\s+selfie)\\b")
 
     /** The user named her pose (any language the app speaks); those words decide it. */
     private val ASKED = Regex("$P(\\b(pose|posing|posture|standing|sitting|lying|kneeling|leaning|on\\s+all\\s+fours|bend\\w*\\s+over)\\b|" +
@@ -79,7 +81,7 @@ object PoseEngine {
     private fun needsBothArms(f: Family) = f == Family.LYING_FRONT
 
     /** Tight upper-body framing cannot fit full-body floor, kneeling, prone or walking poses without distorting anatomy. */
-    private val TIGHT_CROP = Regex("$P\\b(close[- ]?up|head[- ]?and[- ]?shoulders|chest[- ]?up|shoulders[- ]?up|portrait\\s+of\\s+(her|his)\\s+face)\\b")
+    private val TIGHT_CROP = Regex("$P\\b(close[- ]?up|head[- ]?and[- ]?shoulders|chest[- ]?up|shoulders[- ]?up|waist[- ]?up|medium\\s+(?:shot|portrait|frame)|portrait\\s+of\\s+(her|his)\\s+face)\\b")
     private fun needsWideFrame(f: Family) =
         f == Family.SITTING_FLOOR || f == Family.KNEELING || f == Family.LYING_FRONT || f == Family.WALKING
 

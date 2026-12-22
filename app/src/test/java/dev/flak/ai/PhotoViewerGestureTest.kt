@@ -114,6 +114,16 @@ class PhotoViewerGestureTest {
     }
 
     @Test
+    fun doubleTapStopsAtNativeDetailForPortraitAndLandscape() {
+        fun scale(w: Float, h: Float) = ViewerTransform.applyDoubleTap(
+            ViewerTransformState(), Offset(540f, 1200f), 1080f, 2400f, w, h).scale
+        assertEquals(1776f / 1080f, scale(1776f, 2368f), 0.001f)
+        assertEquals(2368f / 1080f, scale(2368f, 1776f), 0.001f)
+        assertEquals(3000f / 2400f, scale(900f, 3000f), 0.001f)
+        assertEquals(ViewerTransform.MAX_SCALE, scale(9000f, 6000f), 0.001f)
+    }
+
+    @Test
     fun doubleTapZoomsTowardTapPointAndResetsOnSecondDoubleTap() {
         val first = ViewerTransform.applyDoubleTap(
             current = ViewerTransformState(),

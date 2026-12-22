@@ -43,7 +43,7 @@ object BodyFrame {
     )
     private val FIGURE = Regex(
         "(?i)\\b(lingerie|underwear|panties|bra|bralette|bikini|swimsuit|swimwear|thong|briefs|towel|bodysuit|corset|teddy|negligee|babydoll|chemise|" +
-            "crop[- ]top|sports bra|short shorts|leggings|tight|form[- ]fitting|figure[- ]hugging)\\b"
+            "crop[- ]top|sports bra|short shorts|leggings|tight|form[- ]fitting|figure[- ]hugging|butt|buttocks|bottom|rear view|from behind)\\b"
     )
     private val FACE_CLOSE_UP = Regex(
         "(?i)\\b(close[- ]?up\\s+(?:of\\s+(?:her |his |the )?face|from\\s+(?:her |his |the )?shoulders\\s+up)|" +

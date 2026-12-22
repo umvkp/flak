@@ -43,6 +43,32 @@ class IdentityImageOrientationTest {
         return file
     }
 
+    @Test fun nativeHeadCropPreservesSinglePixelStrandsFromLargeSource() {
+        val file = File(context.cacheDir, "fine-strands.png")
+        val bitmap = Bitmap.createBitmap(4096, 1024, Bitmap.Config.ARGB_8888)
+        val row = IntArray(4096) { if (it % 2 == 0) Color.WHITE else Color.BLACK }
+        for (y in 0 until bitmap.height) bitmap.setPixels(row, 0, 4096, 0, y, 4096, 1)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        IdentityImage.detector = { b -> IdentityImage.Face(b.width / 2f, b.height / 2f, b.width / 32f) }
+        val value = IdentityImage.forFace("image/png|${file.absolutePath}", context.cacheDir, head = true)
+        val crop = BitmapFactory.decodeFile(value.substringAfter('|'))
+        assertEquals(512, crop.width)
+        assertTrue(kotlin.math.abs(Color.red(crop.getPixel(100, 100)) - Color.red(crop.getPixel(101, 100))) > 240)
+        crop.recycle()
+    }
+
+    @Test fun separateFilesWithMatchingNameSizeAndTimestampNeverShareACrop() {
+        val file = sideways()
+        val second = File(context.cacheDir, "other/${file.name}").apply { parentFile!!.mkdirs() }
+        file.copyTo(second, overwrite = true)
+        second.setLastModified(file.lastModified())
+        IdentityImage.detector = { b -> IdentityImage.Face(b.width / 2f, b.height * 0.2f, b.width * 0.12f) }
+        fun prepared(f: File) = IdentityImage.forFace("image/jpeg|${f.absolutePath}", context.cacheDir)
+        assertNotEquals(prepared(file), prepared(second))
+        assertEquals(prepared(file), prepared(file))
+    }
+
     @Test fun aSidewaysCameraPhotoIsCutToHerFaceAsSheStands() {
         val file = sideways()
         assertEquals(800, BitmapFactory.decodeFile(file.absolutePath).width) // stored on its side

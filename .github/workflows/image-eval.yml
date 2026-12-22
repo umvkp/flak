@@ -19,7 +19,7 @@ on:
         type: choice
         options: [openrouter, venice]
       variants:
-        description: "photo: A/B arms of the ref (current, labelled, core, no_pose_engine); behavior: State Engine arms (off, on); empty = one arm"
+        description: "photo: A/B arms of the ref (current, original, labelled, core, no_pose_engine); behavior: State Engine arms (off, on); empty = one arm"
         required: false
         default: ""
         type: string

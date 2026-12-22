@@ -276,7 +276,7 @@ class AnatomyAndFramingQaTest {
         runBlocking { prefs.set(ModelSlot.PHOTO_CHECK.key, "${provider.id}|${model.id}") }
         try {
             checkAnswers.clear()
-            checkAnswers.add("""{"same_person": 9, "limbs": ["left hand hidden behind her hair", "feet cropped out by waist-up framing"], "physics": "ok", "scene": 9, "skin": "natural"}""")
+            checkAnswers.add("""{"same_person": 9, "limbs": ["left hand hidden behind her hair", "feet cropped out by waist-up framing"], "out_of_frame": [], "physics": "ok", "scene": 9, "skin": "natural"}""")
             val c = chat()
             decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", Fixtures.latestUserTurn(body)) }
             val answer = send(c, "Скинь фото")
@@ -284,6 +284,26 @@ class AnatomyAndFramingQaTest {
             assertEquals("occluded/cropped limb must not trigger paid regeneration", 1, imageBodies().size)
             val visual = JSONObject(answer.meta).getJSONObject("visual")
             assertEquals(AnatomyConsistency.FRAMING_COMPLETE, visual.getString("framingStatus"))
+        } finally {
+            runBlocking { prefs.set(ModelSlot.PHOTO_CHECK.key, "") }
+            checkAnswers.clear()
+        }
+    }
+
+    @Test
+    fun missingFramingEvidenceDoesNotBuyARetry() {
+        runBlocking { prefs.set(ModelSlot.PHOTO_CHECK.key, "${provider.id}|${model.id}") }
+        try {
+            checkAnswers.clear()
+            checkAnswers.add("""{"same_person": 9, "limbs": ["left hand hidden behind her hair", "feet cropped out by waist-up framing"], "physics": "ok", "scene": 9, "skin": "natural"}""")
+            val c = chat()
+            decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", Fixtures.latestUserTurn(body)) }
+            val answer = send(c, "Скинь фото")
+            assertEquals("Completed", answer.status)
+            assertEquals("occluded/cropped limb must not trigger paid regeneration", 1, imageBodies().size)
+            val visual = JSONObject(answer.meta).getJSONObject("visual")
+            assertEquals(false, visual.getJSONObject("photoCheck").getBoolean("qualityConfirmed"))
+            assertEquals(AnatomyConsistency.FRAMING_UNVERIFIED, visual.getString("framingStatus"))
         } finally {
             runBlocking { prefs.set(ModelSlot.PHOTO_CHECK.key, "") }
             checkAnswers.clear()

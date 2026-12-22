@@ -34,12 +34,19 @@ class ReplyLabelUiTest {
     private val reply = Message(id = "r1", conversationId = "c", role = "assistant", text = "М? 🙃\n\nТут я, зай. Що сталось?", status = "Completed",
         model = "deepseek/deepseek-v4.1-flash", created = 1, meta = JSONObject().put("thoughtMs", 1200).toString())
 
-    private fun show(characterChat: Boolean) = compose.setContent {
+    private fun show(characterChat: Boolean, message: Message = reply) = compose.setContent {
         FlakTheme {
             CompositionLocalProvider(LocalBrandedWaiting provides !characterChat, LocalReplyBubble provides characterChat) {
-                AssistantMessage(ChatItem.Assistant(reply, emptyList(), true), false, {}, {}, {}, {}, {})
+                AssistantMessage(ChatItem.Assistant(message, emptyList(), true), false, {}, {}, {}, {}, {})
             }
         }
+    }
+
+    @Test fun evenLegacyThreeParagraphRepliesStayInOneBubble() {
+        show(true, reply.copy(text = "Я тут.\n\nЗавершую роботу.\n\nА ти?", meta = """{"shortMessages":true}"""))
+        compose.waitForIdle()
+        compose.onNodeWithTag("assistant-bubble").assertExists()
+        compose.onNodeWithTag("short-reply-0").assertDoesNotExist()
     }
 
     @Test fun aCharacterChatsLabelStaysWithinItsBubbleWithoutTheReasoningTime() {

@@ -820,6 +820,8 @@ object CharacterImagePromptCompiler {
                         r == identity.primaryFace -> "$who's face — identity only, not its expression, gaze, head tilt, pose or clothes"
                         r in identity.secondaryFaces -> "$who's face from another angle — identity only, not its expression, gaze, pose or clothes"
                         r in identity.body -> "$who's body proportions (identity), not its clothes"
+                        r.tagList.toSet() == setOf(ReferenceTag.STYLE) ->
+                            "style reference for $who — match colour response, local contrast and texture only. Keep the requested light and scene. Never copy the person, pose or outfit"
                         else -> "${r.tagList.filterNot { it.identity }.joinToString("/") { it.name.lowercase() }.ifBlank { "look" }} reference for $who — use only for ${r.tagList.filterNot { it.identity }.joinToString(", ") { it.name.lowercase() }.ifBlank { "the look" }}; never take the face or copy its pose from it"
                     }
             n++
@@ -1424,6 +1426,19 @@ constructor(
             dev.flak.ai.domain.background.JobLog.event("PHOTO_SCENE_RESOLVED", context.trace?.requestId.orEmpty(),
                 "place=${scene.location.take(60)}->${resolvedScene.location.take(60)} action=${photoRequest.scene.take(60)}->${resolvedAction.take(80)}")
         scene = resolvedScene
+        val photoProfile = CharacterProfile.parse(character.profile)
+        val chat = scope.conversation
+        val current = CharacterMoment.project(character, photoProfile, chat, state, dao.lastContextResetAt(chat.id) ?: 0L,
+            now, CharacterMoment.passiveBody(dialogue, now, photoProfile))
+        val photoState = current.feelings
+        // The inferred expression is transient. Never put it into the stored scene or a later edit.
+        val inferredExpression = if (character.naturalPhoto && OutOfRoleText.toldAsPerson(character) && chat.kind != ConversationType.ROOM &&
+            !context.edit && context.shotRelation in setOf(ShotRelation.UNSPECIFIED, ShotRelation.ANOTHER_FRAME) &&
+            photoRequest.type != "ENVIRONMENT" && context.cast?.faceInFrame != false && scene.emotional.isBlank() &&
+            lock?.expression.isNullOrBlank()) {
+            current.expression()
+        } else ""
+        val shotScene = if (inferredExpression.isEmpty()) scene else scene.copy(emotional = inferredExpression)
         photoRequest = photoRequest.copy(scene = resolvedAction)
         val custom = CharacterInstructions.sections(character).let { s ->
             if (context.freshScene) identityOnlyLines(s["VISUAL_IDENTITY"].orEmpty())
@@ -1447,7 +1462,7 @@ constructor(
             first = {
                 val enabled = profileRefs.filter { !it.isDocument && it.enabled }
                 val bad = enabled.filter { IdentityImage.hasFace(it.path) == false }.map { it.id }.toSet()
-                val scores = enabled.associate { it.id to IdentityImage.faceScore(it.path) }
+                val scores = enabled.associate { it.id to IdentityImage.selectionScore(it.path) }
                 bad to scores
             },
             second = {
@@ -1570,8 +1585,8 @@ constructor(
         val (prompt, chosen) =
             CharacterImagePromptCompiler.compile(
                 identity,
-                scene,
-                state.snapshot(),
+                shotScene,
+                photoState,
                 photoRequest,
                 recent,
                 custom,
@@ -1664,7 +1679,7 @@ constructor(
         val providerPrompt = characterPhotoInput(
             name = character.name,
             identity = identity,
-            scene = scene,
+            scene = shotScene,
             request = photoRequest,
             // The resolved action authorizes this turn, including short follow-ups such as
             // "from the other side" which the standalone keyword router cannot recognize.
@@ -1684,7 +1699,7 @@ constructor(
                 lock?.framing?.takeIf { it.isNotBlank() }?.let { "phone photo, $it" }
                     ?: if (context.shotRelation == ShotRelation.SAME_SHOT) recent.firstOrNull()?.camera.orEmpty() else ""
             },
-            expression = scene.emotional.ifBlank { lock?.expression.orEmpty() },
+            expression = shotScene.emotional.ifBlank { lock?.expression.orEmpty() },
             expressionLocked = lock != null && !lock.isEmpty,
             fidelity = context.fidelity,
             sourceGuide = sourceGuide,
@@ -1755,6 +1770,7 @@ constructor(
         var finalVerdict: dev.flak.ai.domain.visual.PhotoVerdict? = null
         context.check?.let { check ->
             val face = sent.firstOrNull { it.second == "IDENTITY_PRIMARY_FACE" || it.second == "IDENTITY_FACE" }?.first
+            val faceExpected = face != null && photoRequest.type != "ENVIRONMENT" && context.cast?.faceInFrame != false
             val checkRequest = dev.flak.ai.domain.visual.PhotoCheck.requestOf(result.finalPrompt)
             val firstImage = result.images.firstOrNull() ?: return@let
             var again: dev.flak.ai.domain.visual.AdaptedResult? = null
@@ -1764,6 +1780,7 @@ constructor(
                 val verdicts = JSONArray().apply { first?.let { put(it.toJson()) } }
                 val firstFraming = dev.flak.ai.domain.visual.AnatomyConsistency.assessFraming(first)
                 checked = JSONObject().put("verdicts", verdicts).put("regenerated", false).put("kept", 1)
+                    .put("qualityConfirmed", first?.confirmed(faceExpected) == true)
                     .put("framingStatus", firstFraming.framingStatus)
                     .put("outOfFrame", JSONArray(firstFraming.outOfFrame))
                 if (first == null || (!first.hardDefect && !firstFraming.shouldOfferWiderFraming)) return@let
@@ -1782,9 +1799,9 @@ constructor(
                     if (again != null || retryTrace != null) retryTrace?.let { context.trace?.applyRetryAttempt(it, keepRetry = false) }
                     return@let
                 }
-                val second = check("${secondImage.mime}|${secondImage.path}", face, checkRequest)
+                val second = check("${secondImage.mime}|${secondImage.path}", face, dev.flak.ai.domain.visual.PhotoCheck.requestOf(again.finalPrompt))
                 second?.let { verdicts.put(it.toJson()) }
-                // Never delete a verified or borderline Frame 1 blindly in favor of an unverified Frame 2 (timeout/refusal).
+                // An unverified retry can only displace a severely defective first frame. Record that uncertainty.
                 val firstSevere = first.anotherFace || first.weight >= 2
                 val keepSecond = if (second == null) firstSevere else dev.flak.ai.domain.visual.PhotoCheck.isBetterOrEqual(second, first)
                 retryTrace?.let { context.trace?.applyRetryAttempt(it, keepRetry = keepSecond) }
@@ -1795,6 +1812,7 @@ constructor(
                 finalVerdict = if (keepSecond) second else first
                 val finalFraming = dev.flak.ai.domain.visual.AnatomyConsistency.assessFraming(finalVerdict)
                 checked = JSONObject().put("verdicts", verdicts).put("regenerated", true).put("kept", if (keepSecond) 2 else 1)
+                    .put("qualityConfirmed", finalVerdict?.confirmed(faceExpected) == true)
                     .put("framingStatus", finalFraming.framingStatus)
                     .put("outOfFrame", JSONArray(finalFraming.outOfFrame))
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
@@ -1812,6 +1830,11 @@ constructor(
         }
         val framingAssessment = dev.flak.ai.domain.visual.AnatomyConsistency.assessFraming(finalVerdict)
         val generated = result.images
+        val localMetrics = generated.firstOrNull()?.let { image ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                dev.flak.ai.domain.photo.FrameDetail.read(image.path)
+            }
+        }
         val factualPose = scene.posture.ifBlank { chosen["action"].orEmpty() }
         generated.forEach { g ->
             characters.save(
@@ -1884,6 +1907,7 @@ constructor(
                 JSONObject()
                     .put("characterId", character.id)
                     .put("mode", identityMode)
+                    .apply { localMetrics?.let { put("localFrameMetrics", it) } }
                     .put("references", JSONArray(identityRefs.map { it.id }))
                     .put("referenceNames", JSONArray(identityRefs.map { it.name.ifBlank { it.id } }))
                     .put("referenceCount", realSent.size)

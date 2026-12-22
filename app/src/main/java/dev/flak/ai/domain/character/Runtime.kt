@@ -872,7 +872,7 @@ constructor(
                         rel.copy(tensionAt = prevAt)
                     } else rel
                 }
-                .let { if (c.relationshipEnabled) it.afterInteraction() else it }
+                .let { if (c.relationshipEnabled) it.afterInteraction(elapsed) else it }
             if (!stillCurrent(startedAt, scope.conversation.id)) return@withTransaction null
             characters.save(
                 CharacterState(
@@ -1161,7 +1161,10 @@ constructor(
         val stateFromThisExchange = withState && newExchange && latestReply?.let { dev.flak.ai.domain.outOfRole(it) } != true
         val existing = if (isolateChat) emptyList() else memory.active(ownerType, ownerId)
         // The extractor sees each known memory under a label («M1»…), so a new fact can say which one it replaces (CTX-04).
-        val knownMemories = existing.take(40)
+        val knownMemories = if (ownerType == "CHARACTER") {
+            val newWords = recent.filter { it.role == "user" && !processed(it) }.joinToString(" ") { it.text.takeLast(1200) }
+            MemoryRanker.forCorrection(existing, conversation.id, newWords, System.currentTimeMillis())
+        } else existing.take(40)
         // The same window the context shows: a topic it can inject must be one the extraction can resolve.
         val loops = if (ownerType == "CHARACTER") characters.liveOpenLoops(ownerId).let { all -> if (isolateChat) all.filter { it.conversationId == conversation.id } else all } else emptyList()
         // The positions this chat shows (StanceBook.visible): a scene's reaction from another chat is
@@ -1295,7 +1298,7 @@ constructor(
                     append("A reply marked by FlaK as an AROUSED or HEATED speech moment uses a heightened register for that scene: never turn its sexual, crude or emphatic wording into a lasting PREFERENCE, STRONG_PREFERENCE, OPINION or INTENTION. A lasting position needs calm evidence outside that marked moment or the user's explicit words. ")
                     append("A condition the character puts on agreeing in the moment («можна, але не боляче») is a DESIRE or PREFERENCE of that moment, not a BOUNDARY. ")
                     append("A short or blunt request is an ordinary request between them; a reply that resists it or reads it as an order or disrespect with no reason in the story or the saved character is not a position of the character: take no stance from it. ")
-                    append("When the exchange shows a reaction settled or the two clearly made up (affection, kisses, warmth, saying they are no longer angry), actively lower \"stress\" and \"irritation\" toward baseline, mark the positions it caused resolved (DISCOMFORT/conflict stances) with that as the cause, emit a REPAIR episode, list any open loops waiting for them to talk or reconcile in \"resolved_loops\", and let the relationship show it: tension down, the trust the conflict cost back. ")
+                    append("Leave trust and closeness unchanged for routine chatter. Reliability, follow-through and voluntary vulnerability can bring people closer. A promise is not proof of follow-through. Affection alone does not settle a conflict. When the exchange shows a reaction settled or the two clearly made up, actively lower \"stress\" and \"irritation\" toward baseline, mark the positions it caused resolved (DISCOMFORT/conflict stances) with that as the cause, emit a REPAIR episode, list any open loops waiting for them to talk or reconcile in \"resolved_loops\", and let the relationship show it: tension down, the trust the conflict cost back. ")
                     append("When the user arrives or is now physically beside ").append(ownerName).append(", resolve any open loops expecting them to come over or meet up (list their ids in \"resolved_loops\"). ")
                     append("When a position changed, give the cause the exchange shows (new information, an event, a clarification, their own second thoughts); mark one that no longer applies as resolved. ")
                     // Character 1-test (Pixel 10, 4.1.0): one reply with an addition in a run held back every position and topic

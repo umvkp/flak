@@ -50,6 +50,23 @@ class GeneratedPictureFidelityTest {
         }
     }
 
+    @Test fun downscaledOpaquePngStaysLosslessAfterResizingAndCaching() {
+        val source = Bitmap.createBitmap(2304, 1152, Bitmap.Config.ARGB_8888)
+        source.setHasAlpha(false)
+        val row = IntArray(source.width) { if (it % 4 < 2) 0xff916153.toInt() else 0xff47362f.toInt() }
+        for (y in 0 until source.height) source.setPixels(row, 0, row.size, 0, y, row.size, 1)
+        val file = File(context.cacheDir, "opaque-wide.png")
+        file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val expected = Bitmap.createScaledBitmap(source, 2048, 1024, true)
+        val url = ImageInput.dataUrl("image/png|${file.path}")
+        assertTrue(url.startsWith("data:image/png;base64,"))
+        val sent = android.util.Base64.decode(url.substringAfter(','), android.util.Base64.DEFAULT)
+        assertTrue(expected.sameAs(BitmapFactory.decodeByteArray(sent, 0, sent.size)))
+        assertEquals(url, ImageInput.dataUrl("image/png|${file.path}"))
+        assertTrue(source.sameAs(BitmapFactory.decodeFile(file.path)))
+        ImageInput.evict(file)
+    }
+
     @Test fun aReferenceWithinTheLimitsReachesTheGeneratorWithItsOwnPixels() {
         for (name in listOf("photo_gps.jpg", "image_meta.png", "image_meta.webp")) {
             val file = File(context.cacheDir, name).apply { writeBytes(bytes(name)) }

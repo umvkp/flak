@@ -22,7 +22,7 @@ on:
         default: ""
         type: string
       scenes:
-        description: "Scene ids, comma-separated, or all"
+        description: "Scene ids, all, sequence (poses), or continuity (same kitchen, 4 frames)"
         required: false
         default: "all"
         type: string
@@ -37,7 +37,7 @@ on:
         default: ""
         type: string
       variants:
-        description: "Photo A/B arms of the dispatched ref, comma-separated (current, labelled, core, no_pose_engine); empty = one arm"
+        description: "Photo A/B arms of the dispatched ref, comma-separated (current, original, labelled, core, no_pose_engine); empty = one arm"
         required: false
         default: ""
         type: string
@@ -65,7 +65,7 @@ on:
         default: ""
         type: string
       scenes:
-        description: "Scene ids, comma-separated, or all"
+        description: "Scene ids, all, sequence (poses), or continuity (same kitchen, 4 frames)"
         required: false
         default: "all"
         type: string
@@ -80,7 +80,7 @@ on:
         default: ""
         type: string
       variants:
-        description: "Photo A/B arms of the dispatched ref, comma-separated (current, labelled, core, no_pose_engine); empty = one arm"
+        description: "Photo A/B arms of the dispatched ref, comma-separated (current, original, labelled, core, no_pose_engine); empty = one arm"
         required: false
         default: ""
         type: string
@@ -235,7 +235,7 @@ jobs:
           OUT="$EVAL_TMP/out"
           mkdir -p "$OUT"
           ARMS=""
-          for arm in before after current labelled core no_pose_engine; do
+          for arm in before after current original labelled core no_pose_engine; do
             [ -f "$OUT/$arm/results.json" ] && ARMS="$ARMS $OUT/$arm"
           done
           if [ -n "$ARMS" ]; then

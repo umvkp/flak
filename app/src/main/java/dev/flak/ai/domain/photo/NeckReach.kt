@@ -1,5 +1,8 @@
 package dev.flak.ai.domain.photo
 
+import dev.flak.ai.domain.character.PhotoCast
+import dev.flak.ai.domain.character.VisualScene
+import dev.flak.ai.domain.character.isMirrorShot
 import dev.flak.ai.domain.character.seenFromBehind
 
 /**
@@ -27,6 +30,45 @@ internal object NeckReach {
         "$P\\b(over\\s+(her|his|their|the|one)\\s+shoulders?|(looking|looks|look|glanc\\w*|peek\\w*|peering|turn\\w*)\\s+back|" +
             "back\\s+(at|toward|towards)\\s+the\\s+(lens|camera|viewer)|face\\s+turned\\s+(back|toward|towards)\\s+the\\s+(lens|camera))",
     )
+
+    private val rearRequest = Regex("""(?i)(?<![\p{L}])(?:ззаду|сзади|зі? спини|со спины|спиною|спиной|rear view|from behind|сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
+    private val buttocksRequest = Regex("""(?i)(?<![\p{L}])(?:сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
+    private val frontalOverride = Regex("""(?i)(?:спереду|спереди|груд|цицьк|живіт|from\s+the\s+front|frontal)""")
+    private val lightFromBehind = Regex("""(?i)(?:світл\p{L}*|свет\p{L}*|light\w*)\s+(?:ззаду|сзади|from\s+behind)""")
+    private val profileRequest = Regex("""(?i)(?:озирн|оберни|оглян|через плече|через плечо|обернись|лице|обличч|профіл|профил|look back|over (?:your |the )?shoulder|profile)""")
+    private val gaze = Regex("""(?i)\b(?:direct eye contact|(?:eyes?|gaze|face|head|looking|looks|facing|glancing)\b[^,;.]{0,42}\b(?:camera|lens|viewer)|full face visible)\b""")
+    private val turn = Regex("""(?i)(?:\b(?:with|and)\s+)?(?:her\s+)?(?:head|face|eyes|gaze|looking|looks|turning|turned|glancing|glances|peeking|facing|direct eye contact|full face visible)\b""")
+
+    private const val BUTTOCKS_REAR_FRAMING = "three-quarter rear view from behind at hip level, mid-thigh to waist framing with her buttocks clearly visible and centered in the frame"
+
+    // Resolve the viewpoint before saving the scene, binding face references or asking QA to find a face.
+    fun rearPose(words: String, cast: PhotoCast, scene: VisualScene): Pair<PhotoCast, VisualScene>? {
+        if (lightFromBehind.containsMatchIn(words) || !rearRequest.containsMatchIn(words) || isMirrorShot(cast.composition) ||
+            faceDownFromBehind(cast.composition, scene.posture)) return null
+        val asksButtocks = buttocksRequest.containsMatchIn(words) && !frontalOverride.containsMatchIn(words)
+        val alreadyRear = seenFromBehind(cast.composition, scene.posture)
+        if (!alreadyRear && !asksButtocks) return null
+        fun clean(value: String) = value.split(',', ';').map { part ->
+            val cue = listOfNotNull(LOOK_BACK.find(part), gaze.find(part)).minOfOrNull { it.range.first }
+            if (cue == null) part.trim() else {
+                val start = turn.find(part)?.range?.first?.coerceAtMost(cue) ?: cue
+                part.take(start).trim().removeSuffix(" and").removeSuffix(" with")
+            }
+        }.filter(String::isNotBlank).joinToString(", ")
+        val profile = profileRequest.containsMatchIn(words)
+        val pose = if (profile) "shoulders and upper torso angled together, slight head turn, only a partial side profile"
+            else "head aligned with shoulders, back of head toward camera"
+        val cleanedComp = clean(cast.composition)
+        val view = when {
+            asksButtocks && !alreadyRear -> BUTTOCKS_REAR_FRAMING
+            seenFromBehind(cleanedComp) -> cleanedComp
+            else -> "rear view, $cleanedComp".trimEnd(',', ' ')
+        }
+        return cast.copy(composition = view, faceInFrame = profile) to scene.copy(
+            posture = listOf(pose, clean(scene.posture)).filter(String::isNotBlank).joinToString(", "),
+            action = clean(scene.action), emotional = if (profile) clean(scene.emotional) else "",
+        )
+    }
 
     private const val FACE_RESTING = "her face resting sideways on her folded arms"
     private const val EXPRESSION_RESTING = "a relaxed, contented look in profile, eyes half-closed"

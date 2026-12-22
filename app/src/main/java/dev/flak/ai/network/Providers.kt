@@ -1653,7 +1653,9 @@ object VideoFrames {
 
 object ImageInput {
     const val MAX_SIDE = 2048
-    const val MAX_BYTES = 4 * 1024 * 1024
+    // A detailed opaque 1536 × 2048 PNG can exceed 4 MiB even at the requested dimensions.
+    // Bound the direct read, but don't add a lossy encode just because the original is detailed.
+    const val MAX_BYTES = 12 * 1024 * 1024
     private val direct = setOf("image/png", "image/jpeg", "image/webp")
 
     /** Real image type from magic bytes; null when the bytes are not a recognised image. */
@@ -1735,7 +1737,7 @@ object ImageInput {
         val h = bounds.outHeight
         // Standard formats within limits go as they are (pixels untouched, real MIME); with «Очищати фотографії» without their
         // metadata. One the sanitizer cannot clean is re-encoded below, which writes none at all.
-        if (real in direct && file.length() <= MAX_BYTES && maxOf(w, h) <= MAX_SIDE) {
+        if (real in direct && file.length() <= MAX_BYTES && w in 1..MAX_SIDE && h in 1..MAX_SIDE) {
             val bytes = file.readBytes()
             if (!dev.flak.ai.domain.privacy.MetadataPolicy.forModel(dev.flak.ai.domain.privacy.MediaKind.PHOTO)) return Prepared(real, bytes, w, h, false)
             runCatching { dev.flak.ai.domain.privacy.MetadataSanitizer.cleanBytes(bytes, file.name).bytes }.getOrNull()?.let { return Prepared(real, it, w, h, false) }
@@ -1750,7 +1752,7 @@ object ImageInput {
         val scaled = if (scale < 1f) decoded.scale((decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1)) else decoded
         // A decoded bitmap ignores the EXIF orientation and the re-encoded file carries none: the turn is applied to the pixels.
         val bitmap = upright(file, scaled)
-        val png = bitmap.hasAlpha() && real == "image/png"
+        val png = real == "image/png"
         val out = java.io.ByteArrayOutputStream()
         bitmap.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 96, out)
         return Prepared(if (png) "image/png" else "image/jpeg", out.toByteArray(), bitmap.width, bitmap.height, true)
@@ -1772,7 +1774,7 @@ object ImageInput {
      */
     internal fun cacheKey(file: java.io.File): String {
         val clean = dev.flak.ai.domain.privacy.MetadataPolicy.forModel(dev.flak.ai.domain.privacy.MediaKind.PHOTO)
-        return java.security.MessageDigest.getInstance("SHA-256").digest("${file.absolutePath}:${file.length()}:${file.lastModified()}:clean=$clean:v2".toByteArray())
+        return java.security.MessageDigest.getInstance("SHA-256").digest("${file.absolutePath}:${file.length()}:${file.lastModified()}:clean=$clean:v3".toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
 

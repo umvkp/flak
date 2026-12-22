@@ -1,5 +1,67 @@
 # Changelog
 
+## [10.0.0-beta.8]
+
+- Restore authentic unretouched skin (`CORE_SKIN`) and real phone sensor/JPEG grain as the default Seedream profile; move legacy smooth skin to `PhotoExperiment.Variant.ORIGINAL`.
+- Remove contradictory smoothing, undertone and duplicate hair cues from `PhotoPromptAssembler` and restore `PhotoRealismProfile.NATURAL_STYLE` for labelled layouts.
+- Replace hardcoded mannequin `SELFIE_POSE` with natural close-up front-camera perspective cues keeping the phone completely outside the frame.
+- Fix first-try rear-view/buttocks framing in `NeckReach`, `PhotoPromptAssembler`, `BodyFrame` and `Visual` while preserving private bedroom/bathroom outfits.
+- Expand `PoseEngine` everyday-action and medium-frame protection and warm up `CharacterMoment.photoDirection()` for affectionate/playful moods.
+- Keep casual chat replies concise via `CharacterModel.textingVoice` reminders and a two-reply wall-of-text brake in `ConversationRhythm`.
+
+## [10.0.0-beta.7]
+
+- Preserve supported 2K references up to 12 MiB without unnecessary transcoding. Keep opaque PNG references lossless after resizing.
+- Verify reference pixels in the outgoing request and generated pixels on disk and in the gallery with a local mock provider.
+
+## [10.0.0-beta.6]
+
+- Recover native face pixels from large references when the crop fits 2048 px. Isolate crops by source path and file version.
+- Respect the primary face regardless of attachment order. Preserve portrait framing, expression and identity together under prompt limits.
+
+## [10.0.0-beta.5]
+
+- Preserve requested front-camera selfie angles and keep the gripping hand outside the frame.
+- Prioritise eyes and fine hair over background sharpness in close face portraits.
+
+## [10.0.0-beta.4]
+
+- Render a character reply as a single message, including older replies saved in short-message mode.
+
+- Use the source dimensions for double-tap zoom and avoid upscaling the decoded bitmap.
+- Reduce conflicting skin colour and smoothing cues when a face reference is present. Keep fine hair detail and the reference undertone.
+
+## [10.0.0-beta.3]
+
+- Restore the winning Seedream skin description. Keep the original optics as a blind evaluation variant.
+- Rank eligible faces by native resolution and local detail. Separate style from face references.
+- Record local colour and detail metrics and check for unwanted colour casts and soft focus when review is enabled.
+
+## [10.0.0-beta.2]
+
+### Characters and photos
+- Detect repeated question endings and sustained mismatches in reply length within a recent conversation.
+- Preserve the previous scene on camera-only requests and skip automatic pose variation for angle changes.
+- Recognise Ukrainian inflections such as «у футболці» and discard duplicate T-shirts in a scene brief for a single requested shirt.
+- Ground domestic scenes in the current activity, available light and physical contact with furniture.
+- Let rear views hide the face and share an explicit turn with the shoulders.
+- Keep unknown framing unverified, ignore invalid quality scores and protect face identity when comparing retries.
+
+## [10.0.0-beta.1]
+
+### Characters
+- Prioritize relevant older facts when processing corrections and retain the original language match in retrieval. Recall at most one older shared moment in its own conversation.
+- Pace familiarity and relationship growth separately. Preserve outstanding trust loss across multiple updates and resolve conflicts within their original conversation.
+- Use dated appointments and recurring hours when considering automatic messages. Anchor saved intentions to their recording date.
+- Account for elapsed time, overnight shifts, withdrawal of consent and gradual reconciliation. Share the current state across chat, proactive messages and photo direction.
+- Add optional routines, contacts, dated plans, familiar places, clothing, short reply bubbles and state analysis settings.
+- Use recent open plans for occasional follow-ups within the same chat when automatic memory is enabled.
+
+### Photos
+- Use transient expression cues for natural photos and preserve explicit scene choices. Remove gender and attraction assumptions from photo direction.
+- Check a retry against its own prompt, compare identity and scene quality, and surface incomplete assessments in the inspector.
+- Add a four-frame continuity scenario and separate the two skin prompt variants for evaluation.
+
 ## [9.6.2]
 
 ### Fixed & Changed

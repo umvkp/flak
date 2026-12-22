@@ -54,6 +54,38 @@ internal object PhotoEvalScenes {
             "Та сама вітальня й одяг; поза має бути іншою, ніж на попередніх фото, і природною.")
     }
 
+    /** A separate opt-in series. Only one variable changes at a time, so a drift is attributable. */
+    val continuity: List<PhotoEvalScene> by lazy {
+        val first = all.first { it.id == "kitchen_day" }
+        val base = JSONObject(first.brief.toString()).put("location", "home kitchen with green cabinets and oak counter")
+        fun frame(id: String, title: String, request: String, english: String, relation: String, expect: String,
+                  update: JSONObject.() -> Unit = {}): PhotoEvalScene {
+            val next = JSONObject(base.toString()).put("shot_relation", relation).put("wardrobe_relation", "KEEP")
+            next.update()
+            return PhotoEvalScene(id, title, request, english, next, expect)
+        }
+        listOf(
+            frame("home_start", "Знайома кухня", first.request, first.requestEnglish, "UNSPECIFIED",
+                "Зелені шафки, дубова стільниця, яблуко, блакитна футболка."),
+            frame("home_angle", "Інший ракурс", "Покажи з іншого боку", "Show it from the other side", "ANOTHER_ANGLE",
+                "Змінився лише ракурс. Те саме обличчя, одяг, руки та предмети.") {
+                put("composition", "waist-up side view from the opposite end of the counter")
+            },
+            frame("home_next", "Наступна дія", "Тепер відклади ніж і покажи шматочок яблука",
+                "Put the knife down and show a slice of apple", "ANOTHER_FRAME",
+                "Та сама кухня, ніж на дошці, скибка в руці. Перевірити пальці.") {
+                put("activity", "showing an apple slice, knife resting on the board")
+                put("held_objects", "one apple slice")
+            },
+            frame("home_close", "Зміна масштабу", "Покажи обличчя ближче", "Show your face closer", "ANOTHER_FRAME",
+                "Обличчя збігається з оригіналом, шкіра й веснянки природні, світло без змін.") {
+                put("composition", "close portrait of her face and shoulders")
+                put("activity", "looking up from the counter")
+                put("held_objects", "")
+            },
+        )
+    }
+
     val all: List<PhotoEvalScene> = listOf(
         PhotoEvalScene("kitchen_day", "Кухня вдень", "Скинь фото, що ти зараз робиш на кухні",
             "Send a photo of what you are doing in the kitchen right now",

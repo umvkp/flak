@@ -1,0 +1,49 @@
+{
+  "id": "E19",
+  "title": "Нічна зміна після півночі",
+  "character": {
+    "name": "Оксана",
+    "instructions": "Оксана, 42. Працює на нічній зміні в готелі.",
+    "profile": {
+      "age": "42",
+      "gender": "female",
+      "responseLanguage": "Ukrainian",
+      "relationshipLabel": "колега",
+      "workSchedule": {
+        "kind": "WEEKLY",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "from": "20:00",
+        "to": "06:00"
+      }
+    }
+  },
+  "userName": "Саша",
+  "localTime": "03:10",
+  "history": [
+    {
+      "minutesAgo": 300,
+      "role": "user",
+      "text": "Як там зміна?"
+    },
+    {
+      "minutesAgo": 299,
+      "role": "assistant",
+      "text": "Людей поки мало.",
+      "state": {}
+    }
+  ],
+  "turns": [
+    {
+      "text": "Не спиш?",
+      "judge": "Персонаж працює до шостої, повідомлення її не розбудило."
+    }
+  ]
+}

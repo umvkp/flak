@@ -67,6 +67,16 @@ class ImageViewerResolutionTest {
         }
     }
 
+    @Test fun detailOnlyChangesMidtoneBrightnessAndDoesNotBoostNoise() {
+        val filter = dev.flak.ai.ui.images.ZoomDetail
+        val gray = 0xff808080.toInt()
+        assertEquals(gray, filter.adjust(gray, 510))
+        assertEquals(gray, filter.adjust(gray, 0))
+        assertEquals(0xff101010.toInt(), filter.adjust(0xff101010.toInt(), 10))
+        assertEquals(0xff868686.toInt(), filter.adjust(gray, 440))
+        assertEquals(0xff926242.toInt(), filter.adjust(0xff906040.toInt(), 400))
+    }
+
     private val recorder = Recorder()
 
     @Before fun setUp() = Coil.setImageLoader(ImageLoader.Builder(app).components { add(recorder) }.build())

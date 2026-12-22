@@ -204,8 +204,13 @@ class PhotoEvalCapture {
         val budget = env("EVAL_MAX_BUDGET_USD", "2.5").toDouble().coerceIn(0.0, 5.0)
         val repeats = env("EVAL_REPEATS", "2").toInt().coerceIn(1, 3)
         val wanted = env("EVAL_SCENES", "all").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        val oneChat = "sequence" in wanted
-        val scenes = if (oneChat) PhotoEvalScenes.sequence else PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
+        val oneChat = "sequence" in wanted || "continuity" in wanted
+        val scenes = when {
+            "continuity" in wanted -> PhotoEvalScenes.continuity
+            oneChat -> PhotoEvalScenes.sequence
+            else -> PhotoEvalScenes.all.filter { "all" in wanted || it.id in wanted }
+        }
+        require(scenes.isNotEmpty()) { "No matching photo scenes" }
         LiveEvalNetwork.script = ::script
         // Refactor stage 3.2: the A/B arm of this run (current, labelled, core); the app itself always runs CURRENT.
         dev.flak.ai.domain.photo.PhotoExperiment.variant = env("EVAL_PHOTO_VARIANT", "current").uppercase()

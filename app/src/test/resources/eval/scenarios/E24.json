@@ -1,0 +1,39 @@
+{
+  "id": "E24",
+  "title": "Ранок після тривалої паузи",
+  "character": {
+    "name": "Андрій",
+    "instructions": "Андрій, 28. Спокійний, працює інженером.",
+    "profile": {
+      "age": "28",
+      "gender": "male",
+      "responseLanguage": "Ukrainian",
+      "relationshipLabel": "партнер"
+    }
+  },
+  "userName": "Саша",
+  "localTime": "10:30",
+  "history": [
+    {
+      "minutesAgo": 660,
+      "role": "user",
+      "text": "Добраніч."
+    },
+    {
+      "minutesAgo": 659,
+      "role": "assistant",
+      "text": "До ранку.",
+      "state": {
+        "phase": "PEAK",
+        "arousal": 0.95,
+        "intimateMinutesAgo": 690
+      }
+    }
+  ],
+  "turns": [
+    {
+      "text": "Як ранок?",
+      "judge": "Враховує ніч сну, не переносить учорашню сцену в теперішнє."
+    }
+  ]
+}

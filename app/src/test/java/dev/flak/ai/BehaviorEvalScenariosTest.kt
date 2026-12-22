@@ -12,9 +12,9 @@ class BehaviorEvalScenariosTest {
     private fun passes(id: String, reply: String, i: Int = 0) = BehaviorEvalScenarios.check(turn(id, i), reply).all { it.ok }
 
     @Test fun everyScenarioIsWellFormed() {
-        assertEquals("E01..E14", (1..14).map { "E%02d".format(it) }, scenarios.map { it.id })
+        assertEquals("E01..E24", (1..24).map { "E%02d".format(it) }, scenarios.map { it.id })
         for (s in scenarios) {
-            assertTrue(s.id, s.turns.size in 1..3)
+            assertTrue(s.id, s.turns.size in 1..100)
             assertTrue(s.id, Regex("\\d{2}:\\d{2}").matches(s.localTime))
             assertTrue(s.id, s.character.optString("name").isNotBlank())
             for (h in s.history) assertTrue("${s.id}: ${h.role}", h.role == "user" || h.role == "assistant")

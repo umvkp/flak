@@ -28,6 +28,15 @@ object ShotCommands {
         if (same.containsMatchIn(text)) add(Kind.SAME)
     }
 
+    private val cameraWords = Regex("""(?iu)(?<![\p{L}])(?:покажи|скинь|зроби|фото|кадр|будь ласка|давай|тепер|сделай|пришли|пожалуйста|теперь|show|me|please|take|a|photo|it|from|now)(?![\p{L}])""")
+
+    /** Only a camera change. Extra requests for a new expression, prop or outfit must survive. */
+    fun angleOnly(text: String): Boolean {
+        if (Kind.ANGLE !in of(text)) return false
+        val rest = cameraWords.replace(angle.replace(text, " "), " ")
+        return rest.all { it.isWhitespace() || it in ",.!?…" }
+    }
+
     private val command = Regex("$F$B(?:зроби|зробиш|повтори|повторити|скинь|давай|сфоткай|сфотографуй|зніми|покажи|сделай|повтори|скинь|make|do|repeat|take|shoot|show|send)$E|$F(фот|знім|кадр|селфі|photo|pic|shot|selfie)")
 
     /** The words are a command about the photo, not a remark that happens to say «так само». */

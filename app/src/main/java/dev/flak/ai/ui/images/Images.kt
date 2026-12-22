@@ -608,10 +608,12 @@ fun ImageViewerRoute(
         Box(Modifier.fillMaxSize().background(viewer.mediaBackground)) {
             HorizontalPager(pager, key = { validPaths.getOrNull(it)?.let { p -> "$it|$p" } ?: "removed|$it" }, modifier = Modifier.fillMaxSize().testTag("viewer-pager"), beyondViewportPageCount = 1, userScrollEnabled = !pageZoomed) { page ->
                 val itemPath = validPaths.getOrNull(page) ?: return@HorizontalPager
+                val generated = images.find { it.path == itemPath }
                 ZoomableImage(
                     File(itemPath),
-                    images.find { it.path == itemPath }?.prompt ?: stringResource(R.string.chat_mode_image),
+                    generated?.prompt ?: stringResource(R.string.chat_mode_image),
                     Modifier.fillMaxSize(),
+                    enhanceDetail = generated?.model?.contains("seedream", ignoreCase = true) == true,
                     onTap = { chromeVisible = !chromeVisible },
                     onZoomChanged = { if (page == pager.currentPage) pageZoomed = it },
                 )
@@ -658,6 +660,7 @@ fun ImageViewerRoute(
                 File(item.path),
                 item.prompt,
                 Modifier.fillMaxSize(),
+                enhanceDetail = item.model.contains("seedream", ignoreCase = true),
                 onTap = { chrome = !chrome },
                 onZoomChanged = { if (page == pager.currentPage) pageZoomed = it },
             )
@@ -879,7 +882,11 @@ internal object ViewerTransform {
         intrinsicH: Float = 0f,
     ): ViewerTransformState {
         if (current.scale > 1.05f) return ViewerTransformState()
-        val target = DOUBLE_TAP_SCALE
+        // Use the file dimensions, not the screen-sized preview. Preserve an actual zoom for small files.
+        val target = if (containerW > 0 && containerH > 0 && intrinsicW > 0 && intrinsicH > 0) {
+            maxOf(intrinsicW / containerW, intrinsicH / containerH)
+                .takeIf { it > 1.05f }?.coerceAtMost(MAX_SCALE) ?: DOUBLE_TAP_SCALE
+        } else DOUBLE_TAP_SCALE
         val centerX = containerW / 2f
         val centerY = containerH / 2f
         val rawX = (centerX - tap.x) * (target - 1f)
@@ -896,11 +903,17 @@ fun ZoomableImage(
     modifier: Modifier = Modifier,
     onTap: () -> Unit = {},
     onZoomChanged: (Boolean) -> Unit = {},
+    enhanceDetail: Boolean = false,
 ) {
-    val exists by produceState(true, file.path) {
-        value = withContext(Dispatchers.IO) { file.isFile }
+    val sourceSize by produceState<IntSize?>(null, file) {
+        value = withContext(Dispatchers.IO) {
+            if (!file.isFile) return@withContext IntSize(-1, -1)
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+            IntSize(bounds.outWidth.coerceAtLeast(0), bounds.outHeight.coerceAtLeast(0))
+        }
     }
-    if (!exists) {
+    if (sourceSize?.width == -1) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.images_unavailable), color = LocalThemeVisualColors.current.mediaText)
         }
@@ -915,10 +928,14 @@ fun ZoomableImage(
     var fittedKey by remember(file) { mutableStateOf<coil.memory.MemoryCache.Key?>(null) }
     LaunchedEffect(state.isZoomed) { onZoomChanged(state.isZoomed) }
     val context = LocalContext.current
-    val request = remember(file, zoomed) {
+    val request = remember(file, zoomed, enhanceDetail) {
         coil.request.ImageRequest.Builder(context).data(file).apply {
             // The screen-fitted copy stays on screen while the original decodes.
-            ViewerDecode.size(zoomed)?.let { size(it).placeholderMemoryCacheKey(fittedKey) }
+            ViewerDecode.size(zoomed)?.let {
+                size(it).precision(coil.size.Precision.INEXACT).allowRgb565(false)
+                    .placeholderMemoryCacheKey(fittedKey)
+                if (enhanceDetail) allowHardware(false).transformations(ZoomDetail)
+            }
         }.build()
     }
     val motion = LocalMotion.current
@@ -950,13 +967,21 @@ fun ZoomableImage(
                     onTap = { onTap() },
                     onDoubleTap = { tap ->
                         animateTransform = true
+                        // A rotated JPEG may have its stored dimensions reversed.
+                        val source = sourceSize
+                        val native = if (source != null && source.width > 0 && source.height > 0) {
+                            val swap = intrinsicSize != Size.Unspecified &&
+                                (intrinsicSize.width > intrinsicSize.height) != (source.width > source.height)
+                            if (swap) Size(source.height.toFloat(), source.width.toFloat())
+                            else Size(source.width.toFloat(), source.height.toFloat())
+                        } else intrinsicSize
                         val next = ViewerTransform.applyDoubleTap(
                             state,
                             tap,
                             containerSize.width.toFloat(),
                             containerSize.height.toFloat(),
-                            if (intrinsicSize != Size.Unspecified) intrinsicSize.width else 0f,
-                            if (intrinsicSize != Size.Unspecified) intrinsicSize.height else 0f,
+                            if (native != Size.Unspecified) native.width else 0f,
+                            if (native != Size.Unspecified) native.height else 0f,
                         )
                         if (next.isZoomed) zoomed = true
                         state = next

@@ -1,0 +1,21 @@
+<resources>
+    <string name="char_life_title">Жизнь персонажа</string>
+    <string name="char_life_open">Привычки, знакомые и планы</string>
+    <string name="char_life_hint">Места и гардероб также учитываются при подготовке фото.</string>
+    <string name="char_life_routines">Повседневные занятия</string>
+    <string name="char_life_people">Близкие и знакомые</string>
+    <string name="char_life_plans">Планы по датам</string>
+    <string name="char_life_example">Каждое событие с новой строки, например %1$s Выставка</string>
+    <string name="char_life_invalid">Строки без правильной даты ГГГГ-ММ-ДД и названия события пропускаются.</string>
+    <string name="char_life_places">Знакомые места и интерьеры</string>
+    <string name="char_life_wardrobe">Любимая одежда и аксессуары</string>
+    <string name="char_photo_unconfirmed">Проверка не подтвердила качество выбранного кадра.</string>
+    <string name="char_short_messages">Короткие сообщения</string>
+    <string name="char_short_messages_hint">Отвечать кратко в одном сообщении.</string>
+    <string name="char_state_analysis">Анализ состояния</string>
+    <string name="char_state_economy">Экономный</string>
+    <string name="char_state_balanced">Сбалансированный</string>
+    <string name="char_state_detailed">Подробный</string>
+    <string name="char_state_analysis_hint">Подробный режим анализирует каждый ход и может увеличить расходы API. Экономный пропускает часть фоновых проверок эмоций.</string>
+    <string name="char_life_hours">По одному занятию в строке. Можно указать время занятости перед занятием или после даты, например 18:00–19:00 Бассейн. В это время персонаж не пишет первым.</string>
+</resources>

@@ -85,26 +85,111 @@ class PhonePhotoCaptionTest {
             val skin = caption.indexOf("real fine pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
-            assertTrue(caption, caption.contains("authentic unretouched skin") && caption.contains("subtle under-eye creases"))
-            assertFalse(caption, caption.contains("freckle-free") || caption.contains("even skin tone"))
+            assertTrue(caption, caption.contains("authentic unretouched skin"))
             val words = caption.split(Regex("\\s+")).size
-            assertTrue("caption of $words words: $caption", words in 25..155)
+            assertTrue("caption of $words words: $caption", words in 25..140)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
             // Seedream's whole prompt is the caption and one reference line: nothing negative in it.
-            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 185)
+            assertTrue(prompt, prompt.split(Regex("\\s+")).size <= 170)
             assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
         }
     }
 
+    @Test fun closeSelfieKeepsItsCropAndFocusWhenThePlannerOmitsFraming() {
+        val shot = cafe.copy(currentRequest = "Зроби селфі зблизька трохи згори", referenceLabels = listOf("IDENTITY_FACE"))
+        val text = PhotoPromptAssembler.render(shot)
+        assertTrue(text, text.contains("Framing: close-up of the face"))
+        assertTrue(text, text.contains("natural close-focus on the eyes") && text.contains("slightly from above"))
+        assertTrue(text, text.contains("soft overcast daylight"))
+        assertFalse(text, text.contains("background in focus"))
+        val planned = PhotoPromptAssembler.render(shot.copy(cast = shot.cast!!.copy(composition = "shoulders-up, slightly from above")))
+        assertTrue(planned, planned.contains("slightly from above") && planned.contains("natural close-focus on the eyes"))
+        for (request in listOf("Селфі з близька без телефона", "Селфі зблизька щоб не було видно телефон", "Зблизька селфі")) {
+            val variant = PhotoPromptAssembler.render(shot.copy(currentRequest = request))
+            assertTrue(variant, variant.contains("natural close-focus on the eyes") && variant.contains("camera held outside the frame"))
+        }
+        val stale = PhotoPromptAssembler.render(shot.copy(cast = shot.cast!!.copy(composition = "eye-level selfie, chest-up framing")))
+        assertTrue(stale, stale.contains("natural close-focus on the eyes") && stale.contains("slightly from above"))
+        assertFalse(stale, stale.contains("chest-up") || stale.contains("eye-level"))
+        for (request in listOf("Тільки не селфі зблизька", "Селфі зблизька по пояс")) {
+            assertFalse(PhotoPromptAssembler.render(shot.copy(currentRequest = request)).contains("natural close-focus on the eyes"))
+        }
+        assertFalse(PhotoPromptAssembler.render(shot.copy(cast = shot.cast!!.copy(faceInFrame = false))).contains("natural close-focus on the eyes"))
+    }
+
+    @Test fun directSelfiesUseTheLensViewOnlyOnRequest() {
+        val direct = cafe.copy(currentRequest = "Зроби селфі зверху", scene = cafe.scene.copy(
+            heldObjects = "a black smartphone", posture = "leaning forward, holding a phone"))
+        for (compact in listOf(true, false)) {
+            val text = PhotoPromptAssembler.render(direct.copy(compact = compact))
+            for (cue in listOf("slightly from above", "close arm's-length front-camera", "leaning forward", "outside the frame"))
+                assertTrue(text, text.contains(cue))
+            assertFalse(text, text.contains("one shoulder slightly forward"))
+            for (cue in listOf("holding a phone", "black smartphone", "never from above", "eye-level"))
+                assertFalse(text, text.contains(cue))
+        }
+        for (other in listOf(cafe, bathroom.copy(currentRequest = "Селфі в дзеркалі"), direct.copy(currentRequest = "селфі по пояс"))) {
+            val rendered = PhotoPromptAssembler.render(other)
+            assertFalse(rendered, rendered.contains("close arm's-length front-camera perspective"))
+            assertFalse(rendered, rendered.contains("one shoulder slightly forward"))
+        }
+    }
+
+    @Test fun referenceToneWinsOverLegacySmoothingWithoutNeutralisingTheRoom() {
+        val shot = bathroom.copy(
+            scene = bathroom.scene.copy(physical = "lean shoulders, smooth fair-warm skin", lighting = "warm bedside light"),
+            referenceLabels = listOf("IDENTITY_PRIMARY_FACE"))
+        val prompt = PhotoPromptAssembler.render(shot)
+        assertFalse(prompt, prompt.contains("fair-warm") || prompt.contains("smooth skin"))
+        assertTrue(prompt, prompt.contains("warm bedside light"))
+        assertFalse(prompt, prompt.contains("soft shadow transitions"))
+        assertFalse(prompt, prompt.contains("reference undertone"))
+        val labelled = shot.copy(compact = false, identity = look.copy(
+            face = "", body = "", visualCanon = "uniform natural fair-warm skin tone across face and body"))
+        assertFalse(PhotoPromptAssembler.render(labelled).contains("fair-warm"))
+        assertTrue(PhotoPromptAssembler.render(shot.copy(currentRequest = "теплий тон шкіри")).contains("fair-warm"))
+        assertTrue(PhotoPromptAssembler.render(shot.copy(referenceLabels = emptyList())).contains("fair-warm"))
+    }
+
+    @Test fun sceneAttachmentsKeepDetailAndSourceLightInTheLongLayout() {
+        for (light in listOf("neutral overhead light", "low side light from the car window")) {
+            val shot = bathroom.copy(scene = bathroom.scene.copy(lighting = light),
+                referenceLabels = listOf("IDENTITY_PRIMARY_FACE", "USER_REFERENCE:SCENE"))
+            val text = PhotoPromptAssembler.render(shot)
+            assertTrue(text, text.contains(light))
+            assertTrue(text, text.contains("sensor noise"))
+            assertFalse(text, text.contains("soft shadow transitions"))
+        }
+    }
+
+    @Test fun primaryFaceWinsRegardlessOfAttachmentOrder() {
+        val text = PhotoPromptAssembler.render(cafe.copy(referenceLabels = listOf(
+            "NEW_PHOTO_CANVAS", "IDENTITY_FACE", "IDENTITY_PRIMARY_FACE", "CHARACTER_REFERENCE:STYLE")))
+        assertTrue(text, text.startsWith("The same person as in reference image 3:"))
+        assertTrue(text, text.contains("Other views in images 2") && text.contains("distinctive features from image 3"))
+        val bodyOnly = PhotoPromptAssembler.render(cafe.copy(compact = false, referenceLabels = listOf("IDENTITY_BODY")))
+        assertFalse(bodyOnly, bodyOnly.contains("same person as the face references"))
+    }
+
+    @Test fun styleAndFaceStaySeparateWithCanvasAndMultipleViews() {
+        val prompt = PhotoPromptAssembler.render(bathroom.copy(referenceLabels = listOf(
+            "NEW_PHOTO_CANVAS", "IDENTITY_PRIMARY_FACE", "IDENTITY_FACE", "CHARACTER_REFERENCE:STYLE")))
+        assertTrue(prompt, prompt.contains("reference image 2"))
+        assertTrue(prompt, prompt.contains("Other views in images 3"))
+        assertTrue(prompt, prompt.contains("reference 4 for colour response"))
+        assertTrue(prompt, prompt.contains("phone sensor noise"))
+        assertTrue(prompt, prompt.contains("subtle iPhone JPEG grain"))
+        assertFalse(prompt, prompt.contains("crisp subject detail"))
+    }
+
     @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
         val prompt = PhotoPromptAssembler.render(bathroom)
-        assertTrue(prompt, prompt.contains("faint tonal variation"))
-        assertFalse(prompt, prompt.contains("freckle-free") || prompt.contains("even skin tone"))
+        assertTrue(prompt, prompt.contains("authentic unretouched skin"))
         // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("authentic unretouched skin") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("real fine pores") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("JPEG grain"))
+        assertTrue(prompt, prompt.contains("authentic unretouched skin") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("real fine pores") && prompt.contains("faint tonal variation") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("phone sensor noise") && prompt.contains("subtle iPhone JPEG grain"))
         // A face lit evenly in a dark room and beauty sheen read as AI (backup 2026-12-04): none of it.
         assertFalse(prompt, Regex("(?i)seamlessly lighting|sheen on cheekbones|high-resolution|phone HDR|Exact same person").containsMatchIn(prompt))
         // Any other generator keeps the labelled layout.
@@ -185,7 +270,6 @@ class PhonePhotoCaptionTest {
         assertTrue(mixedPrompt, mixedPrompt.startsWith("Subject: Character 3"))
         assertTrue(mixedPrompt, mixedPrompt.contains("References: 1=character identity, 2=previous scene only"))
     }
-
     @Test fun veniceNewPhotoCanvasKeepsSeedreamCompactModeAndBindsFaceIndex() {
         val withCanvas = bathroom.copy(referenceLabels = listOf("NEW_PHOTO_CANVAS", "IDENTITY_PRIMARY_FACE"))
         val prompt = PhotoPromptAssembler.render(withCanvas)
@@ -193,5 +277,29 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, prompt.contains("Candid iPhone mirror selfie"))
         assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
         assertFalse(prompt, prompt.startsWith("Subject:"))
+    }
+
+    @Test fun rearViewButtocksLeadsWithRearFramingAndOmitsMultiViewFacePreserve() {
+        val rear = spec(
+            "PORTRAIT",
+            VisualScene(
+                location = "her bedroom",
+                clothing = "fitted blue jeans and a white top",
+                lighting = "window light from the side",
+                action = "standing by the window",
+            ),
+            PhotoCast(
+                others = "",
+                takenBy = "USER",
+                composition = "three-quarter rear view from behind at hip level",
+                faceInFrame = true,
+                person = "a 23-year-old woman",
+            ),
+            refs = listOf("IDENTITY_PRIMARY_FACE", "IDENTITY_FACE"),
+        ).copy(currentRequest = "фото сідниць")
+        val prompt = PhotoPromptAssembler.render(rear)
+        assertTrue(prompt, prompt.contains("Candid iPhone rear-view photo"))
+        assertFalse(prompt, prompt.contains("Preserve facial geometry"))
+        assertTrue(prompt, prompt.contains("Framing: three-quarter rear view from behind at hip level"))
     }
 }

@@ -130,6 +130,11 @@ class PhotoExpressionTest {
         assertEquals("Completed", send(c, "Скинь фото біля вікна").status)
 
         val firstBrief = briefContents().last()
+        assertFalse(firstBrief.contains("magnetic eye contact"))
+        assertTrue(firstBrief.contains("Preserve expression for the same instant"))
+        assertTrue(firstBrief.contains("Use the requested expression first"))
+        assertTrue(firstBrief.contains("folds where fabric bends"))
+        assertTrue(firstBrief.contains("Neither task implies a selfie"))
         assertTrue("fresh brief forbids default soft smile: $firstBrief", firstBrief.contains("never a default soft smile"))
         assertTrue("fresh brief asks for gaze, mouth, brows and head angle: $firstBrief", firstBrief.contains("emotional is her face in this very moment"))
         assertFalse("fresh brief has no previous expression yet: $firstBrief", firstBrief.contains("Previous photo's expression:"))

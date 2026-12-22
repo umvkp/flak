@@ -1,0 +1,21 @@
+<resources>
+    <string name="char_life_title">Character life</string>
+    <string name="char_life_open">Habits, people and plans</string>
+    <string name="char_life_hint">Places and wardrobe also inform photo preparation.</string>
+    <string name="char_life_routines">Daily routines</string>
+    <string name="char_life_people">Friends and family</string>
+    <string name="char_life_plans">Dated plans</string>
+    <string name="char_life_example">One event per line, for example %1$s Art exhibition</string>
+    <string name="char_life_invalid">Lines without a valid YYYY-MM-DD date and event name are skipped.</string>
+    <string name="char_life_places">Familiar places and interiors</string>
+    <string name="char_life_wardrobe">Favorite clothes and accessories</string>
+    <string name="char_photo_unconfirmed">The quality of the selected frame could not be confirmed.</string>
+    <string name="char_short_messages">Short messages</string>
+    <string name="char_short_messages_hint">Keep replies concise in one message.</string>
+    <string name="char_state_analysis">State analysis</string>
+    <string name="char_state_economy">Economy</string>
+    <string name="char_state_balanced">Balanced</string>
+    <string name="char_state_detailed">Detailed</string>
+    <string name="char_state_analysis_hint">Detailed analysis runs on every turn and may increase API costs. Economy skips some background emotion checks.</string>
+    <string name="char_life_hours">One routine per line. Add optional busy hours to a routine or after a date, e.g. 18:00–19:00 Swimming. No automatic messages during this time.</string>
+</resources>

@@ -86,6 +86,20 @@ internal object ImagePromptBudget {
         if (prompt.length <= fullSafe && !stronger) return prompt
         // RFC 5.3.1: the Quality Core is lifted out before any shortening and goes back word for word (QualityCore).
         val (protectedPrompt, cores) = dev.flak.ai.domain.photo.QualityCore.protect(prompt)
+        // The first line of a compact portrait carries the identity AND the scene. The
+        // labelled prompt trimmer would keep just Expression and discard that entire line.
+        if (cores.isNotEmpty() && prompt.substringBefore('\n').contains("Candid iPhone")) {
+            val concise = prompt
+                .replace("their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment.",
+                    "match facial geometry, hair colour and skin tone; use current light and expression.")
+                .replace("unedited iPhone front-camera shot at arm's length, phone just outside the frame", "arm's length, phone outside frame")
+                .replace("unedited iPhone main-camera photo", "main camera")
+                .replace("close arm's-length front-camera perspective, camera held outside the frame",
+                    "close front-camera perspective, phone out of frame")
+                .trim()
+            if (concise.length <= (if (stronger) fullSafe else ceiling)) return concise
+            throw PromptTooLong("Опис фото з референсами перевищує ліміт моделі $ceiling символів. Скоротіть опис сцени.")
+        }
         val safe = fullSafe - dev.flak.ai.domain.photo.QualityCore.reserve(cores)
         return dev.flak.ai.domain.photo.QualityCore.restore(shorten(protectedPrompt, ceiling, safe, stronger, identityReferenceAvailable), cores)
     }

@@ -13,6 +13,24 @@ import org.junit.Test
 
 /** PHOTO-QC-01: what a check model answers, read as it was measured on 2026-11-14 (GPT-6.1 Terra, Claude Haiku 5.5, Qwen). */
 class PhotoCheckTest {
+    @Test fun similarFramesPreferIdentityAndSceneAndDoNotCertifyMissingEvidence() {
+        val clear = dev.flak.ai.domain.visual.PhotoVerdict(9, emptyList(), emptyList(), 9, "natural", "")
+        assertTrue(clear.confirmed(true))
+        assertFalse(clear.copy(skin = "").confirmed(true))
+        val incomplete = PhotoCheck.parse("""{"same_person":9,"scene":9,"skin":"natural"}""")!!
+        assertFalse(incomplete.confirmed(true))
+        assertFalse(PhotoCheck.isBetterOrEqual(incomplete, clear))
+        assertTrue(PhotoCheck.parse("""{"same_person":9,"scene":9,"skin":"natural","limbs":"ok","physics":[],"out_of_frame":[]}""")!!.confirmed(true))
+        assertFalse(clear.copy(samePerson = null).confirmed(true))
+        assertTrue(clear.copy(samePerson = null).confirmed(false))
+        assertFalse(clear.copy(scene = null).confirmed(false))
+        assertFalse(clear.copy(skin = "plastic").confirmed(true))
+        assertFalse(PhotoCheck.isBetterOrEqual(clear.copy(samePerson = 6), clear))
+        assertFalse(PhotoCheck.isBetterOrEqual(clear.copy(scene = 5), clear))
+        assertFalse(PhotoCheck.isBetterOrEqual(clear.copy(skin = "blurred"), clear))
+        assertTrue(PhotoCheck.isBetterOrEqual(clear, clear.copy(physics = listOf("floating mug"))))
+    }
+
     @Test fun aNamedDefectIsHardAVagueDoubtIsNot() {
         // Terra on 13.11 23:22: an arm across her chest belonging to no shoulder.
         val arm = PhotoCheck.parse("""{"same_person": 7, "limbs": ["An extra arm and hands appear across her chest, disconnected from her shoulders."], "physics": "ok", "scene": 7, "skin": "natural", "regenerate": true, "reason": "x"}""")!!

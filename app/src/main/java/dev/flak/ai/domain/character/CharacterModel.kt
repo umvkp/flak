@@ -3,6 +3,7 @@ package dev.flak.ai.domain.character
 import dev.flak.ai.data.Character
 import dev.flak.ai.data.CharacterState
 import dev.flak.ai.data.MemoryRecord
+import dev.flak.ai.data.enteredByUser
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -67,6 +68,9 @@ data class CharacterProfile(
     val eroticScript: String = "",
     /** CHR-38: her work schedule as the user sets it; [WorkSchedule] says today's status per turn. Not stored when not set. */
     val workSchedule: WorkSchedule = WorkSchedule(),
+    val life: CharacterLife = CharacterLife(),
+    val shortMessages: Boolean = false,
+    val stateAnalysis: String = "",
 ) {
     fun priorityOf(source: String): Int = sourcePriorities[source] ?: 0
 
@@ -126,6 +130,9 @@ data class CharacterProfile(
                 if (conflictStyle.isNotBlank()) put("conflictStyle", conflictStyle)
                 if (humorStyle.isNotBlank()) put("humorStyle", humorStyle)
                 if (eroticScript.isNotBlank()) put("eroticScript", eroticScript)
+                if (stateAnalysis.isNotBlank()) put("stateAnalysis", stateAnalysis)
+                if (shortMessages) put("shortMessages", true)
+                if (life != CharacterLife()) put("life", life.json())
                 if (workSchedule.isSet) put("workSchedule", workSchedule.toJson())
             }
 
@@ -207,6 +214,9 @@ data class CharacterProfile(
                 conflictStyle = text("conflictStyle"),
                 humorStyle = text("humorStyle"),
                 eroticScript = text("eroticScript"),
+                stateAnalysis = text("stateAnalysis").takeIf { it == "economy" || it == "detailed" }.orEmpty(),
+                shortMessages = o.optBoolean("shortMessages"),
+                life = CharacterLife.parse(o.optJSONObject("life")),
                 workSchedule = WorkSchedule.parse(o.optJSONObject("workSchedule")),
             )
         }
@@ -575,7 +585,7 @@ data class EmotionalEpisode(
                 val tNorm = norm(item.topic)
                 when (item.kind) {
                     "RUPTURE" -> {
-                        val idx = out.indexOfLast { it.kind == "RUPTURE" && !it.repaired && norm(it.topic) == tNorm }
+                        val idx = out.indexOfLast { it.kind == "RUPTURE" && !it.repaired && it.conversationId == item.conversationId && it.heightened == item.heightened && norm(it.topic) == tNorm }
                         if (idx >= 0) {
                             val prev = out[idx]
                             out[idx] = prev.copy(
@@ -591,7 +601,10 @@ data class EmotionalEpisode(
                     "REPAIR" -> {
                         // PSY-02: a repair whose words are not the hurt's («запізнення» … «примирення») closes the latest open hurt of
                         // this chat, or the only one there is: the topics almost never met, and a made-up quarrel stayed forever.
-                        val open = out.withIndex().filter { it.value.kind == "RUPTURE" && !it.value.repaired }
+                        val open = out.withIndex().filter { (_, e) ->
+                            e.kind == "RUPTURE" && !e.repaired && e.heightened == item.heightened &&
+                                (e.conversationId == item.conversationId || e.conversationId.isBlank())
+                        }
                         val matchIdx = open.lastOrNull { norm(it.value.topic) == tNorm }?.index
                             ?: (if (tNorm in GENERIC_REPAIR_TOPICS) open.lastOrNull()?.index else null)
                             ?: open.lastOrNull { it.value.conversationId == item.conversationId }?.index
@@ -605,7 +618,7 @@ data class EmotionalEpisode(
                         out += item
                     }
                     else -> {
-                        val dupIdx = out.indexOfLast { it.kind == item.kind && norm(it.topic) == tNorm && norm(it.summary) == norm(item.summary) }
+                        val dupIdx = out.indexOfLast { it.kind == item.kind && it.conversationId == item.conversationId && it.heightened == item.heightened && norm(it.topic) == tNorm && norm(it.summary) == norm(item.summary) }
                         if (dupIdx >= 0) {
                             out[dupIdx] = out[dupIdx].copy(updated = now, summary = item.summary)
                         } else {
@@ -908,6 +921,10 @@ object StanceBook {
             append("Private continuity cues, not dialogue to repeat: express them only when relevant, in the character's ordinary voice; never announce or explain these labels.\n")
             stances.forEach { s ->
                 append("- [").append(s.kind.label).append("] ").append(s.topic).append(": ").append(s.position)
+                if (s.kind == StanceKind.INTENTION && s.updated > 0) {
+                    val date = java.time.Instant.ofEpochMilli(s.updated).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    append(" (plan recorded ").append(date).append(", outcome unknown unless confirmed)")
+                }
                 // An old change is simply the current position; repeating its history every turn
                 // only gives the model the same thought twice.
                 if (s.previous.isNotBlank() && (s.updated <= 0 || now - s.updated <= TRANSITION_HOURS * 3_600_000)) {
@@ -1083,12 +1100,12 @@ object CharacterTemplateText {
                 "female" -> append(" (consistent female first-person verb forms)")
                 "male" -> append(" (consistent male first-person verb forms)")
             }
-            append(" and never mix up who said or did what (you vs user).")
+            append(" and never mix up who said or did what (you vs user). Keep ordinary chat replies concise unless your style above or the user asks for a longer text.")
             return@buildString
         }
         append(name).append("'s next message reads like a real person's text, not an assistant or story: usually one or two short lines, ")
-        append("or a word/emoji/«))», longer only when there is really something to tell. React straight; ")
-        append("feelings show in tempo and «!!!»/«…», never explained. No summaries, clichés, lecturing or preaching, ")
+        append("or just a word, longer only when there is really something to tell. React straight; ")
+        append("let punctuation, emoji and pace fit your own habits. Keep casual replies compact like real chat messages — avoid multi-paragraph walls of text unless there is genuinely a lot to tell. Feelings can show in what you choose to say. No summaries, clichés, lecturing or preaching, ")
         append("no question closing every message. First-person speech only: no *actions* in asterisks/brackets or third-person narration. ")
         append("Use clean natural grammar")
         when (gender.trim().lowercase()) {
@@ -1097,8 +1114,8 @@ object CharacterTemplateText {
         }
         append(" and never mix up who said or did what (you vs user). ")
         // PSY-14: no «she» for a man — the name says it whatever the gender.
-        append("When together physically, keep it real in ").append(name).append("'s own voice; when ").append(name).append(" wants it, breathless short lines and «!!»/«!!!». ")
-        append("In flirting, role-play or sexting, play along without bringing up distance, at the pace the moment really has.")
+        append("When together physically, keep it real in ").append(name).append("'s own voice. Warmth can simply mean comfort. ")
+        append("In flirting, role-play or sexting, play along only while mutually welcome. Stop immediately if either of you says no or changes their mind.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 
@@ -1223,12 +1240,18 @@ data class Relationship(
     val tensionAt: Long = 0L,
     /** The stored [label] came from the profile: when the user clears it there, it is cleared here too (PSY-04). */
     val labelFromProfile: Boolean = false,
+    /** Share of a conflict loss still awaiting repair. Kept across background updates. */
+    val pendingRepair: Double = 0.0,
+    /** Last evidence of new trust or closeness, excluding recovery after a quarrel. */
+    val growthAt: Long = 0L,
 ) {
     fun toJson(): JSONObject =
         JSONObject().put("label", label).put("familiarity", familiarity).put("trust", trust).put("tension", tension).put("closeness", closeness)
             .apply { strain?.let { put("strain", it) } }
             .apply { if (tensionAt > 0L) put("tensionAt", tensionAt) }
             .apply { if (labelFromProfile) put("labelFromProfile", true) }
+            .apply { if (pendingRepair > 0) put("pendingRepair", pendingRepair) }
+            .apply { if (growthAt > 0) put("growthAt", growthAt) }
 
     private fun strainNow(): Double = strain ?: if (tension > BASE_TENSION) (BASE_TRUST - trust).coerceAtLeast(0.0) else 0.0
 
@@ -1251,6 +1274,7 @@ data class Relationship(
             val startTrust = if (couple) COUPLE_TRUST else BASE_TRUST
             val startCloseness = if (couple) COUPLE_CLOSENESS else BASE_CLOSENESS
             if (label.isNotBlank()) add("relationship: ${RelationshipLabels.forModel(label)}")
+            if (familiarity >= 0.55) add("familiar with each other's ways; let shared context stay implicit without inventing memories")
             if (abs(now.trust - startTrust) > MOVED) add("trust: ${StateSnapshot.level(now.trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
             if (abs(now.closeness - startCloseness) > MOVED) add("closeness: ${StateSnapshot.level(now.closeness)}")
@@ -1259,7 +1283,13 @@ data class Relationship(
     fun nudge(o: JSONObject?, maxStep: Double = 0.1, now: Long = 0L): Relationship {
         if (o == null) return this
         fun step(v: Double, key: String) = (v + o.optDouble(key, 0.0).let { if (it.isNaN()) 0.0 else it }.coerceIn(-maxStep, maxStep)).coerceIn(0.0, 1.0)
-        var nextTrust = step(trust, "trust")
+        // Repeated readings in a short burst cannot manufacture months of trust. Losing trust
+        // or earning back what a quarrel cost is independent of this limit.
+        val headroom = if (growthAt <= 0L || now <= 0L) maxStep
+            else maxStep * ((now - growthAt) / 43_200_000.0).coerceIn(0.0, 1.0)
+        val nextCloseness = minOf(step(closeness, "closeness"), closeness + headroom)
+        var nextTrust = minOf(step(trust, "trust"), trust + strainNow() + headroom)
+        val growing = nextTrust > trust + strainNow() || nextCloseness > closeness
         val nextTension = step(tension, "tension")
         var held = strainNow()
         // Trust lost while things are tense is the conflict's; trust given back pays it off first.
@@ -1276,7 +1306,9 @@ data class Relationship(
             nextTension <= BASE_TENSION -> 0L
             else -> tensionAt
         }
-        return copy(familiarity = step(familiarity, "familiarity"), trust = nextTrust, tension = nextTension, closeness = step(closeness, "closeness"), strain = held, tensionAt = nextTensionAt)
+        return copy(familiarity = step(familiarity, "familiarity"), trust = nextTrust, tension = nextTension, closeness = nextCloseness, strain = held, tensionAt = nextTensionAt,
+            pendingRepair = minOf(held, pendingRepair + (held - strainNow()).coerceAtLeast(0.0) / 2),
+            growthAt = if (growing && now > 0L) now else growthAt)
     }
 
     /**
@@ -1291,13 +1323,21 @@ data class Relationship(
         val held = strainNow()
         val floor = if (hasUnrepairedRupture) BASE_TENSION + 0.15 else BASE_TENSION
         val targetTension = floor.coerceAtMost(tension)
-        val backRatio = if (hasUnrepairedRupture) (1 - k) * 0.5 else (1 - k)
-        val back = held * backRatio
-        return copy(tension = targetTension + (tension - targetTension) * k, trust = (trust + back).coerceAtMost(1.0), strain = held - back)
+        val reserved = if (hasUnrepairedRupture) maxOf(held * 0.5, pendingRepair).coerceAtMost(held) else 0.0
+        val back = (held - reserved) * (1 - k)
+        return copy(tension = targetTension + (tension - targetTension) * k, trust = (trust + back).coerceAtMost(1.0),
+            strain = held - back, pendingRepair = reserved)
     }
 
     /** Every exchange adds a little familiarity; nothing else changes without a cause. */
-    fun afterInteraction() = copy(familiarity = (familiarity + 0.01).coerceAtMost(1.0))
+    fun afterInteraction(elapsedMs: Long = 0L): Relationship {
+        val gain = when {
+            elapsedMs >= 6 * 3_600_000L -> 0.01
+            elapsedMs >= 10 * 60_000L -> 0.004
+            else -> 0.001
+        }
+        return copy(familiarity = (familiarity + gain).coerceAtMost(1.0))
+    }
 
     companion object {
         /** Where tension settles when nothing strains the relationship (the default of a new one). */
@@ -1358,6 +1398,8 @@ data class Relationship(
                 if (o.has("strain")) o.optDouble("strain", 0.0).takeUnless { it.isNaN() } else null,
                 o.optLong("tensionAt", 0L),
                 fromProfile,
+                o.optDouble("pendingRepair", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0,
+                o.optLong("growthAt", 0L).coerceAtLeast(0L),
             )
         }
     }
@@ -1712,12 +1754,55 @@ fun CharacterState?.snapshot(): StateSnapshot = StateSnapshot.parse(this?.state 
  * most [limit] records; never "the last N memories".
  */
 object MemoryRanker {
-    fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8, names: Collection<String> = emptyList()): List<MemoryRecord> {
+    /** One older shared memory, only when two distinct details bring it back. The caller
+     * has already checked private chat, relationship tracking and enabled memory. */
+    internal fun sharedMoment(episodes: List<EmotionalEpisode>, chat: String, query: String,
+                              now: Long, clearedAt: Long, historySince: Long, name: String): EmotionalEpisode? {
+        val recent = now - 7L * 86_400_000
+        val older = episodes.filter { e ->
+            e.kind == "TENDERNESS" && !e.heightened && e.conversationId == chat &&
+                e.updated > clearedAt && e.updated < recent && (historySince <= 0L || e.updated < historySince)
+        }
+        if (older.isEmpty()) return null
+        val filler = setOf("біля", "коло", "поруч", "після", "перед", "разом", "тоді", "колись",
+            "около", "рядом", "после", "вместе", "тогда", "помнишь", "near", "next", "before", "after", "together", "remember")
+        val terms = topicTokens(query, listOf(name)).filterNot { it in filler }.takeLast(48)
+        if (terms.size < 2) return null
+        return older.mapNotNull { e ->
+            val details = topicTokens(e.topic + " " + e.summary, listOf(name)).toMutableList()
+            var hits = 0
+            for (term in terms) {
+                val match = details.firstOrNull { related(term, it) } ?: continue
+                details.removeAll { related(it, match) }
+                hits++
+            }
+            if (hits >= 2) e to hits else null
+        }.maxWithOrNull(compareBy<Pair<EmotionalEpisode, Int>> { it.second }.thenBy { it.first.updated })?.first
+    }
+
+    /** The extractor identifies corrections by M1..M40. DAO order is unspecified, so reserve
+     * room for old facts on the current topic before filling with recently updated facts. */
+    internal fun forCorrection(records: List<MemoryRecord>, chat: String, query: String, now: Long): List<MemoryRecord> {
+        val eligible = records.filter { m ->
+            m.status == "ACTIVE" && (m.sourceConversationId == null || m.sourceConversationId == chat ||
+                m.pinned || m.enteredByUser() || (m.certainty != "FICTIONAL" && m.type !in SCENE_TYPES))
+        }
+        if (eligible.size <= 40) return eligible
+        val recent = eligible.sortedWith(compareByDescending<MemoryRecord> { it.updated }.thenBy { it.id })
+        val terms = topicTokens(query).takeLast(48)
+        val matches = if (terms.isEmpty()) emptyList() else recent.filter { m ->
+            relevanceTokens(m.content).any { word -> terms.any { related(it, word) } }
+        }
+        return (rank(matches, terms.joinToString(" "), now, limit = 24) + recent).distinctBy { it.id }.take(40)
+    }
+
+    fun rank(candidates: List<MemoryRecord>, query: String, now: Long = System.currentTimeMillis(), limit: Int = 8, names: Collection<String> = emptyList(),
+             sourceTerms: Map<String, List<String>> = emptyMap()): List<MemoryRecord> {
         val terms = topicTokens(query, names)
         return candidates
             .filter { it.status == "ACTIVE" }
             .map { m ->
-                val words = relevanceTokens(m.content)
+                val words = relevanceTokens(m.content) + sourceTerms[m.id].orEmpty()
                 val overlap = if (terms.isEmpty()) 0.0 else terms.count { t -> words.any { w -> related(t, w) } }.toDouble() / terms.size
                 // Recency of the fact itself. lastUsed is set whenever a memory is injected, so ranking by
                 // it kept last turn's memories in and the rest never surfaced.

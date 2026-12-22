@@ -40,9 +40,40 @@ object PhotoPromptAssembler {
     internal const val DEFAULT_CANDID_EXPRESSION_FALLBACK =
         "candid unposed expression for this moment, natural gaze and relaxed mouth"
 
+    // Legacy profiles may repeat a rendered colour grade in the scene even when a face photo
+    // supplies the complexion. Limit cleanup to synthetic skin modifiers, never the lighting field.
+    private val complexionRequest = Regex("""(?i)(skin tone|complexion|fair[- ]warm|smooth skin|skin smoothing|beauty filter|шкір|засмаг|загар|кож[аиу]|ретуш)""")
+    private val complexionGrade = Regex("""(?i)\b(?:(?:uniform|natural|smooth|perfectly|flawless|airbrushed|evenly toned|fair[- ]warm)\s+)+(?=skin\b)""")
+    private val warmGrade = Regex("""(?i)\bfair-warm\s+(?=cheeks?|forehead|arms?|hands?|shoulders?|legs?|neck|face|thighs?|belly)""")
+
+    private fun preferReferenceTone(input: PhotoShotSpec): PhotoShotSpec {
+        if (PhotoExperiment.variant == PhotoExperiment.Variant.ORIGINAL ||
+            input.request.type == "ENVIRONMENT" || input.referenceLabels.none { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" } ||
+            complexionRequest.containsMatchIn(input.currentRequest)) return input
+        fun clean(text: String) = warmGrade.replace(complexionGrade.replace(text) { match ->
+            if (match.value.equals("natural ", true)) match.value else ""
+        }, "")
+        val scene = input.scene
+        return input.copy(
+            // Labelled layouts can fall back to these fields when the planner omitted appearance.
+            identity = input.identity.copy(defaultAppearance = clean(input.identity.defaultAppearance),
+                visualCanon = clean(input.identity.visualCanon), skin = clean(input.identity.skin)),
+            scene = scene.copy(action = clean(scene.action), posture = clean(scene.posture), physical = clean(scene.physical)),
+            cast = input.cast?.let { it.copy(appearance = clean(it.appearance), person = clean(it.person)) },
+        )
+    }
+
+    private val faceCrop = Regex("""(?iu)(?<![\p{L}])(?:обличчя\s+(?:крупним планом|з\s*близька)|крупний план обличчя|селфі\s+(?:з\s*близька|крупним планом)|з\s*близька\s+селфі|face close[- ]?up|close[- ]?up selfie)(?![\p{L}])""")
+    private val selfieWord = Regex("""(?iu)(?<![\p{L}])(?:селфі|селфи|selfie)(?![\p{L}])""")
+    private val selfieAbove = Regex("""(?iu)(?<![\p{L}])(?:згори|зверху|сверху|from above|high angle)(?![\p{L}])""")
+    private val selfieBelow = Regex("""(?iu)(?<![\p{L}])(?:знизу|снизу|from below|low angle)(?![\p{L}])""")
+    private const val SELFIE_PERSPECTIVE = "close arm's-length front-camera perspective, camera held outside the frame"
+    private const val SELFIE_PERSPECTIVE_LABELLED = "close arm's-length front-camera selfie, camera and gripping hand completely outside the frame, natural handheld perspective"
+    private val negativeCrop = Regex("""(?iu)(?<![\p{L}])(?:не|без|no|not|avoid|without)\s+(?:(?:хочу|треба|роби|так|дуже)\s+)?(?:селфі|обличчя|крупн\p{L}*|з\s*близька|close|face|head|shoulders)(?![\p{L}])""")
+
     fun render(briefSpec: PhotoShotSpec): String {
         // A face-down pose seen from behind keeps her head within a real neck's reach (NeckReach, the owner 2026-12-17).
-        val spec = NeckReach.apply(briefSpec)
+        val spec = preferReferenceTone(NeckReach.apply(briefSpec))
         val environment = spec.request.type == "ENVIRONMENT"
         val mirror = spec.request.type == "MIRROR" || isMirrorShot(spec.cast?.composition.orEmpty())
         val frontCamera = spec.request.capture == PhotoCapture.SELFIE && !mirror
@@ -105,8 +136,21 @@ object PhotoPromptAssembler {
             )
         val explicitIntimateAsk = BodyFrame.isExplicitIntimateRequest(spec.currentRequest, spec.change, sceneShown.action, sceneShown.posture) ||
             BodyFrame.undressed(sceneShown.clothing, spec.currentRequest, spec.change)
+        val directSelfie = frontCamera && !environment && !rearShot && !widerSelfie && !explicitIntimateAsk &&
+            spec.cast?.faceInFrame != false && spec.cast?.others.isNullOrBlank() &&
+            selfieWord.containsMatchIn(spec.currentRequest) && PhotoExperiment.variant != PhotoExperiment.Variant.ORIGINAL
+        val angle = when {
+            !directSelfie || Regex("""(?iu)(?<![\p{L}])(?:не|not)\s+(?:згори|зверху|знизу|from)(?![\p{L}])""").containsMatchIn(spec.currentRequest) -> ""
+            selfieAbove.containsMatchIn(spec.currentRequest) -> "slightly from above"
+            selfieBelow.containsMatchIn(spec.currentRequest) -> "slightly from below"
+            else -> ""
+        }
+        val closeRequested = !negativeCrop.containsMatchIn(spec.currentRequest) &&
+            (faceCrop.containsMatchIn(spec.currentRequest) || BodyFrame.isFaceCloseUp(spec.currentRequest))
         val effectiveComposition = physicalNormalized.composition.ifBlank {
             when {
+                directSelfie && closeRequested -> "close-up of the face and neck, hairline to collarbones, front-camera selfie close at arm's length"
+                directSelfie && (spec.compact || angle.isNotBlank()) -> "close arm's-length front-camera selfie, face and upper shoulders close to the lens"
                 frontCamera && !widerSelfie && !rearShot && spec.cast != null ->
                     "front-camera selfie close in front of her at her eye level, chest-up framing with her face and shoulders clearly in view"
                 !frontCamera && !mirror && !rearShot && !environment && spec.request.type == "PORTRAIT" && hasPortraitBriefContent &&
@@ -118,8 +162,16 @@ object PhotoPromptAssembler {
                 else -> ""
             }
         }
+        val crop = if (directSelfie && closeRequested && !BodyFrame.isFaceCloseUp(effectiveComposition) &&
+            physicalNormalized.composition.isNotBlank()) {
+            "close-up of the face, " + effectiveComposition.replace(Regex("""(?i)\b(?:chest|waist)[- ]up(?: framing)?\b"""), "tight crop")
+        } else effectiveComposition
+        val selfieComposition = if (angle.isBlank()) crop else {
+            val base = crop.replace(Regex("""(?i)\b(?:(?:at (?:her )?)?eye[- ]level|(?:slightly )?from (?:above|below))\b"""), angle)
+            if (base.contains(angle, true)) base else "$base, $angle"
+        }
         val tightUpper = !environment && !requestsLowerGarment && isTightUpperFrame(
-            composition = effectiveComposition,
+            composition = selfieComposition,
             capture = spec.request.capture,
             widerSelfie = widerSelfie,
             rearShot = rearShot,
@@ -151,9 +203,11 @@ object PhotoPromptAssembler {
         // negative; every other generator keeps the labelled layout below.
         // An edit keeps the labelled layout: its reference legend and the user's words say what changes on which image.
         val edit = spec.referenceLabels.any { it == "PREVIOUS_SHOT_TO_EDIT" } || spec.sourceGuide.isNotBlank()
-        val onlyIdentityRefs = spec.referenceLabels.all { it.startsWith("IDENTITY_") || it == "NEW_PHOTO_CANVAS" }
-        if (spec.compact && phoneLook(spec) && !edit && onlyIdentityRefs) {
-            val face = spec.referenceLabels.indexOfFirst { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" }
+        val styleRefs = spec.referenceLabels.indices.filter { spec.referenceLabels[it] == "CHARACTER_REFERENCE:STYLE" }
+        val compactRefs = spec.referenceLabels.all { it.startsWith("IDENTITY_") || it == "NEW_PHOTO_CANVAS" || it == "CHARACTER_REFERENCE:STYLE" }
+        if (spec.compact && phoneLook(spec) && !edit && compactRefs) {
+            val face = spec.referenceLabels.indexOf("IDENTITY_PRIMARY_FACE").takeIf { it >= 0 }
+                ?: spec.referenceLabels.indexOf("IDENTITY_FACE")
             val bound = !environment && face >= 0 && spec.cast?.faceInFrame != false
             val cleanedDelta = cleanVisualDelta(projectedDelta)
             val out = buildString {
@@ -163,17 +217,33 @@ object PhotoPromptAssembler {
                     val binding = if (face == 0) REFERENCE_BINDING
                     else "The same person as in reference image ${face + 1}: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
                     append(binding).append(' ')
+                    val extra = spec.referenceLabels.indices.filter { it != face && spec.referenceLabels[it] == "IDENTITY_FACE" }
+                    if (!rearShot && extra.isNotEmpty()) append("Other views in images ${extra.joinToString { (it + 1).toString() }} belong to this same person. Preserve facial geometry and distinctive features from image ${face + 1}. ")
                 }
-                appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene, bound)
+                if (!environment && styleRefs.isNotEmpty()) {
+                    append("Use reference ${styleRefs.joinToString { (it + 1).toString() }} for colour response, contrast and texture only. Keep the current subject, scene and light. ")
+                }
+                val portrait = !environment && !mirror && !rearShot && !explicitIntimateAsk && !intimateFrame &&
+                    !widerSelfie && !requestsLowerGarment && spec.cast?.faceInFrame != false &&
+                    spec.request.type in setOf("SELFIE", "PORTRAIT") && PhotoExperiment.variant != PhotoExperiment.Variant.ORIGINAL
+                val composition = physicalNormalized.composition
+                val closeFace = portrait && (BodyFrame.isFaceCloseUp(selfieComposition) ||
+                    (composition.isBlank() && !WIDER_SELFIE_REQUEST.containsMatchIn(spec.currentRequest) && closeRequested))
+                appendSeedreamCaption(spec, environment, mirror, frontCamera, rearShot, projectedScene, bound, closeFace)
                 if (!environment) {
                     // What this frame was asked to show reaches Seedream whole: the framing and the requested change (SceneRestoreTest).
                     // A selfie seen from behind is shot on a self-timer: the brief's «front-camera selfie from behind» says it in those words.
                     val notFrontCamera = !frontCamera || rearShot || spec.cast?.takenBy == "SELF" && spec.request.capture != PhotoCapture.SELFIE
-                    val rawFraming = physicalNormalized.composition.ifBlank {
-                        if (requestsLowerGarment || rearShot) effectiveComposition else ""
+                    val rawFraming = if (directSelfie) selfieComposition else physicalNormalized.composition.ifBlank {
+                        when {
+                            closeFace -> "close-up of the face, filling the frame from hairline to chin"
+                            requestsLowerGarment || rearShot -> effectiveComposition
+                            else -> ""
+                        }
                     }
                     val explicitFraming = rawFraming.let { if (notFrontCamera) it.replace(Regex("(?iu)front[- ]camera\\s+selfie"), "photo on a self-timer") else it }.trim()
                     if (explicitFraming.isNotBlank()) append("Framing: ").append(cap(explicitFraming, 45)).append(".\n")
+                    if (directSelfie) append(SELFIE_PERSPECTIVE).append(".\n")
                     if (!spec.freshScene && cleanedDelta.isNotBlank()) {
                         append("Asked for: ").append(cap(cleanedDelta, 35)).append(".\n")
                     }
@@ -197,7 +267,7 @@ object PhotoPromptAssembler {
                 rawAction = rawAction,
                 sceneShown = projectedScene,
                 requestedDelta = projectedDelta,
-                effectiveComposition = effectiveComposition,
+                effectiveComposition = selfieComposition,
             )
             appendCameraAndCastSection(
                 spec = spec,
@@ -206,6 +276,8 @@ object PhotoPromptAssembler {
                 frontCamera = frontCamera,
                 widerSelfie = widerSelfie,
                 activeArmPose = activeArmPose,
+                directSelfie = directSelfie,
+                selfieAngle = angle,
                 rearShot = rearShot,
                 intimateFrame = intimateFrame,
                 sceneShown = projectedScene,
@@ -275,21 +347,7 @@ object PhotoPromptAssembler {
     /** Seedream's first words when the face reference travels: the reference decides who they are. */
     internal const val REFERENCE_BINDING = "The same person as in the reference photo: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
 
-    /** Her skin as a phone camera sees it: authentic unretouched texture, promoted from the 2026-12-12 A/B CORE winner. */
-    internal const val SEEDREAM_SKIN = "authentic unretouched skin true to the person's age, real fine pores, faint tonal variation, a slight natural sheen on nose and cheeks, " +
-        "subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
-
-    /**
-     * PHO-03 (audit 9.5.0): [SEEDREAM_SKIN] for a character whose saved look has freckles. A `replace` of a phrase the constant no longer
-     * held (0d8a98a6) left «freckle-free skin» in her prompt.
-     */
-    internal const val SEEDREAM_SKIN_FRECKLED = "authentic unretouched skin true to the person's age with the person's own natural freckles, real fine pores, faint tonal variation, " +
-        "a slight natural sheen on nose and cheeks, subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
-
-    /**
-     * Refactor stage 3.2, A/B arm (c) (RFC 5.3.4): one skin standard without «freckle-free» and «even skin tone», which RR-01 suspects of
-     * the plastic look. Sent only while [PhotoExperiment.variant] is CORE, i.e. in the photo eval; the app keeps [SEEDREAM_SKIN] until the owner chooses.
-     */
+    /** Authentic unretouched skin standard (real fine pores, faint tonal variation, individual hair strands). */
     internal const val CORE_SKIN = "authentic unretouched skin true to the person's age, real fine pores, faint tonal variation, a slight natural sheen on nose and cheeks, " +
         "subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
 
@@ -297,8 +355,29 @@ object PhotoPromptAssembler {
     internal const val CORE_SKIN_FRECKLED = "authentic unretouched skin true to the person's age with the person's own natural freckles, real fine pores, faint tonal variation, " +
         "a slight natural sheen on nose and cheeks, subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
 
-    /** A phone's honest light and optics: one light over the subject and the room, the background sharp, the frame a little imperfect. */
+    /** Active Seedream skin text — authentic unretouched skin matching [CORE_SKIN]. */
+    internal const val SEEDREAM_SKIN = CORE_SKIN
+
+    /** Active Seedream skin text for a character whose saved look has freckles (PHO-03, RR-02). */
+    internal const val SEEDREAM_SKIN_FRECKLED = CORE_SKIN_FRECKLED
+
+    /** Legacy Beta 3 smooth skin text kept only for [PhotoExperiment.Variant.ORIGINAL] A/B comparison. */
+    internal const val ORIGINAL_SKIN = "clean healthy freckle-free skin, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+
+    /** Legacy Beta 3 freckled skin text kept only for [PhotoExperiment.Variant.ORIGINAL] A/B comparison. */
+    internal const val ORIGINAL_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+
+    /** A phone's honest light and optics: one light over the subject and the room, the background sharp, real sensor noise and grain. */
     internal const val SEEDREAM_CAMERA = "only the scene's own existing light with uneven real shadows, casual framing, " +
+        "26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
+
+    /** Close-up phone portrait optics: natural close-focus on the eyes without studio bokeh or duplicate hair tokens. */
+    internal const val FACE_CAMERA = "only the scene's own existing light with uneven real shadows, casual handheld framing, " +
+        "26mm smartphone wide lens, natural close-focus on the eyes, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
+
+    internal const val ORIGINAL_CAMERA = "only the scene's own existing light with uneven real shadows, casual framing, " +
         "26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
 
     private val HAIR_COLOUR = Regex("(?iu)\\b(?:(?:dark|light|ash|golden|honey|platinum|strawberry|dirty|deep|jet)[- ]?)?(?:blonde?|brunette|brown|black|red|auburn|ginger|chestnut|copper|grey|gray|silver|fair)(?:-haired)?\\b\\s*")
@@ -306,7 +385,7 @@ object PhotoPromptAssembler {
     private val INDOOR_OR_ENCLOSED_PLACE = Regex("(?iu)\\b(room|kitchen|bedroom|bathroom|hallway|apartment|flat|house|home|car|cafe|restaurant|bar|office|gym|studio|shower|bath|tub|bed|park|street|courtyard|garden|balcony|hall|lobby|elevator|shop|store)\\b")
 
     private fun StringBuilder.appendSeedreamCaption(spec: PhotoShotSpec, environment: Boolean, mirror: Boolean, frontCamera: Boolean, rearShot: Boolean, scene: VisualScene,
-        bound: Boolean = false) {
+        bound: Boolean = false, closeFace: Boolean = false) {
         // «a grey fabric sofa in her living room» is a thing in a room: «on/at …», never «in a sofa»; «a living room» is «in a living room».
         val place = cap(scene.location, 14).let {
             val head = it.split(Regex("(?iu),|\\s+(?:in|at|on|by|with|near)\\s+"), limit = 2).first()
@@ -335,6 +414,8 @@ object PhotoPromptAssembler {
             spec.cast?.takenBy == "SELF" && spec.request.capture != PhotoCapture.SELFIE)
         val shot = when {
             mirror -> "Candid iPhone mirror selfie"
+            rearShot && selfTimer -> "Candid iPhone rear-view photo on a self-timer"
+            rearShot -> "Candid iPhone rear-view photo"
             selfTimer -> "Candid iPhone photo on a self-timer"
             frontCamera -> "Candid iPhone front-camera selfie"
             else -> "Candid iPhone photo"
@@ -388,13 +469,18 @@ object PhotoPromptAssembler {
         // Her tone comes from the reference (or her look); freckles only when her saved look has them.
         val freckles = CharacterImagePromptCompiler.hasFreckles(spec.identity, spec.cast?.appearance.orEmpty())
         append(", ").append(when {
+            PhotoExperiment.variant == PhotoExperiment.Variant.ORIGINAL -> if (freckles) ORIGINAL_SKIN_FRECKLED else ORIGINAL_SKIN
             PhotoExperiment.variant == PhotoExperiment.Variant.CORE -> if (freckles) CORE_SKIN_FRECKLED else CORE_SKIN
             freckles -> SEEDREAM_SKIN_FRECKLED
             else -> SEEDREAM_SKIN
         })
         append("; ").append(if (frontCamera && !selfTimer) "unedited iPhone front-camera shot at arm's length, phone just outside the frame" else "unedited iPhone main-camera photo")
         // A phone's optics keep the room in focus: a heavy DSLR-style blur made her look pasted in.
-        append(", ").append(SEEDREAM_CAMERA).append(".\n")
+        append(", ").append(when {
+            closeFace -> FACE_CAMERA
+            PhotoExperiment.variant == PhotoExperiment.Variant.ORIGINAL -> ORIGINAL_CAMERA
+            else -> SEEDREAM_CAMERA
+        }).append(".\n")
     }
 
     private val PLACE_PREPOSITION = Regex("(?iu)^(in|at|on|by|inside|outside|indoors|outdoors|against|over|through|near|under|behind|beside|in front of)\\b")
@@ -408,7 +494,7 @@ object PhotoPromptAssembler {
             if (spec.name.isNotBlank()) append("Photo taken by ").append(spec.name.trim()).append(".\n")
             return
         }
-        val faceReference = spec.referenceLabels.any { it.startsWith("IDENTITY_") } ||
+        val faceReference = spec.referenceLabels.any { it == "IDENTITY_PRIMARY_FACE" || it == "IDENTITY_FACE" } ||
             spec.referenceLabels.any { it.startsWith("USER_REFERENCE:") && it.substringAfter(':').contains("IDENTITY") }
         append("Subject: ").append(spec.name.trim().ifBlank { "the character" })
         (spec.cast?.person?.let { personWithoutName(it, spec.name) }.orEmpty().let { withSavedAge(it, spec.age) })
@@ -539,6 +625,8 @@ object PhotoPromptAssembler {
         frontCamera: Boolean,
         widerSelfie: Boolean,
         activeArmPose: Boolean,
+        directSelfie: Boolean,
+        selfieAngle: String,
         rearShot: Boolean,
         intimateFrame: Boolean,
         sceneShown: VisualScene,
@@ -547,9 +635,14 @@ object PhotoPromptAssembler {
             PhotoCapture.SELFIE -> if (mirror) {
                 append("Capture: MIRROR SELFIE — her phone's view of a mirror: her reflection, the phone in one hand held toward the mirror and showing in it, her other hand the only free one; the reflection matches her pose, the light and the room behind her; no separate photographer.\n")
             } else {
-                append("Capture: SELFIE — eye-level front-camera selfie, ")
-                    .append(if (widerSelfie) "framing matching the requested composition" else "chest-up framing")
+                append("Capture: SELFIE — ").append(selfieAngle.ifBlank { "eye-level" }).append(" front-camera selfie, ")
+                    .append(when {
+                        widerSelfie -> "framing matching the requested composition"
+                        directSelfie && faceCrop.containsMatchIn(spec.currentRequest) -> "framing as requested"
+                        else -> "chest-up framing"
+                    })
                     .append(if (activeArmPose) ", no phone in the shot.\n" else "; relaxed shoulders, no phone in the shot.\n")
+                if (directSelfie) append("Perspective: ").append(SELFIE_PERSPECTIVE_LABELLED).append(".\n")
             }
             PhotoCapture.CHARACTER_HOLDING_PHONE ->
                 append("Capture: CHARACTER_HOLDING_PHONE — a separate camera shows the character holding a phone; not a selfie.\n")
@@ -590,7 +683,7 @@ object PhotoPromptAssembler {
         val framingRepeatsCapture = spec.framing.lowercase().replace("phone photo", "").replace(",", "").trim() in setOf("", "selfie")
         val camera = listOfNotNull(
             spec.framing.trim().takeIf { it.isNotBlank() && !framingRepeatsCapture },
-            (if (widerSelfie) WIDER_SELFIE_VIEW else SELFIE_VIEW).takeIf { frontCamera },
+            (if (widerSelfie) WIDER_SELFIE_VIEW else SELFIE_VIEW).takeIf { frontCamera && selfieAngle.isBlank() },
         ).joinToString("; ")
         if (camera.isNotBlank()) append("Camera: ").append(camera).append(".\n")
 

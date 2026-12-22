@@ -8,6 +8,17 @@ import org.junit.Test
 class PhotoEvalScenesTest {
     private val scenes = PhotoEvalScenes.all
 
+    @Test fun theContinuitySeriesChangesOnlyTheRequestedDetails() {
+        val series = PhotoEvalScenes.continuity
+        assertEquals(4, series.map { it.id }.distinct().size)
+        for (field in listOf("location", "clothing", "lighting", "hair")) {
+            assertEquals(field, 1, series.map { it.brief.getString(field) }.distinct().size)
+        }
+        assertEquals("ANOTHER_ANGLE", series[1].brief.getString("shot_relation"))
+        assertEquals("one apple slice", series[2].brief.getString("held_objects"))
+        assertTrue(series.last().brief.getString("composition").contains("close portrait"))
+    }
+
     @Test fun eightEverydayScenesEachOnce() {
         assertEquals(8, scenes.size)
         assertEquals(scenes.size, scenes.map { it.id }.toSet().size)

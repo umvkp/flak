@@ -37,9 +37,30 @@ class PhotoExperimentTest {
         assertEquals(PhotoExperiment.Variant.CURRENT, PhotoExperiment.variant)
         val prompt = PhotoPromptAssembler.render(spec(false))
         assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
-        assertEquals(PhotoPromptAssembler.CORE_SKIN, PhotoPromptAssembler.SEEDREAM_SKIN)
+        assertTrue(prompt, prompt.contains(PhotoPromptAssembler.CORE_SKIN))
+        assertTrue(prompt, prompt.contains("subtle iPhone JPEG grain"))
         assertFalse(prompt, prompt.contains("freckle-free"))
         assertFalse(prompt, prompt.contains("even skin tone"))
+        for (freckles in listOf(false, true)) {
+            val shot = spec(freckles)
+            PhotoExperiment.variant = PhotoExperiment.Variant.CURRENT
+            val current = PhotoPromptAssembler.render(shot)
+            PhotoExperiment.variant = PhotoExperiment.Variant.ORIGINAL
+            val original = PhotoPromptAssembler.render(shot)
+            assertFalse("CURRENT and ORIGINAL captions must differ", current == original)
+            val activeSkin = if (freckles) PhotoPromptAssembler.SEEDREAM_SKIN_FRECKLED else PhotoPromptAssembler.SEEDREAM_SKIN
+            val legacySkin = if (freckles) PhotoPromptAssembler.ORIGINAL_SKIN_FRECKLED else PhotoPromptAssembler.ORIGINAL_SKIN
+            assertEquals(current.replace(activeSkin, legacySkin), original)
+        }
+    }
+
+    @Test fun originalRetainsLegacySkinAndPhoneCamera() {
+        PhotoExperiment.variant = PhotoExperiment.Variant.ORIGINAL
+        val text = PhotoPromptAssembler.render(spec(false))
+        assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_SKIN))
+        assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_CAMERA))
+        assertTrue(text.contains("subtle iPhone JPEG grain"))
+        assertFalse(text.contains("crisp subject detail"))
     }
 
     @Test fun theCoreArmSendsTheNewSkinAndKeepsHerFreckles() {

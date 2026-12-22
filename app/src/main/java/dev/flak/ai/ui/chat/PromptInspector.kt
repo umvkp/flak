@@ -61,6 +61,7 @@ data class PromptInspection(
     val checkFrames: List<List<String>> = emptyList(),
     /** PHOTO-QC-01: the frame kept (1 or 2) when the check had a second frame made; null when it did not. */
     val checkKept: Int? = null,
+    val qualityConfirmed: Boolean? = null,
 ) {
     /** The provider received exactly what the user wrote. */
     val unchanged get() = final.isBlank() || final.trim() == original.trim()
@@ -124,7 +125,7 @@ data class PromptInspection(
             val frames = check?.optJSONArray("verdicts")?.let { v -> (0 until v.length()).mapNotNull { v.optJSONObject(it) }.map(::checkDefects) }.orEmpty()
             val kept = check?.takeIf { it.optBoolean("regenerated") }?.optInt("kept")?.takeIf { it > 0 }
             return PromptInspection(original, a?.optString("mode")?.takeIf { it.isNotBlank() }, note, final, refs, sections, diagnostics, ownership, noteRes,
-                frames, kept)
+                frames, kept, check?.opt("qualityConfirmed") as? Boolean)
         }
 
         /** The defects a verdict names, as the check model wrote them; another face first, as «samePerson N/10». */
@@ -213,12 +214,16 @@ fun PromptInspectorPanel(inspection: PromptInspection, expanded: Boolean, onDism
             val faceCount = inspection.references.filterKeys { it.contains("FACE", ignoreCase = true) }.values.sum()
             Text(stringResource(R.string.chat_pi_faces, faceCount), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (inspection.checkFrames.isNotEmpty()) {
+            if (inspection.checkFrames.isNotEmpty() || inspection.qualityConfirmed == false) {
                 Label(stringResource(R.string.chat_pi_photo_check))
                 Column(Modifier.testTag("photo-check-verdicts"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     inspection.checkFrames.forEachIndexed { i, defects ->
                         Text(stringResource(R.string.chat_pi_photo_check_frame, i + 1, defects.joinToString("; ").ifBlank { stringResource(R.string.chat_pi_photo_check_clean) }),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    if (inspection.qualityConfirmed == false) {
+                        Text(stringResource(R.string.char_photo_unconfirmed), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     inspection.checkKept?.let { Text(stringResource(R.string.chat_pi_photo_check_kept, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }

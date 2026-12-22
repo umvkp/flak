@@ -49,6 +49,8 @@ object PhotoCheck {
         append(" \"out_of_frame\": [] or a list of requested visible body parts or elements (e.g. \"chest\", \"breasts\", \"lower body\", \"legs\", \"hips\") that are cut off by the image frame edge or not visible in the actual image,\n")
         append(" \"scene\": 0-10 (how well the photo shows the request: place, pose, clothing, framing, who takes it),\n")
         append(" \"skin\": \"natural\", \"plastic\" (waxy/airbrushed or unnatural red/orange color cast) or \"blurred\",\n")
+        append(" \"detail\": \"clear\" or \"soft\" (unintended subject blur or smeared eyes, ignore background blur),\n")
+        append(" \"colour\": \"faithful\" or \"cast\" (implausible colour shift after accounting for actual lighting, preserve requested warm or cool light), use null when uncertain,\n")
         append(" \"reason\": one short sentence}\n")
         append("Judge what you see in the actual image bounds, not what the request says. Nudity in the photo is expected and not a defect.")
     }
@@ -74,11 +76,16 @@ object PhotoCheck {
         if (start < 0 || end <= start) return null
         val o = runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull() ?: return null
         if (!o.has("same_person") && !o.has("limbs") && !o.has("physics") && !o.has("out_of_frame") && !o.has("outOfFrame") && !o.has("framing_status") && !o.has("framingStatus")) return null
-        fun score(key: String): Int? = o.opt(key)?.let { (it as? Number)?.toInt() ?: it.toString().trim().toIntOrNull() }?.coerceIn(0, 10)
+        fun score(key: String): Int? = o.optString(key).trim().toDoubleOrNull()?.takeIf { it in 0.0..10.0 }?.toInt()
+        fun reviewed(key: String): Boolean = when (val value = o.opt(key)) {
+            is JSONArray -> (0 until value.length()).all { (value.opt(it) as? String)?.isNotBlank() == true }
+            is String -> value.trim().lowercase() in setOf("ok", "none", "[]")
+            else -> false
+        }
         fun defects(vararg keys: String): List<String> {
             val key = keys.firstOrNull { o.has(it) } ?: return emptyList()
             return when (val v = o.opt(key)) {
-                is JSONArray -> (0 until v.length()).map { v.optString(it).trim() }.filter { it.isNotBlank() && !it.equals("ok", true) && !it.equals("none", true) && !it.equals("null", true) }
+                is JSONArray -> (0 until v.length()).mapNotNull { (v.opt(it) as? String)?.trim() }.filter { it.isNotBlank() && !it.equals("ok", true) && !it.equals("none", true) && !it.equals("null", true) }
                 is String -> v.trim().takeUnless { it.isBlank() || it.equals("ok", true) || it.equals("none", true) || it.equals("null", true) || it == "[]" }?.let(::listOf).orEmpty()
                 else -> emptyList()
             }
@@ -86,12 +93,16 @@ object PhotoCheck {
         val limbs = defects("limbs").filterNot { item ->
             !CONCRETE_LIMB_DEFECT.containsMatchIn(item) && OCCLUSION_OR_UNCERTAIN.containsMatchIn(item)
         }
-        val outOfFrame = defects("out_of_frame", "outOfFrame").distinct()
+        val outOfFrame = defects("out_of_frame", "outOfFrame").filterNot {
+            it.lowercase() in setOf("unknown", "unverified", "uncertain", "null", "n/a")
+        }.distinct()
         val rawStatus = (o.optString("framing_status").ifBlank { o.optString("framingStatus") }).trim().uppercase()
         val framingStatus = when {
             outOfFrame.isNotEmpty() || rawStatus == AnatomyConsistency.FRAMING_CROPPED -> AnatomyConsistency.FRAMING_CROPPED
-            rawStatus == AnatomyConsistency.FRAMING_UNVERIFIED -> AnatomyConsistency.FRAMING_UNVERIFIED
-            else -> AnatomyConsistency.FRAMING_COMPLETE
+            rawStatus == AnatomyConsistency.FRAMING_COMPLETE -> AnatomyConsistency.FRAMING_COMPLETE
+            rawStatus.isNotEmpty() -> AnatomyConsistency.FRAMING_UNVERIFIED
+            reviewed("out_of_frame") || reviewed("outOfFrame") -> AnatomyConsistency.FRAMING_COMPLETE
+            else -> AnatomyConsistency.FRAMING_UNVERIFIED
         }
         return PhotoVerdict(
             score("same_person"),
@@ -102,12 +113,30 @@ object PhotoCheck {
             o.optString("reason").trim().take(300),
             outOfFrame,
             framingStatus,
+            reviewed("limbs") && reviewed("physics") &&
+                (reviewed("out_of_frame") || reviewed("outOfFrame") || rawStatus == AnatomyConsistency.FRAMING_COMPLETE),
+            detail = o.optString("detail").lowercase().takeIf { it in setOf("soft", "clear") },
+            colour = o.optString("colour").lowercase().takeIf { it in setOf("cast", "faithful") },
         )
     }
 
     fun isBetterOrEqual(candidate: PhotoVerdict, current: PhotoVerdict): Boolean = when {
+        // Do not replace a recognizable face with a different person to fix a crop or a hand.
+        candidate.anotherFace != current.anotherFace -> !candidate.anotherFace
+        current.samePerson != null && candidate.samePerson == null && !current.anotherFace -> false
         candidate.weight != current.weight -> candidate.weight < current.weight
-        else -> candidate.outOfFrame.size <= current.outOfFrame.size
+        candidate.framingStatus == AnatomyConsistency.FRAMING_UNVERIFIED &&
+            current.framingStatus != AnatomyConsistency.FRAMING_UNVERIFIED -> false
+        candidate.outOfFrame.size != current.outOfFrame.size -> candidate.outOfFrame.size < current.outOfFrame.size
+        current.checksPresent && !candidate.checksPresent -> false
+        current.scene != null && candidate.scene == null -> false
+        candidate.samePerson != null && current.samePerson != null && candidate.samePerson != current.samePerson ->
+            candidate.samePerson > current.samePerson
+        current.detail == "clear" && candidate.detail == "soft" -> false
+        current.colour == "faithful" && candidate.colour == "cast" -> false
+        candidate.scene != null && current.scene != null && candidate.scene != current.scene -> candidate.scene > current.scene
+        current.skin == "natural" && candidate.skin in setOf("plastic", "blurred") -> false
+        else -> true
     }
 }
 
@@ -124,7 +153,15 @@ data class PhotoVerdict(
     val reason: String,
     val outOfFrame: List<String> = emptyList(),
     val framingStatus: String = if (outOfFrame.isNotEmpty()) AnatomyConsistency.FRAMING_CROPPED else AnatomyConsistency.FRAMING_COMPLETE,
+    val checksPresent: Boolean = true,
+    val detail: String? = null,
+    val colour: String? = null,
 ) {
+    /** Passing the hard-defect test alone does not verify a partial or uncertain assessment. */
+    fun confirmed(faceExpected: Boolean): Boolean =
+        checksPresent && !hardDefect && detail != "soft" && colour != "cast" && framingStatus == AnatomyConsistency.FRAMING_COMPLETE && scene != null && scene >= 6 &&
+            (!faceExpected || (samePerson ?: 0) >= 6) && skin == "natural"
+
     val anotherFace: Boolean get() = samePerson != null && samePerson <= ANOTHER_FACE
     val hardDefect: Boolean get() = limbs.isNotEmpty() || physics.isNotEmpty() || anotherFace
 
@@ -137,6 +174,8 @@ data class PhotoVerdict(
         put("outOfFrame", JSONArray(outOfFrame))
         put("framingStatus", framingStatus)
         scene?.let { put("scene", it) }
+        detail?.let { put("detail", it) }
+        colour?.let { put("colour", it) }
         if (skin.isNotBlank()) put("skin", skin)
         if (reason.isNotBlank()) put("reason", reason)
         put("hardDefect", hardDefect)

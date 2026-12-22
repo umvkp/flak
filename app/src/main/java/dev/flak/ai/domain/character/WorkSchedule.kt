@@ -50,6 +50,21 @@ data class WorkSchedule(
         Kind.ROTATION -> dayOfCycle(date)?.let { it < on } == true
     }
 
+    /** End is exclusive. After midnight the shift belongs to the previous workday. */
+    fun workingAt(now: ZonedDateTime): Boolean = shiftStart(now) != null
+
+    internal fun shiftStart(now: ZonedDateTime): ZonedDateTime? {
+        val (begin, end) = hours ?: return null
+        val day = now.toLocalDate()
+        val time = now.toLocalTime()
+        val started = when {
+            overnight && time < end -> day.minusDays(1)
+            time >= begin && (overnight || time < end) -> day
+            else -> return null
+        }
+        return started.takeIf(::isWorkday)?.atTime(begin)?.atZone(now.zone)
+    }
+
     /** The 0-based day of a rotation's cycle; before [start] the cycle runs backwards. */
     private fun dayOfCycle(date: LocalDate): Int? {
         val first = start ?: return null

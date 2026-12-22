@@ -2,6 +2,7 @@ package dev.flak.ai.domain.character
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Rect
 import java.io.File
 
@@ -125,7 +126,7 @@ object IdentityImage {
         val path = value.substringAfter('|')
         val source = File(path)
         if (!source.isFile) return value
-        val out = File(File(cacheDir, "identity").apply { mkdirs() }, "${source.nameWithoutExtension}$MARK${if (head) "head-" else ""}${source.length()}-${source.lastModified()}.png")
+        val out = File(File(cacheDir, "identity").apply { mkdirs() }, "${source.nameWithoutExtension}$MARK${if (head) "head-" else ""}native-${dev.flak.ai.network.ImageInput.cacheKey(source)}.png")
         if (out.isFile && out.length() > 0) return "image/png|${out.absolutePath}"
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(path, it) }
@@ -140,29 +141,24 @@ object IdentityImage {
             // Never decode huge images at full resolution blindly: an OutOfMemoryError would fall back to sending the
             // uncropped torso/room as "1: face". Decode within a safe ceiling and fall back to smaller samples / `small`.
             val cropSample = if (maxDim <= 3072) 1 else Integer.highestOneBit((maxDim / 2048).coerceAtLeast(1))
-            var target = when {
+            val target = when {
                 cropSample == sample -> small
                 else -> decodeTurned(source, cropSample)
                     ?: decodeTurned(source, (cropSample * 2).coerceAtMost(sample))
                     ?: small
             }
-            var scale = target.width.toFloat() / small.width
-            var rect = (if (head) headRegion(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)) else region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)))
-            if (rect != null && cropSample > 1 && minOf(rect.width(), rect.height()) < MIN_TINY_CROP) {
-                val native = decodeTurned(source, 1)
-                if (native != null) {
-                    if (target !== small) target.recycle()
-                    target = native
-                    scale = target.width.toFloat() / small.width
-                    rect = (if (head) headRegion(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)) else region(target.width, target.height, Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)))
-                }
-            }
+            val scale = target.width.toFloat() / small.width
+            val detected = Face(face.midX * scale, face.midY * scale, face.eyesDistance * scale)
+            val rect = if (head) headRegion(target.width, target.height, detected) else region(target.width, target.height, detected)
             if (rect == null) {
                 if (target !== small) target.recycle()
                 small.recycle()
                 return value
             }
-            val rawCrop = Bitmap.createBitmap(target, rect.left, rect.top, rect.width(), rect.height())
+            // The detector only needs a preview. Recover real pixels before considering interpolation.
+            val native = if (maxOf(target.width, target.height) < maxDim && maxOf(rect.width(), rect.height()) < 1536)
+                nativeCrop(source, target, rect) else null
+            val rawCrop = native ?: Bitmap.createBitmap(target, rect.left, rect.top, rect.width(), rect.height())
             if (target !== small) target.recycle()
             small.recycle()
             val crop = scalePreparedFaceCrop(rawCrop)
@@ -179,6 +175,20 @@ object IdentityImage {
             "image/png|${out.absolutePath}"
         }.getOrDefault(value)
     }
+
+    /** ImageDecoder applies EXIF before cropping. Keep the preview on unsupported files or oversized regions. */
+    private fun nativeCrop(source: File, preview: Bitmap, rect: Rect): Bitmap? = runCatching {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+            val x = info.size.width.toDouble() / preview.width
+            val y = info.size.height.toDouble() / preview.height
+            require(kotlin.math.abs(x / y - 1.0) < 0.02)
+            val area = Rect((rect.left * x).toInt(), (rect.top * y).toInt(),
+                (rect.right * x).toInt(), (rect.bottom * y).toInt())
+            require(maxOf(area.width(), area.height()) <= 2048)
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setCrop(area)
+        }
+    }.getOrNull()
 
     /** Decodes [source] at [sampleSize] and rotates it upright by EXIF, catching OOM so callers can step down safely. */
     private fun decodeTurned(source: File, sampleSize: Int): Bitmap? = try {
@@ -197,6 +207,7 @@ object IdentityImage {
 
     private val fileStatSha = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val faceSeen = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val faceDetail = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val faceEyePx = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     private fun contentKey(file: File): String {
@@ -231,6 +242,7 @@ object IdentityImage {
         fileStatSha.clear()
         faceSeen.clear()
         faceEyePx.clear()
+        faceDetail.clear()
     }
 
     /**
@@ -257,6 +269,11 @@ object IdentityImage {
         return faceEyePx[key] ?: 0
     }
 
+    fun selectionScore(path: String): Int {
+        val native = faceScore(path)
+        return if (native == 0) 0 else faceDetail[contentKey(File(path))] ?: native
+    }
+
     private fun probeFace(file: File, key: String, allowCustomFaceCheck: Boolean): Boolean? {
         val result = runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(file.absolutePath, it) }
@@ -273,7 +290,12 @@ object IdentityImage {
                     val scale = maxOf(bounds.outWidth, bounds.outHeight).toFloat() / maxOf(small.width, small.height).coerceAtLeast(1)
                     val detected = detector(small)
                     if (detected != null && isUsableDetection(android.media.FaceDetector.Face.CONFIDENCE_THRESHOLD, detected.eyesDistance, scale)) {
-                        true to Math.round(detected.eyesDistance * scale).coerceAtLeast(1)
+                        val native = Math.round(detected.eyesDistance * scale).coerceAtLeast(1)
+                        faceDetail[key] = runCatching {
+                            FaceDetail.score(native, detected.midX, detected.midY, detected.eyesDistance,
+                                small.width, small.height, small::getPixel)
+                        }.getOrDefault(native)
+                        true to native
                     } else {
                         false to 0
                     }

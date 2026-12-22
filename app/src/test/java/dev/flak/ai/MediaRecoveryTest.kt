@@ -317,6 +317,47 @@ class MediaRecoveryTest {
         assertTrue("the brief keeps the photographer out of the frame", brief.contains("the one who takes it is behind the camera and never also in others_in_frame"))
     }
 
+    @Test fun rearViewDoesNotAskForEyeContact() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"FULL_BODY","location":"kitchen","clothing":"blue sweater and jeans","posture":"standing by the counter, looking back over her shoulder","composition":"full length from behind, face turned back over her shoulder","face_in_frame":true,"emotional":"direct eye contact","taken_by":"USER"}"""
+        assertEquals("Completed", send(c, "Покажи фото ззаду на кухні").status)
+        val prompt = imageBodies().single().getString("prompt")
+        assertTrue(prompt, prompt.contains("head aligned with shoulders"))
+        assertTrue(prompt, prompt.contains("standing by the counter"))
+        assertFalse(prompt, prompt.contains("direct eye contact") || prompt.contains("over her shoulder"))
+    }
+
+    @Test fun singleShirtDoesNotInheritAnotherShirtFromTheBrief() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"kitchen","clothing":"white t-shirt over a red tee ZXQ-EXTRA","composition":"waist up"}"""
+        assertEquals("Completed", send(c, "Скинь фото в білій футболці на кухні").status)
+        val prompt = imageBodies().single().getString("prompt")
+        assertTrue(prompt, prompt.contains("white t-shirt", ignoreCase = true))
+        assertFalse(prompt, prompt.contains("ZXQ-EXTRA"))
+    }
+
+    @Test fun cameraOnlyTurnCannotReplaceTheLocationClothesOrProp() {
+        val c = chat()
+        refuse = false
+        decision = { body -> JSONObject().put("action", "GENERATE_NEW").put("depicts", "CHARACTER").put("user_quote", latestUserTurn(body)) }
+        briefAnswer = """{"photo_type":"PORTRAIT","location":"kitchen ZXQ-HOME","clothing":"blue sweater ZXQ-BLUE","held_objects":"red apple ZXQ-APPLE","activity":"looking at the apple","posture":"standing","composition":"waist up"}"""
+        assertEquals("Completed", send(c, "Марино, покажи фото на кухні з яблуком").status)
+        val first = imageBodies().last().getString("prompt")
+        briefAnswer = """{"photo_type":"PORTRAIT","shot_relation":"ANOTHER_ANGLE","wardrobe_relation":"CHANGE","location":"station ZXQ-STATION","clothing":"black jacket ZXQ-JACKET","held_objects":"coffee ZXQ-CUP","composition":"waist up side view"}"""
+        assertEquals("Completed", send(c, "Покажи з іншого боку").status)
+        assertEquals(2, imageBodies().size)
+        val next = imageBodies().last().getString("prompt")
+        for (detail in listOf("ZXQ-HOME", "ZXQ-BLUE", "ZXQ-APPLE")) {
+            assertTrue(first, first.contains(detail))
+            assertTrue(next, next.contains(detail))
+        }
+        for (invented in listOf("ZXQ-STATION", "ZXQ-JACKET", "ZXQ-CUP")) assertFalse(next, next.contains(invented))
+    }
+
     @Test fun theOneWhoTakesThePhotoIsNeverAlsoInIt() {
         val cast = dev.flak.ai.domain.character.PhotoCast.from(JSONObject("""{"others_in_frame":"Олег behind her, out of focus, washing her back with a sponge","taken_by":"OTHER","taken_by_who":"Олег"}"""))!!
         assertEquals("the taker is behind the camera", "", cast.others)

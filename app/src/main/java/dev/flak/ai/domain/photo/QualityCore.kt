@@ -13,7 +13,11 @@ object QualityCore {
     val TEXTS: List<String> = listOf(
         PhotoPromptAssembler.SEEDREAM_SKIN,
         PhotoPromptAssembler.SEEDREAM_SKIN_FRECKLED,
+        PhotoPromptAssembler.ORIGINAL_SKIN,
+        PhotoPromptAssembler.ORIGINAL_SKIN_FRECKLED,
         PhotoPromptAssembler.SEEDREAM_CAMERA,
+        PhotoPromptAssembler.FACE_CAMERA,
+        PhotoPromptAssembler.ORIGINAL_CAMERA,
         PhotoPromptAssembler.CORE_SKIN,
         PhotoPromptAssembler.CORE_SKIN_FRECKLED,
     ).sortedByDescending { it.length }

@@ -63,6 +63,20 @@ class QualityCoreTest {
         assertTrue(sent, sent.length <= 900)
     }
 
+    @Test fun tightPortraitBudgetKeepsThePersonFramingAndRequestedExpressionTogether() {
+        val prompt = "${PhotoPromptAssembler.REFERENCE_BINDING} Candid iPhone front-camera selfie of Ann, blue sweater; " +
+            "unedited iPhone front-camera shot at arm's length, phone just outside the frame, " +
+            "${PhotoPromptAssembler.SEEDREAM_SKIN}; ${PhotoPromptAssembler.FACE_CAMERA}.\n" +
+            "Framing: slightly from above.\nAsked for: side light from a window.\nExpression: small smile."
+        val info = ModelInfo.parse(JSONObject().put("id", "vendor/seedream-test"))
+        val sent = ImagePromptBudget.prepare(prompt, info, ceilingOverride = prompt.length - 10, identityReferenceAvailable = true)
+        for (detail in listOf("same person", "blue sweater", "slightly from above", "side light from a window", "small smile",
+            "natural close-focus on the eyes", "authentic unretouched skin")) assertTrue(sent, sent.contains(detail))
+        assertTrue(QualityCore.kept(prompt, sent))
+        val failed = runCatching { ImagePromptBudget.prepare(prompt, info, ceilingOverride = 600, identityReferenceAvailable = true) }
+        assertTrue(failed.exceptionOrNull() is PromptTooLong)
+    }
+
     @Test fun aPromptThatFitsIsSentAsItIs() {
         val prompt = seedream(Random(1), freckles = false)
         assertEquals(prompt, ImagePromptBudget.prepare(prompt, ModelInfo.parse(JSONObject().put("id", "vendor/model").put("max_prompt_length", 20000))))

@@ -100,4 +100,18 @@ class PoseEngineTest {
                 close !in setOf(Family.SITTING_FLOOR, Family.KNEELING, Family.LYING_FRONT, Family.WALKING))
         }
     }
+
+    @Test fun everydayActionsAndMediumFramesArePreserved() {
+        for (action in listOf("sipping coffee", "reading a book", "working at her desk", "taking a selfie")) {
+            assertNull("preserves $action", PoseEngine.vary("sitting on the sofa", action, "living room", false, listOf(Family.SITTING)))
+        }
+        val random = Random(123)
+        repeat(300) {
+            for (comp in listOf("waist-up portrait", "medium shot in the living room")) {
+                val next = PoseEngine.vary("standing", "smiling", "her bedroom", false, listOf(Family.STANDING), random, composition = comp)
+                assertTrue("$comp never gets wide pose: $next",
+                    next !in setOf(Family.SITTING_FLOOR, Family.KNEELING, Family.LYING_FRONT, Family.WALKING))
+            }
+        }
+    }
 }

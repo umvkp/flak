@@ -85,6 +85,8 @@ object AnatomyConsistency {
         val cleaned = verdict.outOfFrame.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         return if (cleaned.isNotEmpty() || verdict.framingStatus == FRAMING_CROPPED) {
             FramingAssessment(FRAMING_CROPPED, cleaned, shouldOfferWiderFraming = cleaned.isNotEmpty())
+        } else if (verdict.framingStatus != FRAMING_COMPLETE) {
+            FramingAssessment(FRAMING_UNVERIFIED, emptyList(), false)
         } else {
             FramingAssessment(FRAMING_COMPLETE, emptyList(), false)
         }

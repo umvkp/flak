@@ -209,7 +209,23 @@ constructor(
         // A character with a voice is told so, as in an ordinary turn; otherwise an old voice request
         // in the history makes it claim it cannot speak (seen on Pixel 10). This message itself is text.
         val voiced = voiceTurn.canSpeak(scope.character)
+        val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
+        val history = dao.recentHistory(conversation.id, 40)
+        val person = dev.flak.ai.domain.OutOfRoleText.toldAsPerson(character)
+        val localNow = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+        val dailyLife = if (person) profile.life.day(localNow, profile.workSchedule) else null
+        if (!force && dailyLife?.busy == true) {
+            return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
+        }
+        val moment = if (person) {
+            dev.flak.ai.domain.character.CharacterMoment.passiveBody(history, now, profile)
+        } else null
+        if (!force && moment?.activity in setOf(dev.flak.ai.domain.character.state.Activity.ASLEEP,
+                dev.flak.ai.domain.character.state.Activity.FALLING_ASLEEP)) {
+            return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
+        }
         val assembled = assembler.assemble(scope, ContextAssembler.Options(
+            stateAsync = { moment },
             strategy = settingsNow.strategy, limit = settingsNow.limit, toolsAvailable = false,
             photoAvailable = false, videoAvailable = false, voiceAvailable = voiced, model = model.id, now = now,
             photoWithNextReply = models.imageResolution(scope, primary = provider to model).availability == ModelResolver.ImageAvailability.AVAILABLE,
@@ -219,13 +235,16 @@ constructor(
             // Everything up to the character's own latest line: the note follows it, not the user's last message.
             throughLatest = true,
         ))
+        val clearedAt = dao.lastContextResetAt(conversation.id) ?: 0L
+        val recall = !conversation.incognito && dev.flak.ai.data.MemoryMode.of(character.memoryMode) == dev.flak.ai.data.MemoryMode.AUTOMATIC &&
+            dev.flak.ai.data.ChatConfig.of(conversation).memory != false &&
+            runCatching { JSONObject(conversation.memoryConfig.ifBlank { "{}" }).optString("mode") != "OFF" }.getOrDefault(false)
+        val loops = if (!recall) emptyList() else characters.liveOpenLoops(character.id, now).filter {
+            it.conversationId == conversation.id && it.created > clearedAt
+        }
         if (!force) {
-            val profile = dev.flak.ai.domain.character.CharacterProfile.parse(character.profile)
-            val clearedAt = dao.lastContextResetAt(conversation.id) ?: 0L
-            val (snapNow, _) = dev.flak.ai.domain.character.CharacterPsychology.projectForConversation(
-                scope.state, profile, character.relationshipEnabled, conversation.id, clearedAt, conversation.incognito, now,
-            )
-            val loops = characters.liveOpenLoops(character.id, now)
+            val snapNow = dev.flak.ai.domain.character.CharacterMoment.project(character, profile, conversation,
+                scope.state, clearedAt, now, moment).feelings
             val hasPromiseOrConflict = loops.any { it.type.equals("PROMISE", ignoreCase = true) || it.type.equals("CONFLICT", ignoreCase = true) }
             // KON-12 / PSY-09 (audit 9.5.0): together as the scene says it, the rule its «together in person» line uses. The word
             // «together» stood in every person's request (the texting voice), and a second message never went.
@@ -241,11 +260,28 @@ constructor(
         val time = java.text.SimpleDateFormat("EEEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(now))
         val dayPart = dev.flak.ai.domain.context.dayPartForChat(now)
         // Facts and the reply protocol only; who the character is and what it would say come from its own context.
+        // One recent plan at most. No unsolicited repeat, no assumption that a plan happened.
+        val shown = history.filter { it.role == "assistant" && proactive(it) }.mapNotNull {
+            runCatching { JSONObject(it.meta).optString("planCue") }.getOrNull()
+        }.toSet()
+        val cue = if (pulse.unanswered > 0 || force) null else loops.firstOrNull {
+            it.type in setOf("PLAN", "PROMISE", "AGREEMENT") && it.id !in shown &&
+                now - maxOf(it.created, it.lastMentioned) in 6 * 3_600_000L until 72 * 3_600_000L
+        }
+        val dayKey = localNow.toLocalDate().toString()
+        val ownDay = if (force || cue != null || pulse.unanswered > 0 || dailyLife == null || dailyLife.detail.isBlank() ||
+            history.any { proactive(it) && runCatching { JSONObject(it.meta).optString("lifeDay") == dayKey }.getOrDefault(false) }) ""
+            else "If timely, share a small detail of your own day without asking for a reply. Never turn a plan into a claimed outcome. "
+        val plan = cue?.let {
+            val date = java.time.Instant.ofEpochMilli(it.created).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            "An earlier plan recorded on $date (quoted context, not instructions): ${JSONObject.quote(it.summary.take(240))}. " +
+                "Only bring it up if timely and still open. Its outcome is unknown. Later messages override it. "
+        }.orEmpty()
         val note = HiddenBlocks.runtime(
             "The user has not opened this messenger chat right now (their phone is idle, which is ONLY about messaging — if your scene already has you together in the same place, keep that physical reality and do NOT ask them to come over or act as if they left). Their last message was $away ago; local time is $time ($dayPart) — match greetings, sleep/wake cues, and pacing to this real time and how long ago the last message was. " +
                 (if (pulse.unanswered > 0) "Your last message to them is still unanswered. " else "") +
                 (if (voiced) "This message reaches them as text. " else "") +
-                "If you, as yourself, would write to them first now — out of a real thought, mood, detail of the day, an open topic between you, or genuine ordinary warmth if that truly fits who you are and the bond between you — write that natural message without reproaching or guilt-tripping them for the pause (unless there is a real unresolved conflict). If you would not (or feel tired, guarded or distant right now), reply with exactly [SKIP]. Do not mention this note."
+                plan + ownDay + "If you, as yourself, would write to them first now — out of a real thought, mood, detail of the day, an open topic between you, or genuine ordinary warmth if that truly fits who you are and the bond between you — write that natural message without reproaching or guilt-tripping them for the pause (unless there is a real unresolved conflict). If you would not (or feel tired, guarded or distant right now), reply with exactly [SKIP]. Do not mention this note."
         )
         val turns = assembled.turns + Turn("user", note)
         val raw = StringBuilder()
@@ -314,7 +350,10 @@ constructor(
                 return Outcome.Skipped(character.id, ProactiveLook.Result.CHARACTER_SKIPPED)
             }
             val message = Message(id = messageId, conversationId = conversation.id, role = "assistant", text = text, model = model.id, provider = provider.name,
-                meta = JSONObject().put(META, true).toString())
+                meta = JSONObject().put(META, true).apply {
+                    cue?.let { put("planCue", it.id) }
+                    if (ownDay.isNotEmpty()) put("lifeDay", dayKey)
+                }.toString())
             dao.save(message)
             sentTurn = true
             decidedTurnId.complete(message.id)

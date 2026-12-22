@@ -668,7 +668,8 @@ class ImageRoutingTest {
         val second = send(c, "ще одне селфі, але у білій футболці")
         assertEquals("Completed", second.status)
         val payload = imageBodies().last().getString("prompt")
-        assertTrue("the payload must ask for the requested outfit: $payload", payload.contains("white tank top"))
+        // The mock brief mistakes a T-shirt for a tank top. The explicit Ukrainian garment wins.
+        assertTrue("the payload must ask for the requested outfit: $payload", payload.contains("white t-shirt", ignoreCase = true))
         assertFalse("the previous outfit must not also be required: $payload", payload.contains("red dress"))
     }
 

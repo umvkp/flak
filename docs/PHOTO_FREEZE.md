@@ -48,3 +48,5 @@ A failing fingerprint is never fixed by copying the new value without permission
 | Date | ID | Owner's words | Change |
 | --- | --- | --- | --- |
 | 2026-12-10 | IMG-175 | «на фото у вікні просто темрява а має бути зовнішній світ якийсь» | At night and before dawn the brief is told that a window in frame shows the real view outside (lit windows across, streetlights, city lights, a faint reflection), never a black pane. Daytime text unchanged. |
+| 2026-12-21 | PHOTO-BETA3 | «поверни той варіант який я вибрав у сліпому тестуванні» | Seedream compact skin and freckle text restored from 83df79de. Local verification only. The original camera wording remains available in the original evaluation arm. |
+| 2026-12-21 | PHOTO-BETA3-DETAIL | «особливу увагу приділи схожості з референсами, чіткості і кольорам» | Use face detail in automatic ranking, identify style-only inputs separately, remove forced grain and presumed warm lamps, request faithful colour. Existing crop geometry retained. |

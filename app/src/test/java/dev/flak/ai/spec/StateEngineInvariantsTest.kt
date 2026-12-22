@@ -123,12 +123,18 @@ class StateEngineInvariantsTest {
         assertTrue("someone goes to sleep in the day", engine.mayWishGoodNight(engine.start(at(10)), Signals(goingToSleep = true)))
     }
 
-    @Test fun invS11_aHurtLastsAtMostFourDaysAndARepairClosesIt() {
+    @Test fun invS11_aHurtLastsAtMostFourDaysAndARepairSoftensIt() {
         val hurt = engine.step(engine.start(at(18)), Signals(conflict = 3), at(18, 1))
         assertTrue(hurt.hurt > 0)
         assertTrue("3 days later", engine.advance(hurt, at(18, 1, day = 13)).hurt > 0)
         assertEquals("4 days and an hour later", 0.0, engine.advance(hurt, at(19, 2, day = 14)).hurt, 0.0)
-        assertEquals("a repair closes it at once", 0.0, engine.step(hurt, Signals(repair = true), at(18, 30)).hurt, 0.0)
+        val repair = engine.step(hurt, Signals(repair = true), at(18, 30))
+        assertTrue(repair.hurt > 0 && repair.hurt < hurt.hurt)
+        val repeated = engine.step(repair, Signals(repair = true), at(18, 40))
+        assertEquals(repair.recoveringUntil, repeated.recoveringUntil)
+        assertEquals(0.0, engine.advance(repeated, at(9, day = 11)).hurt, 0.0)
+        val relapse = engine.step(repair, Signals(conflict = 3), at(19))
+        assertTrue(engine.advance(relapse, at(9, day = 11)).hurt > 0)
     }
 
     @Test fun invS12_factsAreShortAndNeverOrders() {
@@ -159,5 +165,110 @@ class StateEngineInvariantsTest {
         val warm = engine.step(engine.start(at(12)), Signals(tenderness = 1), at(12, 5))
         assertEquals(Phase.NONE, warm.phase)
         assertEquals(0.0, warm.arousal, 0.0)
+    }
+
+    @Test fun aLongPauseFinishesEveryElapsedPhaseWithoutExtraMessages() {
+        val peak = engine.start(at(22)).copy(phase = Phase.PEAK, arousal = 1.0, intimateSince = at(21))
+        val rest = engine.advance(peak, at(22, 10))
+        assertEquals(Phase.REFRACTORY, rest.phase)
+        assertEquals(at(22, 10), rest.phaseSince)
+        val morning = engine.advance(peak, at(9, day = 11))
+        assertEquals(Phase.NONE, morning.phase)
+        assertEquals(0L, morning.intimateSince)
+        assertEquals(at(22, 55), morning.phaseSince)
+        assertEquals(morning.phaseSince, engine.advance(rest, morning.now).phaseSince)
+    }
+
+    @Test fun aBoundaryOverridesConflictingSignalsOnTheSameTurn() {
+        val turn = dev.flak.ai.domain.character.state.StateTurn
+        listOf("Стоп!", "Зупинись, досить", "Прекрати.", "Please stop.").forEach { assertTrue(it, turn.explicitStop(it)) }
+        listOf("не зупинись", "don't stop", "Вона сказала стоп", "stop motion").forEach { assertFalse(it, turn.explicitStop(it)) }
+        val signals = requireNotNull(turn.parse("SIGNALS: stop=yes initiative=3 conflict=2"))
+        val s = engine.step(engine.start(at(21)).copy(phase = Phase.INTIMATE, intimateSince = at(21), arousal = 0.8), signals, at(21, 1))
+        assertEquals(Phase.NONE, s.phase)
+        assertEquals(0.0, s.arousal, 0.0)
+        assertEquals(0L, s.intimateSince)
+        assertTrue(s.hurt > 0)
+    }
+
+    @Test fun nightShiftSpansMidnightAndPassiveReadsDoNotWakeAnyone() {
+        val turn = dev.flak.ai.domain.character.state.StateTurn
+        val zone = turn.engine.config.zone
+        fun local(day: Int, hour: Int) = LocalDateTime.of(2026, 12, day, hour, 0).atZone(zone)
+        val shift = dev.flak.ai.domain.character.WorkSchedule(
+            kind = dev.flak.ai.domain.character.WorkSchedule.Kind.WEEKLY, days = setOf(local(10, 20).dayOfWeek.value),
+            from = java.time.LocalTime.of(20, 0), to = java.time.LocalTime.of(6, 0))
+        assertTrue(shift.workingAt(local(10, 20)))
+        assertTrue(shift.workingAt(local(11, 3)))
+        assertFalse(shift.workingAt(local(11, 6)))
+        assertFalse(shift.workingAt(local(10, 3)))
+        val before = turn.engine.start(local(10, 22).toInstant().toEpochMilli())
+        val saved = dev.flak.ai.domain.character.state.EngineStateCodec.encode(before)
+        val now = local(11, 3).toInstant().toEpochMilli()
+        assertEquals(Activity.ASLEEP, turn.project(saved, now, dev.flak.ai.domain.character.WorkSchedule())?.activity)
+        val working = turn.project(saved, now, shift)!!
+        assertEquals(Activity.AWAKE, working.activity)
+        assertTrue(working.sleepPressure >= before.sleepPressure)
+        assertEquals(working.sleepPressure, turn.step(saved, null, now, schedule = shift).sleepPressure, 0.00001)
+        assertEquals(Activity.AWAKE, turn.step(saved, null, now, schedule = shift).activity)
+        assertEquals(Activity.WAKING, turn.step(saved, null, now).activity)
+    }
+
+    @Test fun photoExpressionFollowsTheSameEmotionalRecovery() {
+        val expression = dev.flak.ai.domain.character.state.PhotoEmotion
+        val s = engine.start(at(10))
+        val hurt = engine.step(s, Signals(conflict = 3), at(10, 1))
+        val repair = engine.step(hurt, Signals(repair = true), at(10, 2))
+        assertEquals("", expression.describe(s, 0.6, 0.0, 0.5))
+        assertTrue(expression.describe(hurt, 0.8, 0.0, 0.9).contains("restrained"))
+        assertTrue(expression.describe(repair, 0.8, 0.0, 0.9).contains("softening"))
+        assertTrue(expression.describe(engine.advance(repair, at(17)), 0.8, 0.0, 0.9).contains("animated"))
+    }
+
+    @Test fun personalityChangesRecoveryAndVoiceWithoutOverridingEvents() {
+        val turn = dev.flak.ai.domain.character.state.StateTurn
+        val stored = dev.flak.ai.domain.character.state.EngineStateCodec.encode(engine.start(at(9)).copy(hurt = 0.8, hurtSince = at(9)))
+        fun repair(style: String) = turn.step(stored, Signals(repair = true), at(10), conflictStyle = style)
+        val quick = repair("quick_repair")
+        val slow = repair("withdraw")
+        assertTrue(quick.recoveringUntil > at(10) && quick.recoveringUntil < slow.recoveringUntil)
+        assertTrue(turn.voice(slow, "withdraw", "teasing").contains("space"))
+        assertFalse(turn.voice(slow, "direct", "teasing").contains("teasing"))
+        assertEquals("", turn.voice(engine.start(at(10)), "direct", ""))
+    }
+
+    @Test fun lifePlansRollOverLocallyWithoutPublishingSocialDetailsToPhotos() {
+        val life = dev.flak.ai.domain.character.CharacterLife(
+            people = "Friend Sofia", plans = "2026-12-10 studio visit\n2026-12-11 coffee\n2027-01-10 trip",
+            places = "green kitchen", wardrobe = "grey hoodie")
+        assertEquals(life, dev.flak.ai.domain.character.CharacterLife.parse(life.json()))
+        assertFalse(life.invalidPlans())
+        assertTrue(life.copy(plans = "2026-02-31 impossible").invalidPlans())
+        val day = LocalDateTime.of(2026, 12, 10, 23, 59).atZone(cfg.zone)
+        assertTrue(life.context(day).contains("tomorrow — coffee"))
+        assertTrue(life.context(day.plusMinutes(1)).contains("yesterday, outcome unknown — studio visit"))
+        assertFalse(life.context(day.plusDays(2)).contains("studio visit"))
+        assertFalse(life.context(day).contains("trip"))
+        assertTrue(life.visuals().contains("green kitchen"))
+        assertFalse(life.visuals().contains("Sofia") || life.visuals().contains("coffee"))
+        assertEquals("", dev.flak.ai.domain.character.CharacterLife().context(day))
+    }
+
+    @Test fun extraStateCallsFollowTheSelectedCostMode() {
+        val turn = dev.flak.ai.domain.character.state.StateTurn
+        val now = at(12)
+        val hurt = dev.flak.ai.domain.character.state.EngineStateCodec.encode(engine.start(now).copy(hurt = 0.6, hurtSince = now))
+        val smallTalk = listOf("Що вечерятимеш?")
+        assertTrue(turn.needsReading("detailed", smallTalk, null, now, false))
+        assertFalse(turn.needsReading("", smallTalk, null, now, false))
+        assertTrue(turn.needsReading("", smallTalk, hurt, now, false))
+        assertFalse(turn.needsReading("economy", smallTalk, hurt, now, false))
+        assertTrue(turn.needsReading("economy", listOf("Вибач"), hurt, now, false))
+        assertTrue(turn.needsReading("economy", smallTalk, hurt, now, true))
+    }
+
+    @Test fun ordinaryAffectionNeverStartsFlirting() {
+        val warm = chat(engine.start(at(12)), 6, min) { Signals(tenderness = 3) }
+        assertTrue(warm.all { it.phase == Phase.NONE && it.arousal == 0.0 && it.lastStimulusAt == 0L })
     }
 }

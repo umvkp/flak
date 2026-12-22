@@ -96,7 +96,9 @@ class ModelSwitchContextTest {
         val ask = Message(conversationId = chat.id, role = "user", text = "Покажи фото", created = 10)
         val answer = Message(conversationId = chat.id, role = "assistant", images = JSONArray().put("image/png|${imageFile.absolutePath}").toString(), created = 11)
         dao.save(ask); dao.save(answer)
-        val snapshot = VisualSnapshot(conversationId = chat.id, messageId = answer.id, requestMessageId = ask.id, intent = "CHARACTER_PHOTO", characterId = character.id,
+        // Simulate a wall clock correction after the photo. The user's later edit still wins.
+        val snapshot = VisualSnapshot(conversationId = chat.id, messageId = answer.id, requestMessageId = ask.id,
+            created = System.currentTimeMillis() + 10_000L, intent = "CHARACTER_PHOTO", characterId = character.id,
             context = VisualScene(location = "bedroom", clothing = "wool sweater").toJson().toString(), images = JSONArray().put(image.id).toString())
         visual.save(snapshot)
         visual.save(VisualState(conversationId = chat.id, characterId = character.id, activeImage = "image/png|${imageFile.absolutePath}", activeSnapshotId = snapshot.id,
