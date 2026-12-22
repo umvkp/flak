@@ -31,11 +31,11 @@ internal object NeckReach {
             "back\\s+(at|toward|towards)\\s+the\\s+(lens|camera|viewer)|face\\s+turned\\s+(back|toward|towards)\\s+the\\s+(lens|camera))",
     )
 
-    private val rearRequest = Regex("""(?i)(?<![\p{L}])(?:ззаду|сзади|зі? спини|со спины|спиною|спиной|rear view|from behind|сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
-    private val buttocksRequest = Regex("""(?i)(?<![\p{L}])(?:сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
-    private val frontalOverride = Regex("""(?i)(?:спереду|спереди|груд|цицьк|живіт|from\s+the\s+front|frontal)""")
-    private val lightFromBehind = Regex("""(?i)(?:світл\p{L}*|свет\p{L}*|light\w*)\s+(?:ззаду|сзади|from\s+behind)""")
-    private val profileRequest = Regex("""(?i)(?:озирн|оберни|оглян|через плече|через плечо|обернись|лице|обличч|профіл|профил|look back|over (?:your |the )?shoulder|profile)""")
+    private val rearRequest = Regex("""(?iu)(?<![\p{L}])(?:ззаду|сзади|зі? спини|со спины|спиною|спиной|rear view|from behind|сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|ой|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
+    private val buttocksRequest = Regex("""(?iu)(?<![\p{L}])(?:сідниц\p{L}*|ягодиц\p{L}*|поп(?:а|у|и|і|ою|ой|е|к\p{L}*|очк\p{L}*|ц[ію])|задок|задниц\p{L}*|buttocks?|butt|bottom)(?![\p{L}])""")
+    private val frontalOverride = Regex("""(?iu)(?:спереду|спереди|груд|цицьк|живіт|from\s+the\s+front|frontal)""")
+    private val lightFromBehind = Regex("""(?iu)(?:світл\p{L}*|свет\p{L}*|light\w*)\s+(?:ззаду|сзади|from\s+behind)""")
+    private val profileRequest = Regex("""(?iu)(?:озирн|оберни|оглян|через плече|через плечо|обернись|лице|обличч|профіл|профил|look back|over (?:your |the )?shoulder|profile)""")
     private val gaze = Regex("""(?i)\b(?:direct eye contact|(?:eyes?|gaze|face|head|looking|looks|facing|glancing)\b[^,;.]{0,42}\b(?:camera|lens|viewer)|full face visible)\b""")
     private val turn = Regex("""(?i)(?:\b(?:with|and)\s+)?(?:her\s+)?(?:head|face|eyes|gaze|looking|looks|turning|turned|glancing|glances|peeking|facing|direct eye contact|full face visible)\b""")
 

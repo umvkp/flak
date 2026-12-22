@@ -62,7 +62,7 @@ object PoseEngine {
     private val BODY_SET_BY_ACTION = Regex("$P\\b(cook\\w*|slic\\w*|chopp?\\w*|stirr?\\w*|bak\\w*|washing|iron\\w*|vacuum\\w*|walk\\w*|running|jogg?\\w*|danc\\w*|" +
         "sleep\\w*|asleep|nap\\w*|showering|bathing|in\\s+the\\s+(bath|shower)|swimm?\\w*|driv\\w*|cycl\\w*|exercis\\w*|stretch\\w*|yoga|working\\s+out|" +
         "putting\\s+on|getting\\s+dressed|undress\\w*|applying|mascara|makeup|brushing|" +
-        "pour\\w*|sipp?\\w*|drink\\w*|eat\\w*|read\\w*|text\\w*|typ\\w*|scroll\\w*|writ\\w*|look\\w*\\s+out|hold\\w*|petting|hugging|tying|braid\\w*|fixing|" +
+        "pour\\w*|sipp?\\w*|drink\\w*|eat\\w*|read(?:ing|s)?|text(?:ing|s)?|typ(?:ing|es|ed)|scroll\\w*|writ(?:ing|es|ten)?|look\\w*\\s+out|hold\\w*|petting|hugging|tying|braid\\w*|fixing|" +
         "working\\s+on|at\\s+the\\s+laptop|at\\s+her\\s+desk|on\\s+the\\s+phone|taking\\s+a\\s+selfie)\\b")
 
     /** The user named her pose (any language the app speaks); those words decide it. */

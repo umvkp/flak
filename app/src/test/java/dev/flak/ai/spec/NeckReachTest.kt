@@ -63,12 +63,17 @@ class NeckReachTest {
 
     @Test fun buttocksAsksEnforceRearHipFramingEvenWhenBriefOmittedFromBehind() {
         val frontal = PhotoCast("", "USER", composition = "eye-level portrait from the front", faceInFrame = true)
-        for (ask in listOf("фото сідниць", "покажи сідниці", "фото попи")) {
+        for (ask in listOf("фото сідниць", "покажи сідниці", "фото попи", "Попу покажи", "Сідниці покажи", "Попку зай", "Попой к камере")) {
             val (cast, scene) = requireNotNull(NeckReach.rearPose(ask, frontal, kitchen))
             assertTrue("$ask should hide face by default", cast.faceInFrame == false)
             assertTrue("$ask framing: ${cast.composition}", cast.composition.contains("from behind") && cast.composition.contains("hip level") && cast.composition.contains("buttocks"))
             assertFalse("$ask strips camera gaze: ${scene.action}", scene.action.contains("camera"))
         }
+        assertTrue(NeckReach.rearPose("Світло ззаду", frontal, kitchen) == null)
+        assertTrue(NeckReach.rearPose("Спереду, покажи попу", frontal, kitchen) == null)
+        val (capLookBack, capLookBackScene) = requireNotNull(NeckReach.rearPose("Озирнись через плече, ззаду", rear, kitchen))
+        assertTrue(capLookBack.faceInFrame == true)
+        assertTrue(capLookBackScene.posture.contains("partial side profile"))
         val (lookBackCast, lookBackScene) = requireNotNull(NeckReach.rearPose("покажи сідниці, озирнись", frontal, kitchen))
         assertTrue(lookBackCast.faceInFrame == true)
         assertTrue(lookBackScene.posture.contains("partial side profile"))

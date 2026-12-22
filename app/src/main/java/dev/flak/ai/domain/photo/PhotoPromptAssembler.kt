@@ -42,7 +42,7 @@ object PhotoPromptAssembler {
 
     // Legacy profiles may repeat a rendered colour grade in the scene even when a face photo
     // supplies the complexion. Limit cleanup to synthetic skin modifiers, never the lighting field.
-    private val complexionRequest = Regex("""(?i)(skin tone|complexion|fair[- ]warm|smooth skin|skin smoothing|beauty filter|шкір|засмаг|загар|кож[аиу]|ретуш)""")
+    private val complexionRequest = Regex("""(?iu)(skin tone|complexion|fair[- ]warm|smooth skin|skin smoothing|beauty filter|шкір|засмаг|загар|кож[аиу]|ретуш)""")
     private val complexionGrade = Regex("""(?i)\b(?:(?:uniform|natural|smooth|perfectly|flawless|airbrushed|evenly toned|fair[- ]warm)\s+)+(?=skin\b)""")
     private val warmGrade = Regex("""(?i)\bfair-warm\s+(?=cheeks?|forehead|arms?|hands?|shoulders?|legs?|neck|face|thighs?|belly)""")
 
