@@ -185,6 +185,25 @@ class ReasoningModelResponseTest {
         assertTrue(JSONObject(answer.meta).getJSONObject("error").optString("raw").contains("reasoning=true"))
     }
 
+    /** A reasoning-only finish=stop reply retries once with reasoning disabled so transient empty turns recover. */
+    @Test
+    fun reasoningOnlyEmptyTurnRetriesOnceWithDisabledThinkingAndSucceeds() {
+        var calls = 0
+        TestServer.handler = { req ->
+            calls++
+            val body = JSONObject(req.body.readUtf8())
+            if (calls == 1) {
+                TestServer.sse(delta("content" to "", "reasoning" to "$secret thinking only"), stop(), "[DONE]")
+            } else {
+                assertEquals("none", body.optJSONObject("reasoning")?.optString("effort"))
+                TestServer.sse(delta("content" to "Привіт, все добре!"), stop(), "[DONE]")
+            }
+        }
+        val answer = send("Привіт")
+        assertEquals(2, calls)
+        assertAnswer("Привіт, все добре!", answer)
+    }
+
     // ------------------------------------------------------------------ engine: non-streaming
 
     @Test

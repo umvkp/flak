@@ -307,6 +307,9 @@ class BackupAuditFixesTest {
         val ownStyle = CharacterTemplateText.textingVoice("Даша", hasExamples = false, gender = "female", ownStyle = true)
         assertFalse(ownStyle, ownStyle.contains("one or two short lines") || ownStyle.contains("no *actions*"))
         assertTrue(ownStyle.contains("never mix up who said or did what"))
+        assertTrue(ownStyle, ownStyle.contains("parentheses"))
+        val keepsActions = CharacterTemplateText.textingVoice("Даша", hasExamples = false, gender = "female", ownStyle = true, keepsActions = true)
+        assertTrue(keepsActions, keepsActions.contains("narration and actions"))
     }
 
     @Test fun userLocationCorrectionUpdatesCharacterWorldAndIgnoresQuestions() {

@@ -1,3 +1,12 @@
+# FlaK 10.0.0 Beta 10
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and chat
+
+- **No parenthetical stage directions.** Standalone `(...)` action lines and orphaned play-script `—` dashes are stripped in casual chat, and the voice prompt explicitly forbids them.
+- **Empty reasoning auto-retry.** When a reasoning model finishes with `reasoning=true` and no text, FlaK retries once with thinking disabled to recover the reply.
+
 # FlaK 10.0.0 Beta 9
 
 > Your AI. Your rules. Your freedom.

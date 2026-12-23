@@ -306,8 +306,9 @@ class ContextIsolationTest {
         // 2 150 since FACT-05 (9.3.22, 2026-12-01): realistic off-screen plan/gap shared-past guard (~70 tokens).
         // 2 350 since T1 (9.3.26, 2026-12-03): the texting voice is the last required text of the turn (~180 tokens).
         // 2 400 since 10.0.0-beta.8: concise casual reply reminder (~25 tokens).
+        // 2 450 since 10.0.0-beta.10: no parenthetical stage directions / play-script dashes (~30 tokens).
         val staleSummary = runBlocking { assembler.assemble(resolver.resolve(c), ContextAssembler.Options(
-            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 2400, reserveOutput = 0)) }
+            summary = "User cannot call and closed that topic. Earlier model suggestion: call me first is superseded.", modelContext = 2450, reserveOutput = 0)) }
         assertTrue(staleSummary.system.contains("User cannot call and closed that topic"))
     }
 

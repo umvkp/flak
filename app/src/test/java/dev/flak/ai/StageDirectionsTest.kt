@@ -28,5 +28,23 @@ class StageDirectionsTest {
         assertEquals("okay", StageDirections.strip("(sighing softly) okay"))
         val codeWithParens = "fun foo(x: Int) {\n    bar(x)\n}"
         assertEquals(codeWithParens, StageDirections.strip(codeWithParens))
+        // Standalone parenthetical stage directions & script-play dashes (10.0.0-beta.10 screenshots)
+        assertEquals(
+            "Отак краще.\n\nПравила прості: руки тримаєш при собі.\n\nІ не поспішай.",
+            StageDirections.strip(
+                "(Підходжу, дивлюсь на тебе згори вниз, не поспішаю)\n\n" +
+                    "— Отак краще.\n\n" +
+                    "(Кладу долоні тобі на груди, повільно веду вниз по животу, потім сідаю поруч, але не впритул — так, щоб ти відчував, що близько, і що я ще не даю)\n\n" +
+                    "— Правила прості: руки тримаєш при собі.\n\n" +
+                    "(нахиляюсь до вуха)\n\n" +
+                    "— І не поспішай."
+            ),
+        )
+        assertEquals("Ти живий там?", StageDirections.strip("(Віддихавшись, повертаю голову до тебе)\n\nТи живий там?"))
+        assertEquals("Все ковтає він.", StageDirections.strip("(Спершу просто дивлюсь на нього, потім мимоволі фиркаю)\n\n— Все ковтає він."))
+        assertEquals(
+            "",
+            StageDirections.strip("(Дивлюсь на тебе зблизька й цілую — не поспішаючи, довго, щоб ти відчув, що я не біжу)\n\n(Відриваюсь, дихаю)"),
+        )
     }
 }

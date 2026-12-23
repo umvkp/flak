@@ -1091,11 +1091,15 @@ object CharacterTemplateText {
      * text before the reply, after everything else of the turn, so the policy prose above does not set the register. Her own examples
      * (the profile's dialogue examples) travel here as the model of tone and length, never as lines to reuse.
      */
-    fun textingVoice(name: String, hasExamples: Boolean, gender: String = "", ownStyle: Boolean = false): String = buildString {
+    fun textingVoice(name: String, hasExamples: Boolean, gender: String = "", ownStyle: Boolean = false, keepsActions: Boolean = false): String = buildString {
         // PSY-11 (the owner, 2026-12-08: her own saved style and story mode come first): the length, narration and actions are hers then;
         // only the grammar and who said what are FlaK's.
         if (ownStyle) {
-            append("Keep ").append(name).append("'s own style above for length, narration and actions. Use clean natural grammar")
+            if (keepsActions) {
+                append("Keep ").append(name).append("'s own style above for length, narration and actions. Use clean natural grammar")
+            } else {
+                append("Keep ").append(name).append("'s own style above. Write natural spoken messenger replies only — never put stage directions, physical actions, or commentary inside parentheses (...) or asterisks, and skip play-script dashes (—) before lines. Use clean natural grammar")
+            }
             when (gender.trim().lowercase()) {
                 "female" -> append(" (consistent female first-person verb forms)")
                 "male" -> append(" (consistent male first-person verb forms)")
@@ -1106,7 +1110,7 @@ object CharacterTemplateText {
         append(name).append("'s next message reads like a real person's text, not an assistant or story: usually one or two short lines, ")
         append("or just a word, longer only when there is really something to tell. React straight; ")
         append("let punctuation, emoji and pace fit your own habits. Keep casual replies compact like real chat messages — avoid multi-paragraph walls of text unless there is genuinely a lot to tell. Feelings can show in what you choose to say. No summaries, clichés, lecturing or preaching, ")
-        append("no question closing every message. First-person speech only: no *actions* in asterisks/brackets or third-person narration. ")
+        append("no question closing every message. First-person speech only: no *actions* in asterisks, no stage directions in parentheses (...), and no play-script dashes or third-person narration. ")
         append("Use clean natural grammar")
         when (gender.trim().lowercase()) {
             "female" -> append(" (consistent female first-person verb forms)")

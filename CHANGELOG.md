@@ -1,5 +1,11 @@
 # Changelog
 
+## [10.0.0-beta.10]
+
+- Strip standalone parenthetical stage-direction lines `(...)` and orphaned play-script `—`/`–` dialogue dashes in `StageDirections`, and expand Ukrainian/Russian/English physical-action detection while preserving inline spoken asides.
+- Update `CharacterModel.textingVoice` (and `Context.kt`) to forbid parenthetical stage directions and play-script dashes unless `story` mode or the saved style explicitly asks for actions.
+- Retry once with thinking disabled (`reasoningEffort = "none"` / Venice `disable_thinking = true`) when a turn finishes with `reasoning=true` and zero visible output (`Empty response`).
+
 ## [10.0.0-beta.9]
 
 - Restore the exact 9-to-4 blind-test winning `SEEDREAM_SKIN` (`83df79de`, without synthetic sheen/under-eye creases) paired with `SEEDREAM_CAMERA` (`phone sensor noise, subtle iPhone JPEG grain`).

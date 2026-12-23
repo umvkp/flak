@@ -2247,6 +2247,7 @@ constructor(
         val privateReads = java.util.Collections.synchronizedList(mutableListOf<String>())
         val readCache = ReadCache()
         var fallbackUsed = false
+        var emptyReasoningRetried = false
         var done = false
         // Cumulative across steps: a tool call in an earlier step already left something visible
         // (a tool row), even if the final step's own text is empty.
@@ -2625,15 +2626,23 @@ constructor(
             agentRun = AgentRun(agentId = agent?.id, conversationId = conversationId, messageId = answer.id, model = model.id)
             runs.save(agentRun!!)
         }
-        for (step in 0 until x.maxSteps) {
+        var step = 0
+        var emptyRetried = 0
+        while (step < x.maxSteps + emptyRetried) {
             // AGT-14: no step starts once the run (or a delegating ancestor's shared ledger) spent its budget; it stops cleanly.
             if (x.overBudget) {
                 x.budgetStopped = true
                 dev.flak.ai.domain.background.JobLog.event("AGENT_BUDGET_REACHED", jobId, "spent=${x.spent} budget=${x.budget} step=$step")
                 break
             }
-            if (!modelStep(x, step, settings)) continue
+            val wasEmptyRetried = x.emptyReasoningRetried
+            if (!modelStep(x, step, settings)) {
+                if (!wasEmptyRetried && x.emptyReasoningRetried) emptyRetried = 1
+                step++
+                continue
+            }
             if (x.done) break
+            step++
         }
         finishTextTurn(x)
     }
@@ -2747,6 +2756,26 @@ constructor(
                     if (raw.isNotBlank() && !raw.endsWith("\n\n")) raw.append("\n\n")
                     return true
                 }
+            }
+            val reasoningOnlyEmpty = text.isBlank() && raw.isBlank() &&
+                JSONArray(answer.images).length() == 0 && !anyToolCalls &&
+                meta.optBoolean("reasoning") && !emptyReasoningRetried
+            if (reasoningOnlyEmpty) {
+                emptyReasoningRetried = true
+                val fallbackEffort = when {
+                    activeInfo.reasoning.supported && !activeInfo.reasoning.mandatory -> "none"
+                    activeInfo.reasoning.efforts.isNotEmpty() -> activeInfo.reasoning.efforts.first()
+                    else -> options.reasoningEffort
+                }
+                options = options.copy(reasoningEffort = fallbackEffort)
+                finishReason = ""
+                meta.remove("nativeFinishReason")
+                dev.flak.ai.domain.background.JobLog.event(
+                    "EMPTY_REASONING_RETRY",
+                    jobId,
+                    "step=${step + 1} model=${activeModel.id} effort=${fallbackEffort ?: "default"}",
+                )
+                return false
             }
             done = true
             return true
