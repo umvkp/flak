@@ -187,7 +187,19 @@ class ReasoningModelResponseTest {
 
     /** A reasoning-only finish=stop reply retries once with reasoning disabled so transient empty turns recover. */
     @Test
-    fun reasoningOnlyEmptyTurnRetriesOnceWithDisabledThinkingAndSucceeds() {
+    fun reasoningOnlyEmptyTurnRetriesOnceWithDisabledThinkingAndSucceeds() = runBlocking {
+        val venice = ProviderEntity(id = "venice-test", name = "Venice", baseUrl = TestServer.namedBaseUrl(TestServer.VENICE_HOST))
+        dao.save(venice)
+        credentials.put(venice.id, "venice-key")
+        val raw = JSONObject()
+            .put("id", "deepseek-v4-1-flash-uncensored").put("name", "DeepSeek V4.1 Flash Uncensored").put("context_length", 131072)
+            .put("architecture", JSONObject().put("input_modalities", JSONArray().put("text")).put("output_modalities", JSONArray().put("text")))
+            .put("supported_parameters", JSONArray(listOf("reasoning", "include_reasoning", "reasoning_effort", "max_tokens", "temperature", "tools")))
+            .put("reasoning", JSONObject().put("supported_efforts", JSONArray(listOf("low", "high", "max"))).put("default_effort", "high").put("mandatory", false))
+            .put("_api", "chat")
+        val veniceModel = ModelEntity(venice.id, "deepseek-v4-1-flash-uncensored", "DeepSeek V4.1 Flash Uncensored", raw.toString(), false)
+        dao.saveModels(listOf(veniceModel))
+
         val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
         TestServer.handler = { req ->
             bodies += req.body.clone().readUtf8()
@@ -197,14 +209,19 @@ class ReasoningModelResponseTest {
                 TestServer.sse(delta("content" to "Привіт, все добре!"), stop(), "[DONE]")
             }
         }
-        val answer = send("Привіт")
+        val c = Conversation().also { dao.save(it) }
+        dao.save(Message(conversationId = c.id, role = "user", text = "Привіт"))
+        withTimeout(20_000) {
+            engine.generate(dao.conversation(c.id)!!, venice, veniceModel, ChatSettings())!!.join()
+            engine.background.first { it == 0 }
+        }
+        val answer = dao.history(c.id).last { it.role == "assistant" }
         assertEquals(2, bodies.size)
         assertAnswer("Привіт, все добре!", answer)
         val retryBody = JSONObject(bodies[1])
         assertTrue(
-            "retry request must ask to disable reasoning: ${bodies[1]}",
-            retryBody.optJSONObject("reasoning")?.optString("effort") == "none" ||
-                retryBody.optJSONObject("venice_parameters")?.optBoolean("disable_thinking") == true,
+            "retry request must disable thinking on Venice: ${bodies[1]}",
+            retryBody.optJSONObject("venice_parameters")?.optBoolean("disable_thinking") == true,
         )
     }
 
