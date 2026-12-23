@@ -396,7 +396,7 @@ object PhotoPromptAssembler {
     private val WITH_TRAITS = Regex("(?iu)\\s+with\\s+.*$")
     private val INDOOR_OR_ENCLOSED_PLACE = Regex("(?iu)\\b(room|kitchen|bedroom|bathroom|hallway|apartment|flat|house|home|car|cafe|restaurant|bar|office|gym|studio|shower|bath|tub|bed|park|street|courtyard|garden|balcony|hall|lobby|elevator|shop|store)\\b")
 
-    private val CALENDAR_DATE = Regex("""(?iu)\b(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep(?:t)?|oct|nov|dec)[a-z]*\b|\b20\d{2}\b""")
+    private val CALENDAR_DATE = Regex("""(?iu)\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:mon|tue(?:s)?|wed|thu(?:rs)?|fri|sat|sun)[.,]|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep(?:t)?|oct|nov|dec)[a-z]*\b|\b20\d{2}\b""")
 
     private fun StringBuilder.appendSeedreamCaption(spec: PhotoShotSpec, environment: Boolean, mirror: Boolean, frontCamera: Boolean, rearShot: Boolean, scene: VisualScene,
         bound: Boolean = false, closeFace: Boolean = false) {
@@ -411,10 +411,9 @@ object PhotoPromptAssembler {
             }
         }
         val light = cap(scene.lighting, 12)
-        val time = cap(scene.time, 4).takeIf {
+        val time = if (CALENDAR_DATE.containsMatchIn(scene.time)) "" else cap(scene.time, 4).takeIf {
             it.isNotBlank() && !it.equals("not applicable", ignoreCase = true) &&
-                !it.equals("none", ignoreCase = true) && !light.contains(it, ignoreCase = true) &&
-                !CALENDAR_DATE.containsMatchIn(it)
+                !it.equals("none", ignoreCase = true) && !light.contains(it, ignoreCase = true)
         }.orEmpty()
         val around = cap(scene.nearbyObjects, 10).takeUnless { it.equals("none", ignoreCase = true) }.orEmpty()
         val background = listOf(place, time, light, around).filter { it.isNotBlank() }.joinToString(", ")

@@ -43,6 +43,7 @@ A failing fingerprint is never fixed by copying the new value without permission
 | --- | --- | --- | --- |
 | 2026-12-06 | 9.5.0 | `5339abfa4fa16ca1cce94317ed953752c53e5ceba1258fcbc0a8e2fcfc699ddd` | The state the 9.5.0 audit started from |
 | 2026-12-22 | 10.0.0-beta.8 | `9eb3fe73e02464979b1011df21ecde50182401d3d10ef2913f190d51a98d04ad` | Restored authentic unretouched skin and phone sensor grain, close-up front-camera selfie perspective without hardcoded pose, first-try buttocks rear framing and everyday-action pose protection |
+| 2026-12-23 | 10.0.0-beta.9 | `bb9d3520870be5adc8365ffdecf161b98f8842a5e2eefec195eb746512946768` | Restored 9:4 winning Seedream skin (`83df79de`) with phone sensor grain, bound hidden-face body references, stripped calendar dates from scene time, respected physical contact in pose engine, required room name and readable ambient light |
 
 ## Permitted changes with the same fingerprint
 

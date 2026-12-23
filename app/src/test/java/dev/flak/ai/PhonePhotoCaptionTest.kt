@@ -336,5 +336,11 @@ class PhonePhotoCaptionTest {
         val tod = cafe.copy(scene = cafe.scene.copy(time = "early morning"))
         val todPrompt = PhotoPromptAssembler.render(tod)
         assertTrue(todPrompt, todPrompt.contains("early morning"))
+
+        val morningSun = cafe.copy(scene = cafe.scene.copy(time = "morning sun"))
+        assertTrue(PhotoPromptAssembler.render(morningSun).contains("morning sun"))
+
+        val mixedDate = cafe.copy(scene = cafe.scene.copy(time = "early morning light, 23 December 2026"))
+        assertFalse(PhotoPromptAssembler.render(mixedDate).contains("early morning light"))
     }
 }
