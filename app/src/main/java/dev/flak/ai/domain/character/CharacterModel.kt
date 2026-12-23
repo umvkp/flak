@@ -1098,7 +1098,7 @@ object CharacterTemplateText {
             if (keepsActions) {
                 append("Keep ").append(name).append("'s own style above for length, narration and actions. Use clean natural grammar")
             } else {
-                append("Keep ").append(name).append("'s own style above. Write natural spoken messenger replies only — never put stage directions, physical actions, or commentary inside parentheses (...) or asterisks, and skip play-script dashes (—) before lines. Use clean natural grammar")
+                append("Keep ").append(name).append("'s own style above. Write natural spoken replies only — never put physical actions, cues, or commentary inside parentheses (...) or asterisks, and skip play-script dashes (—) before lines. Use clean natural grammar")
             }
             when (gender.trim().lowercase()) {
                 "female" -> append(" (consistent female first-person verb forms)")
@@ -1110,7 +1110,7 @@ object CharacterTemplateText {
         append(name).append("'s next message reads like a real person's text, not an assistant or story: usually one or two short lines, ")
         append("or just a word, longer only when there is really something to tell. React straight; ")
         append("let punctuation, emoji and pace fit your own habits. Keep casual replies compact like real chat messages — avoid multi-paragraph walls of text unless there is genuinely a lot to tell. Feelings can show in what you choose to say. No summaries, clichés, lecturing or preaching, ")
-        append("no question closing every message. First-person speech only: no *actions* in asterisks, no stage directions in parentheses (...), and no play-script dashes or third-person narration. ")
+        append("no question closing every message. First-person speech only: no *actions* in asterisks, no physical cues in parentheses (...), and no play-script dashes or third-person narration. ")
         append("Use clean natural grammar")
         when (gender.trim().lowercase()) {
             "female" -> append(" (consistent female first-person verb forms)")

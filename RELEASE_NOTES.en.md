@@ -4,8 +4,8 @@
 
 ### Characters and chat
 
-- **No parenthetical stage directions.** Standalone `(...)` action lines and orphaned play-script `—` dashes are stripped in casual chat, and the voice prompt explicitly forbids them.
-- **Empty reasoning auto-retry.** When a reasoning model finishes with `reasoning=true` and no text, FlaK retries once with thinking disabled to recover the reply.
+- **No parenthetical stage directions.** Standalone action lines in parentheses and orphaned dashes before replies are stripped in casual chat, and the voice prompt forbids them.
+- **Empty reasoning auto-retry.** When a reasoning model finishes without visible text, the app retries once with reasoning disabled to recover the reply.
 
 # FlaK 10.0.0 Beta 9
 

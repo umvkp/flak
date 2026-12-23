@@ -188,20 +188,24 @@ class ReasoningModelResponseTest {
     /** A reasoning-only finish=stop reply retries once with reasoning disabled so transient empty turns recover. */
     @Test
     fun reasoningOnlyEmptyTurnRetriesOnceWithDisabledThinkingAndSucceeds() {
-        var calls = 0
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
         TestServer.handler = { req ->
-            calls++
-            val body = JSONObject(req.body.readUtf8())
-            if (calls == 1) {
+            bodies += req.body.clone().readUtf8()
+            if (bodies.size == 1) {
                 TestServer.sse(delta("content" to "", "reasoning" to "$secret thinking only"), stop(), "[DONE]")
             } else {
-                assertEquals("none", body.optJSONObject("reasoning")?.optString("effort"))
                 TestServer.sse(delta("content" to "Привіт, все добре!"), stop(), "[DONE]")
             }
         }
         val answer = send("Привіт")
-        assertEquals(2, calls)
+        assertEquals(2, bodies.size)
         assertAnswer("Привіт, все добре!", answer)
+        val retryBody = JSONObject(bodies[1])
+        assertTrue(
+            "retry request must ask to disable reasoning: ${bodies[1]}",
+            retryBody.optJSONObject("reasoning")?.optString("effort") == "none" ||
+                retryBody.optJSONObject("venice_parameters")?.optBoolean("disable_thinking") == true,
+        )
     }
 
     // ------------------------------------------------------------------ engine: non-streaming
