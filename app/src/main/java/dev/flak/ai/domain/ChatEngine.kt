@@ -2759,6 +2759,7 @@ constructor(
             }
             val reasoningOnlyEmpty = text.isBlank() && raw.isBlank() &&
                 JSONArray(answer.images).length() == 0 && !anyToolCalls &&
+                finishReason !in OUT_OF_ROLE_FINISHES &&
                 meta.optBoolean("reasoning") && !emptyReasoningRetried
             if (reasoningOnlyEmpty) {
                 emptyReasoningRetried = true

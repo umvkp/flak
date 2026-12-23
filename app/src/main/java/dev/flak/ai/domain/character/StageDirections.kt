@@ -40,7 +40,7 @@ object StageDirections {
      */
     private fun isStageStar(text: String, m: MatchResult): Boolean {
         val inner = m.value.removePrefix("*").removeSuffix("*").trim()
-        if (STAGE_ACTION_START.containsMatchIn(inner) && !FIRST_PERSON_SUBJECT.containsMatchIn(inner.substringBefore(' '))) return true
+        if (STAGE_ACTION_START.containsMatchIn(inner) && !FIRST_PERSON_START.containsMatchIn(inner.substringBefore(' '))) return true
         val before = text.substring(0, m.range.first).trimEnd(' ', '\t')
         val after = text.substring(m.range.last + 1).trimStart(' ', '\t')
         val startsSentence = before.isEmpty() || before.last() in ".!?…\n)"
