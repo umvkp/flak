@@ -113,5 +113,16 @@ class PoseEngineTest {
                     next !in setOf(Family.SITTING_FLOOR, Family.KNEELING, Family.LYING_FRONT, Family.WALKING))
             }
         }
+        assertNull(
+            "physical chair contact blocks standing override",
+            PoseEngine.vary(
+                posture = "standing relaxed",
+                action = "glancing up",
+                place = "office",
+                mirror = false,
+                recent = listOf(Family.STANDING),
+                physical = "her weight settled on the chair, one knee loosely crossed",
+            ),
+        )
     }
 }

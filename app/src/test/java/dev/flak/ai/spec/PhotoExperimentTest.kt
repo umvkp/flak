@@ -37,27 +37,27 @@ class PhotoExperimentTest {
         assertEquals(PhotoExperiment.Variant.CURRENT, PhotoExperiment.variant)
         val prompt = PhotoPromptAssembler.render(spec(false))
         assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
-        assertTrue(prompt, prompt.contains(PhotoPromptAssembler.CORE_SKIN))
+        assertTrue(prompt, prompt.contains("clean healthy freckle-free skin"))
+        assertTrue(prompt, prompt.contains("even skin tone"))
         assertTrue(prompt, prompt.contains("subtle iPhone JPEG grain"))
-        assertFalse(prompt, prompt.contains("freckle-free"))
-        assertFalse(prompt, prompt.contains("even skin tone"))
+        assertFalse(prompt, prompt.contains("natural sheen on nose and cheeks"))
         for (freckles in listOf(false, true)) {
             val shot = spec(freckles)
             PhotoExperiment.variant = PhotoExperiment.Variant.CURRENT
             val current = PhotoPromptAssembler.render(shot)
-            PhotoExperiment.variant = PhotoExperiment.Variant.ORIGINAL
-            val original = PhotoPromptAssembler.render(shot)
-            assertFalse("CURRENT and ORIGINAL captions must differ", current == original)
+            PhotoExperiment.variant = PhotoExperiment.Variant.CORE
+            val core = PhotoPromptAssembler.render(shot)
+            assertFalse("CURRENT and CORE captions must differ", current == core)
             val activeSkin = if (freckles) PhotoPromptAssembler.SEEDREAM_SKIN_FRECKLED else PhotoPromptAssembler.SEEDREAM_SKIN
-            val legacySkin = if (freckles) PhotoPromptAssembler.ORIGINAL_SKIN_FRECKLED else PhotoPromptAssembler.ORIGINAL_SKIN
-            assertEquals(current.replace(activeSkin, legacySkin), original)
+            val coreSkin = if (freckles) PhotoPromptAssembler.CORE_SKIN_FRECKLED else PhotoPromptAssembler.CORE_SKIN
+            assertEquals(current.replace(activeSkin, coreSkin), core)
         }
     }
 
-    @Test fun originalRetainsLegacySkinAndPhoneCamera() {
+    @Test fun originalRetainsWinningSkinAndPhoneCamera() {
         PhotoExperiment.variant = PhotoExperiment.Variant.ORIGINAL
         val text = PhotoPromptAssembler.render(spec(false))
-        assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_SKIN))
+        assertTrue(text.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
         assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_CAMERA))
         assertTrue(text.contains("subtle iPhone JPEG grain"))
         assertFalse(text.contains("crisp subject detail"))

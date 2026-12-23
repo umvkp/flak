@@ -1,3 +1,13 @@
+# FlaK 10.0.0 Beta 9
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and photos
+
+- **Proven skin and camera pair.** Restored the exact blind-test winner (9:4) — no synthetic sheen on nose and cheeks, with natural phone sensor grain.
+- **Consistent rear framing.** Reference Image 1 stays bound for tone and hair even when the face is hidden, and raw calendar dates are stripped from scene time.
+- **Grounded poses and light.** Pose variation respects chair/bed contact cues, and the scene brief requires a real room name and readable ambient light.
+
 # FlaK 10.0.0 Beta 8
 
 > Your AI. Your rules. Your freedom.

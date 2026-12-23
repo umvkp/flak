@@ -1,5 +1,13 @@
 # Changelog
 
+## [10.0.0-beta.9]
+
+- Restore the exact 9-to-4 blind-test winning `SEEDREAM_SKIN` (`83df79de`, without synthetic sheen/under-eye creases) paired with `SEEDREAM_CAMERA` (`phone sensor noise, subtle iPhone JPEG grain`).
+- Bind `IDENTITY_PRIMARY_FACE` / `IDENTITY_FACE` with `REFERENCE_BINDING_BODY_ONLY` (hair colour, skin tone, build) when `faceInFrame == false` so Image 1 is never orphaned on rear-view shots.
+- Strip raw calendar dates (e.g. `Wednesday, 23 December 2026`) from `scene.time` in Seedream captions while keeping time-of-day phrases.
+- Pass `scene.physical` into `PoseEngine.vary(...)` and skip overrides when physical seat/contact cues are present (fixes standing + chair contradictions).
+- Require non-empty `location`, time-of-day `time`, readable ambient light for dim indoor scenes, and natural relaxed eyes in `CHARACTER_SCENE_BRIEF`.
+
 ## [10.0.0-beta.8]
 
 - Restore authentic unretouched skin (`CORE_SKIN`) and real phone sensor/JPEG grain as the default Seedream profile; move legacy smooth skin to `PhotoExperiment.Variant.ORIGINAL`.

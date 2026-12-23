@@ -100,14 +100,18 @@ object PoseEngine {
      * [selfie]: a front-camera selfie never gets a pose turned away from its own camera — «half-turned away … over the shoulder»
      * read as a view from behind and turned the selfie into someone else's photo of her (VisualEngineTest, CI 50024132271).
      */
+    /** Physical contact cues (seat, knees, settled weight) that lock the body so a pose override never contradicts them. */
+    private val PHYSICAL_SEAT_OR_CONTACT = Regex("$P\\b(on\\s+the\\s+(?:chair|sofa|couch|bed|stool|bench|floor|counter|rug|mattress)|knees?\\s+(?:bent|crossed|drawn|tucked)|weight\\s+settled\\s+on)\\b")
+
     fun vary(posture: String, action: String, place: String, mirror: Boolean, recent: List<Family>, random: Random = Random.Default, selfie: Boolean = false,
-             composition: String = ""): Family? {
+             composition: String = "", physical: String = ""): Family? {
         val now = familyOf(posture) ?: return null
         // An action that names a pose itself («lying close to Oleh») sets the body as cooking does.
         // The brief's camera is fixed with its pose: a view from behind, a mirror or her phone in the composition keeps the pose too
         // (the owner, 2026-12-17: a pose swapped under the brief's camera came twisted — «бік спав вниз, бедро занадто стиснуте»).
         if (mirror || now !in recent || BODY_SET_BY_ACTION.containsMatchIn(action) || familyOf(action) != null ||
-            familyOf(composition) != null ||
+            familyOf(composition) != null || familyOf(physical) != null ||
+            BODY_SET_BY_ACTION.containsMatchIn(physical) || PHYSICAL_SEAT_OR_CONTACT.containsMatchIn(physical) ||
             CARRIES_THE_SHOT.containsMatchIn(posture) || CARRIES_THE_SHOT.containsMatchIn(composition) ||
             dev.flak.ai.domain.character.seenFromBehind(composition)) return null
         val tightCrop = TIGHT_CROP.containsMatchIn(composition)

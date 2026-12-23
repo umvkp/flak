@@ -71,7 +71,7 @@ class QualityCoreTest {
         val info = ModelInfo.parse(JSONObject().put("id", "vendor/seedream-test"))
         val sent = ImagePromptBudget.prepare(prompt, info, ceilingOverride = prompt.length - 10, identityReferenceAvailable = true)
         for (detail in listOf("same person", "blue sweater", "slightly from above", "side light from a window", "small smile",
-            "natural close-focus on the eyes", "authentic unretouched skin")) assertTrue(sent, sent.contains(detail))
+            "natural close-focus on the eyes", "clean healthy freckle-free skin")) assertTrue(sent, sent.contains(detail))
         assertTrue(QualityCore.kept(prompt, sent))
         val failed = runCatching { ImagePromptBudget.prepare(prompt, info, ceilingOverride = 600, identityReferenceAvailable = true) }
         assertTrue(failed.exceptionOrNull() is PromptTooLong)

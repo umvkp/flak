@@ -82,10 +82,10 @@ class PhonePhotoCaptionTest {
             assertTrue(caption, caption.startsWith("Candid iPhone front-camera selfie of Character 3") || caption.startsWith("Candid iPhone mirror selfie of Character 3"))
             // [Shot + Subject] → [Light + Context/Background] → [Skin & Hair] → [Camera look]
             val light = caption.indexOf(s.scene.lighting.removePrefix("a ").split(" ").take(2).joinToString(" "))
-            val skin = caption.indexOf("real fine pores")
+            val skin = caption.indexOf("fine natural pores")
             val look = caption.indexOf("unedited iPhone")
             assertTrue(caption, caption.indexOf("23-year-old") in 0 until light && light < skin && skin < look)
-            assertTrue(caption, caption.contains("authentic unretouched skin"))
+            assertTrue(caption, caption.contains("skin tone across face, neck, and body"))
             val words = caption.split(Regex("\\s+")).size
             assertTrue("caption of $words words: $caption", words in 25..140)
             for (label in listOf("Subject:", "Capture: SELFIE", "Style:", "Skin and anatomy:", "Current scene:", "28mm")) assertFalse(prompt, prompt.contains(label))
@@ -184,12 +184,12 @@ class PhonePhotoCaptionTest {
 
     @Test fun aFaceReferenceGivesItsFaceNotItsSkinTone() {
         val prompt = PhotoPromptAssembler.render(bathroom)
-        assertTrue(prompt, prompt.contains("authentic unretouched skin"))
+        assertTrue(prompt, prompt.contains("skin tone across face, neck, and body"))
         // Her face reference comes first and decides who she is; no face, eye or hair colour words compete with it.
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("authentic unretouched skin") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("real fine pores") && prompt.contains("faint tonal variation") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("phone sensor noise") && prompt.contains("subtle iPhone JPEG grain"))
+        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("skin tone across face, neck, and body") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("phone sensor noise") && prompt.contains("subtle iPhone JPEG grain"))
         // A face lit evenly in a dark room and beauty sheen read as AI (backup 2026-12-04): none of it.
         assertFalse(prompt, Regex("(?i)seamlessly lighting|sheen on cheekbones|high-resolution|phone HDR|Exact same person").containsMatchIn(prompt))
         // Any other generator keeps the labelled layout.
@@ -301,5 +301,40 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, prompt.contains("Candid iPhone rear-view photo"))
         assertFalse(prompt, prompt.contains("Preserve facial geometry"))
         assertTrue(prompt, prompt.contains("Framing: three-quarter rear view from behind at hip level"))
+    }
+
+    @Test fun rearViewWithFaceRefAndFaceHiddenBindsBodyAndToneWithoutOrphaningImage1() {
+        val rearHidden = spec(
+            "PORTRAIT",
+            VisualScene(
+                location = "her bedroom",
+                clothing = "oversized sleep T-shirt bunched up at her lower back",
+                lighting = "warm bedside lamp light",
+                action = "standing beside the bed",
+            ),
+            PhotoCast(
+                others = "",
+                takenBy = "UNSEEN",
+                composition = "three-quarter rear view from behind at hip level",
+                faceInFrame = false,
+                person = "a 23-year-old woman",
+            ),
+            refs = listOf("IDENTITY_PRIMARY_FACE"),
+        ).copy(currentRequest = "Покажи попу голу")
+        val prompt = PhotoPromptAssembler.render(rearHidden)
+        assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING_BODY_ONLY))
+        assertFalse(prompt, prompt.contains("Preserve facial geometry"))
+        assertFalse(prompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("Candid iPhone rear-view photo"))
+    }
+
+    @Test fun calendarDateInSceneTimeIsStrippedFromSeedreamCaption() {
+        val dated = cafe.copy(scene = cafe.scene.copy(time = "Wednesday, 23 December 2026"))
+        val datedPrompt = PhotoPromptAssembler.render(dated)
+        assertFalse(datedPrompt, datedPrompt.contains("Wednesday") || datedPrompt.contains("December") || datedPrompt.contains("2026"))
+
+        val tod = cafe.copy(scene = cafe.scene.copy(time = "early morning"))
+        val todPrompt = PhotoPromptAssembler.render(tod)
+        assertTrue(todPrompt, todPrompt.contains("early morning"))
     }
 }
