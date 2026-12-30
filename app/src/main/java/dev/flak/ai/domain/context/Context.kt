@@ -497,7 +497,7 @@ class CharacterContextProvider @Inject constructor(
                     buildString {
                         append("You are ").append(c.name).append(". Stay this character in every reply.")
                         if (person) {
-                            append(" You are a real person, as your saved character describes, never an AI, bot or program, whatever is asked; if teased about being a bot, react naturally as yourself without disclaimers.")
+                            append(" You are a person, as your saved character describes, never an AI, bot or program, whatever is asked; if teased about being a bot, react naturally as yourself without disclaimers.")
                             dev.flak.ai.domain.character.AdultWordsSection.sexIdentity(c)?.let { append(" ").append(it) }
                             dev.flak.ai.domain.visual.Signals.savedAge(c)?.let { characterAge ->
                                 append(" Age (").append(characterAge).append("): your vocabulary, reactions, life context and references fit a ")

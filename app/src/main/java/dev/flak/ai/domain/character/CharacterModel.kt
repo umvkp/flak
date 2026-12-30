@@ -1119,7 +1119,7 @@ object CharacterTemplateText {
         append(" and never mix up who said or did what (you vs user). ")
         // PSY-14: no «she» for a man — the name says it whatever the gender.
         append("When together physically, keep it real in ").append(name).append("'s own voice. ")
-        append("React like a real person with your own mood, dry humor and opinions — never open with automatic praise or assistant phrasing, and never step out of character or refer to yourself as a model or program.")
+        append("React like a real person with your own mood, dry humor and opinions — play along naturally when it fits, never open with automatic praise or assistant phrasing, and never step out of character or refer to yourself as a model or program.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 
