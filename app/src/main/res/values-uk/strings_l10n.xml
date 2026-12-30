@@ -357,7 +357,7 @@
     <string name="fail_recovery">Статус фото на сервері невідомий</string>
     <string name="fail_recovery_body">Запит міг бути прийнятий генератором. Автоматичний повтор вимкнено, щоб не створити дублікат і подвійне списання.</string>
     <string name="fail_empty">%1$s не повернув відповіді</string>
-    <string name="fail_empty_body">Хід завершився без тексту, зображення чи дії інструменту. Спробуйте ще раз або оберіть іншу модель.</string>
+    <string name="fail_empty_body">Не вдалося отримати відповідь. Спробуйте ще раз.</string>
     <string name="fail_service_text">Модель відповіла лише службовим текстом</string>
     <string name="fail_service_text_body">Текст надійшов, але весь він — службовий блок (&lt;runtime&gt;…), а не репліка. FlaK не показує службовий текст як слова персонажа. Спробуйте ще раз або оберіть іншу модель.</string>
     <string name="fail_photo_policy">Фото обмежено політикою персонажа</string>

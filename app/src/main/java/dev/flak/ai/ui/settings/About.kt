@@ -187,13 +187,14 @@ private fun UpdatesCard(vm: SettingsViewModel) {
 @Composable
 fun ReleaseNoteBody(note: ReleaseNote) {
     val lines = note.rawLines.ifEmpty { note.lines }
-    val baseStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp, lineHeight = 22.5.sp)
-    val subStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp)
-    val headingStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.5.sp, fontWeight = FontWeight.SemiBold)
-    val quoteBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+    val baseStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 21.sp)
+    val subStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val sectionStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp)
+    val quoteBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+    val cardBg = MaterialTheme.colorScheme.surfaceContainerLow
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val subTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+    val subTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lines.forEach { rawLine ->
@@ -210,15 +211,15 @@ fun ReleaseNoteBody(note: ReleaseNote) {
                     val quoteText = trimmed.removePrefix("> ").trim()
                     Surface(
                         color = quoteBg,
-                        shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.chip),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
                     ) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(3.dp).height(18.dp).background(primary, CircleShape))
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 text = formatNoteInline(quoteText, onSurface),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp, lineHeight = 20.5.sp, fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp),
                                 color = onSurface,
                             )
                         }
@@ -227,28 +228,28 @@ fun ReleaseNoteBody(note: ReleaseNote) {
                 trimmed.startsWith("## ") || trimmed.startsWith("### ") -> {
                     val heading = trimmed.removePrefix("### ").removePrefix("## ").trim()
                     Text(
-                        text = formatNoteInline(heading, onSurface),
-                        style = headingStyle,
-                        color = onSurface,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                        text = formatNoteInline(heading, primary),
+                        style = sectionStyle,
+                        color = primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                     )
                 }
                 trimmed.startsWith("**") && trimmed.endsWith("**") -> {
                     Text(
                         text = trimmed.removeSurrounding("**").trim(),
-                        style = headingStyle,
-                        color = onSurface,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                        style = sectionStyle,
+                        color = primary,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                     )
                 }
                 bulletContent != null && indent >= 2 -> {
                     val extraStart = if (indent >= 4) 22.dp else 14.dp
-                    Row(Modifier.fillMaxWidth().padding(start = extraStart), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().padding(start = extraStart, end = 6.dp), verticalAlignment = Alignment.Top) {
                         Box(
                             Modifier
-                                .padding(top = 9.dp, end = 10.dp)
+                                .padding(top = 8.dp, end = 9.dp)
                                 .size(5.dp)
-                                .background(primary.copy(alpha = 0.78f), CircleShape),
+                                .background(primary.copy(alpha = 0.72f), CircleShape),
                         )
                         Text(
                             text = formatNoteInline(bulletContent, onSurface),
@@ -260,22 +261,31 @@ fun ReleaseNoteBody(note: ReleaseNote) {
                 }
                 bulletContent != null -> {
                     val isSectionLead = bulletContent.endsWith(":") && bulletContent.contains("**")
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = if (isSectionLead) 6.dp else 2.dp),
-                        verticalAlignment = Alignment.Top,
+                    Surface(
+                        color = if (isSectionLead) Color.Transparent else cardBg,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(
-                            Modifier
-                                .padding(top = 9.dp, end = 10.dp)
-                                .size(if (isSectionLead) 7.dp else 6.dp)
-                                .background(primary, CircleShape),
-                        )
-                        Text(
-                            text = formatNoteInline(bulletContent, onSurface),
-                            style = if (isSectionLead) headingStyle else baseStyle,
-                            color = onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(
+                                horizontal = if (isSectionLead) 2.dp else 12.dp,
+                                vertical = if (isSectionLead) 4.dp else 10.dp,
+                            ),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(top = 8.dp, end = 10.dp)
+                                    .size(if (isSectionLead) 7.dp else 6.dp)
+                                    .background(primary, CircleShape),
+                            )
+                            Text(
+                                text = formatNoteInline(bulletContent, onSurface),
+                                style = if (isSectionLead) sectionStyle else baseStyle,
+                                color = if (isSectionLead) primary else subTextColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 else -> {
@@ -349,43 +359,65 @@ private fun AnnotatedString.Builder.appendNoteInlinePlainCode(segment: String, a
 fun WhatsNewDialog(notes: List<ReleaseNote>, version: String, onDismiss: () -> Unit, onAll: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.92f).heightIn(min = 240.dp, max = 640.dp).testTag("whats-new"),
+            modifier = Modifier.fillMaxWidth(0.92f).heightIn(min = 240.dp, max = 660.dp).testTag("whats-new"),
             shape = RoundedCornerShape(dev.flak.ai.ui.theme.LocalThemeShapes.current.sheet),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             tonalElevation = 6.dp,
         ) {
             Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 16.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FlakAppIcon(size = 32.dp)
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         text = stringResource(R.string.about_whats_new_title_format, version),
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
                     )
-                    // A close (×) button in the top-right: the dismiss bar at the bottom is easy to
-                    // miss on tall releases, and the user can also tap the scrim to close.
                     IconButton(onDismiss, modifier = Modifier.testTag("whats-new-close")) {
                         Icon(Icons.Outlined.Close, stringResource(R.string.about_close))
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 SelectionContainer(Modifier.weight(1f, fill = false)) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 14.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         ReleaseNoteBody(notes.first())
                         notes.drop(1).forEach { earlier ->
                             var open by remember(earlier.title) { mutableStateOf(false) }
-                            HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            TextButton({ open = !open }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                                Text(earlier.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    TextButton(
+                                        onClick = { open = !open },
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(earlier.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                                        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                                    }
+                                    if (open) {
+                                        Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                                            ReleaseNoteBody(earlier)
+                                        }
+                                    }
+                                }
                             }
-                            if (open) ReleaseNoteBody(earlier)
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

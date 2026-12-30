@@ -357,7 +357,7 @@
     <string name="fail_recovery">Photo status on the server unknown</string>
     <string name="fail_recovery_body">The generator may have accepted the request. Automatic retry is off so as not to create a duplicate and a double charge.</string>
     <string name="fail_empty">%1$s returned no answer</string>
-    <string name="fail_empty_body">The turn ended without text, an image or a tool action. Try again or choose another model.</string>
+    <string name="fail_empty_body">Couldn’t get a reply. Please try again.</string>
     <string name="fail_service_text">The model answered only with service text</string>
     <string name="fail_service_text_body">Text arrived, but all of it was a service block (&lt;runtime&gt;…), not a reply. FlaK does not show service text as the character’s words. Try again or choose another model.</string>
     <string name="fail_photo_policy">Photo held by the character’s policy</string>

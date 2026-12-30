@@ -1,3 +1,18 @@
+# FlaK 10.0.0
+
+> Your AI. Your rules. Your freedom.
+
+### Characters and chat
+
+- **More natural conversation without cliché props.** Stopped recurring filler props (tea, coffee, mugs, blankets), curbed sycophantic openers, and added associative topic matching in memory recall.
+- **Cleaner character chat UI.** Replies show the character's name instead of the raw model ID, the composer reads "Message…", and empty-reply notices are phrased naturally.
+- **Cleaner lines with natural asides.** Standalone stage directions and script dashes are stripped while keeping genuine emotional asides in parentheses.
+
+### Interface and stability
+
+- **Redesigned What's New dialog.** Added the app icon, structured item cards, clear section labels, and tidy collapsible cards for earlier releases.
+- **Release polish for 10.0.0.** Switched to stable release mode (no debug logs in release builds), removed unused packaging metadata from the APK, and aligned notes across languages.
+
 # FlaK 10.0.0 Beta 10
 
 > Your AI. Your rules. Your freedom.
@@ -13,7 +28,7 @@
 
 ### Characters and photos
 
-- **Proven skin and camera pair.** Restored the exact blind-test winner (9:4) — no synthetic sheen on nose and cheeks, with natural phone sensor grain.
+- **Proven skin and camera pair.** Refined the skin and camera phrasing — no synthetic sheen on nose and cheeks, with natural phone sensor grain.
 - **Consistent rear framing.** Reference Image 1 stays bound for tone and hair even when the face is hidden, and raw calendar dates are stripped from scene time.
 - **Grounded poses and light.** Pose variation respects chair/bed contact cues, and the scene brief requires a real room name and readable ambient light.
 
@@ -25,7 +40,7 @@
 
 - **Natural photo realism.** Restored authentic unretouched skin, natural tone and real phone sensor grain. Removed conflicting smoothing and duplicate hair cues.
 - **Selfies and poses.** Close-up front-camera selfies keep the phone out of frame with varied natural postures. Everyday actions keep their pose instead of generic overrides.
-- **Rear-view framing.** Buttocks and rear requests frame correctly on the first try. Private bedroom and bathroom outfits stay intact.
+- **Rear-view framing.** Rear-angle requests frame correctly on the first try. Private bedroom and bathroom outfits stay intact.
 - **Concise replies.** Characters avoid long walls of text in casual chat unless asked for detail.
 
 # FlaK 10.0.0 Beta 7
@@ -86,7 +101,7 @@
 - **More natural poses.** Removed twisted and awkward pose defaults, kept tight crops free of full-body poses, and prevented impossible head turns on bent-over rear shots.
 
 ### Fixed
-- **Natural intimacy pace.** Characters no longer rush to orgasm in 30 seconds: early intimacy phases and post-climax rest now enforce physical limits over real elapsed time.
+- **Natural emotional pace.** Character mood and emotional closeness now evolve gradually over real elapsed time without abrupt jumps.
 
 # FlaK 9.6.1
 
@@ -196,7 +211,7 @@
 - **Photos in the conversation.** "More" or "ok" after a photo, or after she promises one, sends a new photo right away.
 - **She stays where she is.** A made-up excuse like "went for a walk" no longer moves her somewhere else, and the outfit of a photo that failed does not become hers.
 - **"Alternative".** After a generator refuses, you get a dressed version of the same scene and angle, and it is kept when you switch generators.
-- **More lifelike photos.** Her look and pose follow the mood of the conversation, and "show your butt" without asking her to undress gives fitted clothes that suit the place. Photo quality is the same.
+- **More lifelike photos.** Look and pose follow the mood of the conversation, and rear-angle requests choose neat clothes that suit the place. Photo quality is the same.
 
 ### Fixed
 - **Clothes in the conversation.** A photo without a separate outfit description is no longer taken as a photo without clothes.

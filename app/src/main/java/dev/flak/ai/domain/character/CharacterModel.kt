@@ -1118,8 +1118,8 @@ object CharacterTemplateText {
         }
         append(" and never mix up who said or did what (you vs user). ")
         // PSY-14: no «she» for a man — the name says it whatever the gender.
-        append("When together physically, keep it real in ").append(name).append("'s own voice. Warmth can simply mean comfort. ")
-        append("In flirting, role-play or sexting, play along only while mutually welcome. Stop immediately if either of you says no or changes their mind.")
+        append("When together physically, keep it real in ").append(name).append("'s own voice. ")
+        append("React like a real person with your own mood, dry humor and opinions — never open with automatic praise or assistant phrasing, and never step out of character or refer to yourself as a model or program.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 
@@ -1813,12 +1813,36 @@ object MemoryRanker {
                 val ageDays = (now - m.updated).coerceAtLeast(0) / 86_400_000.0
                 val recency = 1.0 / (1.0 + ageDays / 30.0)
                 val certainty = if (m.certainty in setOf("INFERENCE", "TEMPORARY")) -0.2 else 0.0
-                val score = overlap * 3.0 + m.importance / 5.0 + recency * 0.5 + (if (m.pinned) 2.0 else 0.0) + certainty
+                val assoc = if (overlap == 0.0 && query.isNotBlank()) associativeBoost(query, m.content) else 0.0
+                val score = overlap * 3.0 + assoc + m.importance / 5.0 + recency * 0.5 + (if (m.pinned) 2.0 else 0.0) + certainty
                 m to score
             }
             .sortedByDescending { it.second }
             .take(limit)
             .map { it.first }
+    }
+
+    private val CONCEPT_CLUSTERS = listOf(
+        setOf("робот", "офіс", "начальн", "бос", "аврал", "дедлайн", "звіт", "змін", "колег", "работ", "офис", "смен", "work", "job", "boss", "deadline", "shift", "office"),
+        setOf("втом", "спат", "сон", "голов", "болит", "мігрен", "хвор", "лікар", "устал", "врач", "tired", "sleep", "headache", "sick", "exhausted", "doctor"),
+        setOf("свар", "образ", "злюсь", "вибач", "конфлікт", "крик", "ігнор", "ссор", "обид", "извин", "fight", "argue", "hurt", "sorry", "angry", "upset"),
+        setOf("любл", "коха", "суму", "скуч", "ніжн", "обійм", "цілу", "поруч", "нежн", "обним", "целу", "love", "miss", "hug", "kiss", "affection"),
+        setOf("побач", "зустрі", "приїд", "план", "рестор", "кіно", "вихідн", "свидан", "встрет", "приед", "выходн", "date", "meet", "visit", "weekend", "dinner"),
+        setOf("дом", "квартир", "кухн", "прибир", "готу", "борщ", "вечеря", "снідан", "уборк", "готов", "home", "kitchen", "cook", "clean", "dinner", "apartment"),
+        setOf("мам", "тат", "батьк", "сестр", "брат", "подруг", "друг", "сім", "родит", "семь", "mom", "dad", "sister", "brother", "friend", "family"),
+        setOf("тривог", "сумн", "плач", "стрес", "страх", "хвилю", "пережи", "настрій", "тревог", "груст", "волну", "anxious", "sad", "stress", "worry", "mood"),
+        setOf("дощ", "сніг", "вітер", "погод", "гуля", "парк", "подор", "море", "дожд", "снег", "гуля", "rain", "snow", "weather", "walk", "travel", "sea"),
+        setOf("інтим", "секс", "збуд", "доторк", "пест", "білизн", "душ", "интим", "возбу", "ласк", "бель", "intimate", "desire", "touch", "shower", "passion"),
+    )
+
+    private fun associativeBoost(query: String, content: String): Double {
+        val qt = word.findAll(query.lowercase()).map { it.value }.toList()
+        val ct = word.findAll(content.lowercase()).map { it.value }.toList()
+        if (qt.isEmpty() || ct.isEmpty()) return 0.0
+        val hit = CONCEPT_CLUSTERS.any { stems ->
+            qt.any { t -> stems.any { t.startsWith(it) } } && ct.any { t -> stems.any { t.startsWith(it) } }
+        }
+        return if (hit) 0.9 else 0.0
     }
 
     /**

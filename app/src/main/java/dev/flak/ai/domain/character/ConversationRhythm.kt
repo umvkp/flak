@@ -5,6 +5,7 @@ internal object ConversationRhythm {
     private val question = Regex("""[?？][!?.…)]*\s*$""")
     private val words = Regex("""[\p{L}\p{N}]+""")
     private val detailAsk = Regex("""(?iu)(?:розкаж|расскаж|поясн|объясн|детальн|подробн|історі|истори|чому|почему|як це|как это|explain|story|detail)""")
+    private val sycophanticOpening = Regex("""(?iu)^[\s*_«"]*(?:о,\s*це\s+так\s+|як\s+чудово|як\s+класно,\s*що|я\s+так\s+рада,\s*що|чудова\s+ідея|це\s+дійсно\s+чудово|о,\s*это\s+так|как\s+здорово|отличная\s+идея|that's\s+so\s+|what\s+a\s+great|i'm\s+so\s+glad)""")
 
     fun cue(replies: List<String>, users: List<String>): String? {
         if (replies.size < 2 || users.isEmpty()) return null
@@ -12,6 +13,9 @@ internal object ConversationRhythm {
         if (last.isEmpty()) return null
         val lastTwo = replies.takeLast(2).map(String::trim)
         if (lastTwo.any(String::isBlank)) return null
+        if (replies.size >= 3 && replies.takeLast(3).count { sycophanticOpening.containsMatchIn(it.trim()) } >= 2) {
+            return "React directly from your own side without opening with automatic praise or echoing their words."
+        }
         if (replies.size >= 3 && users.size >= 3) {
             val recent = replies.takeLast(3).map(String::trim)
             if (recent.none(String::isBlank)) {

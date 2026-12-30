@@ -46,5 +46,8 @@ class StageDirectionsTest {
             "",
             StageDirections.strip("(Дивлюсь на тебе зблизька й цілую — не поспішаючи, довго, щоб ти відчув, що я не біжу)\n\n(Відриваюсь, дихаю)"),
         )
+        // Emotional first-person parentheticals stay intact (10.0.0)
+        assertEquals("(хвилююся за тебе)", StageDirections.strip("(хвилююся за тебе)"))
+        assertEquals("(сподіваюся, ти в порядку) напиши", StageDirections.strip("(сподіваюся, ти в порядку) напиши"))
     }
 }

@@ -2598,8 +2598,11 @@ constructor(
                 .toString()
         val webLocal = web == WebAccess.LOCAL_TOOL
         val agentConfig = selection.agentConfig
+        val characterChat = scopeNow is ConversationScope.CharacterChat
         val options =
             settings.options.copy(
+                frequencyPenalty = if (characterChat) settings.options.frequencyPenalty ?: 0.15 else settings.options.frequencyPenalty,
+                presencePenalty = if (characterChat) settings.options.presencePenalty ?: 0.15 else settings.options.presencePenalty,
                 webSearch = web == WebAccess.PROVIDER,
                 // A Character searches only when the model decides to: the `web` plugin searched on
                 // every message, small talk included, and its "cite these results" note pulled the

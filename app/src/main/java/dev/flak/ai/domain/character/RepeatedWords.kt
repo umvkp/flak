@@ -202,7 +202,7 @@ object RepeatedWords {
             val items = LinkedHashMap<String, String>()
             emoji.findAll(reply).forEach { items.putIfAbsent("e:" + it.value, it.value) }
             word.find(reply)?.value?.takeIf { interjection(it).length < 4 && reply.startsWith(it) }?.let { items["o:" + interjection(it)] = it + "…" }
-            word.findAll(reply).map { it.value }.filter { it.length >= 4 && !everyday(it) && !obscene.containsMatchIn(it.lowercase()) }
+            word.findAll(reply).map { it.value }.filter { (it.length >= 4 || norm(it) in SHORT_HABIT_WORDS) && !everyday(it) && !obscene.containsMatchIn(it.lowercase()) }
                 .forEach { w -> items.putIfAbsent("w:" + stem(w), w.lowercase()) }
             items.forEach { (k, v) -> count[k] = (count[k] ?: 0) + 1; shown.putIfAbsent(k, v) }
         }
@@ -337,13 +337,22 @@ object RepeatedWords {
             .map { pairForms.getValue(it.key) to it.value }
     }
 
+    private val SHORT_HABIT_WORDS = setOf("чай", "чаю", "чаї", "tea", "mug", "cup")
+    private val DOMESTIC_PROP_GROUPS = listOf(
+        Regex("(?iu)(?<![\\p{L}])(?:кав\\p{L}*|коф\\p{L}*|чай\\p{L}*|чаю|чаєм|чаш[кц]\\p{L}*|круж[кц]\\p{L}*|горнят\\p{L}*|лат+е|капуч\\p{L}*|еспресо|эспрессо|coffee|tea|latte|cappuccino|espresso|mug|cup\\s+of)(?![\\p{L}])"),
+        Regex("(?iu)(?<![\\p{L}])(?:плед\\p{L}*|ковдр\\p{L}*|свіч[кц]\\p{L}*|дощ\\p{L}*\\s+за\\s+вікн\\p{L}*|blanket|candle)(?![\\p{L}])"),
+    )
     private val openingEcho = Regex("(?iu)^[\\s*_«\"]*([\\p{L}]{2,})\\s*(?:[,—–-]\\s*|\\s+)(?:то\\s+(?:й\\s+)?|так\\s+)\\1(?![\\p{L}])")
     private val stallingWardrobeMotif = Regex("(?iu)(?:переодяг|перевдяг|переоден)\\p{L}*[^.!?\n]{0,35}(?:зручн|удобн|комфорт)")
 
     private fun styleTics(scope: List<String>, userLines: List<String>): List<String> {
         if (scope.size < MIN_REPLIES) return emptyList()
         val tics = mutableListOf<String>()
-        if (scope.takeLast(MOTIF_WINDOW).count { stallingWardrobeMotif.containsMatchIn(it) } >= 2) {
+        val motifScope = scope.takeLast(MOTIF_WINDOW)
+        if (DOMESTIC_PROP_GROUPS.any { rx -> motifScope.count { rx.containsMatchIn(it) } >= 2 && userLines.none { rx.containsMatchIn(it) } }) {
+            tics += "Drop recurring domestic filler props (drinks, mugs, cozy background clichés) unless the other person brings them up — react directly to what they actually said."
+        }
+        if (motifScope.count { stallingWardrobeMotif.containsMatchIn(it) } >= 2) {
             tics += "Several of your recent replies stall or ask to change into something more comfortable; drop that motif completely."
         }
         val tail4 = scope.takeLast(4)

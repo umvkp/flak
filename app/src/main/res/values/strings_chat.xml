@@ -46,6 +46,7 @@
     <string name="chat_placeholder_video">Describe the video</string>
     <string name="chat_placeholder_research">What should I research?</string>
     <string name="chat_placeholder_ask">Ask %1$s</string>
+    <string name="chat_placeholder_message">Message…</string>
     <string name="chat_message_field">Message</string>
     <string name="chat_attach_description">Add a file, photo or clipboard content</string>
     <string name="chat_tools_and_modes">Tools and modes</string>

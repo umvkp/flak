@@ -224,6 +224,7 @@ fun ChatRoute(vm: ChatViewModel, callbacks: ChatCallbacks, onComposerHeight: (an
         // A shared chat looks like a character chat: its members' replies in bubbles (ROOM-02).
         LocalBrandedWaiting provides (state.ownerType != ConversationType.CHARACTER && state.ownerType != ConversationType.ROOM),
         LocalReplyBubble provides (state.ownerType == ConversationType.CHARACTER || state.ownerType == ConversationType.ROOM),
+        LocalCharacterBubbleName provides state.agentName?.takeIf { state.ownerType == ConversationType.CHARACTER && it.isNotBlank() },
         LocalToolWorkShown provides (state.ownerType != ConversationType.CHARACTER && state.ownerType != ConversationType.ROOM),
         LocalComposeProse provides composeText,
         LocalShowPhotoPrompt provides showPhotoPrompt,

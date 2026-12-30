@@ -374,4 +374,19 @@ class RepeatedWordsTest {
         assertTrue("complete possessive phrases stay unflagged: $complete",
             complete.none { it.equals("ти мій", true) || it.equals("я вся твоя", true) || it.equals("я твоя", true) })
     }
+
+    @Test fun catchesShortTeaAndAlternatingDomesticPropsWithoutPinkElephantWords() {
+        val teaReplies = listOf("П’ю чай зараз.", "Знову чай заварила.", "Ще один чай перед сном.")
+        val teaFound = RepeatedWords.find(teaReplies, "", listOf("Як справи?"))
+        assertTrue("3-letter «чай» must be caught: $teaFound", teaFound.any { it.equals("чай", ignoreCase = true) })
+
+        val mixed = listOf("Сиджу з чашкою кави.", "Потім ще чай зроблю.", "Ок, слухаю тебе.")
+        val note = RepeatedWords.note(mixed, "", listOf("Як день?")) ?: ""
+        assertTrue("alternating drinks must trigger prop note: $note", note.contains("domestic filler props"))
+        assertFalse("pink-elephant check: note must not echo кава", note.contains("кав", ignoreCase = true))
+        assertFalse("pink-elephant check: note must not echo чай", note.contains("чай", ignoreCase = true))
+
+        val userAsked = RepeatedWords.note(mixed, "", listOf("Яку каву любиш?")) ?: ""
+        assertFalse("when user brings up coffee, do not suppress it: $userAsked", userAsked.contains("domestic filler props"))
+    }
 }

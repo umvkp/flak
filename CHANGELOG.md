@@ -1,5 +1,12 @@
 # Changelog
 
+## [10.0.0] - 2026-12-30
+
+- Improve character naturalness: catch 3-letter drink words (`чай`, `tea`, `mug`, `cup`) and rotating domestic filler props (drinks/mugs/cozy clichés) in `RepeatedWords` without pink-elephant echoes, add associative topic clusters in `MemoryRanker`, detect sycophantic openers in `ConversationRhythm`, preserve first-person emotional parentheticals in `StageDirections`, strengthen anti-AI-reveal wording in `Context`, remove HR/boilerplate tail from `CharacterModel.textingVoice`, and apply gentle `0.15` frequency/presence penalty defaults on character chats.
+- Remove visual AI giveaways in Character chat UI: show the character name above bubbles via `LocalCharacterBubbleName`, use a natural `Message…` composer placeholder, and soften `fail_empty_body`.
+- Redesign `WhatsNewDialog` and `ReleaseNoteBody` with app icon, section labels, structured item cards, and collapsible cards for previous releases.
+- Promote `version.properties` to `10.0.0` (`STABLE`, `VERSION_CODE=399`) to disable release diagnostics/logcat, exclude `DebugProbesKt.bin` and `kotlin-tooling-metadata.json` from packaging, and sanitize `RELEASE_NOTES*.md` for colleague distribution.
+
 ## [10.0.0-beta.10]
 
 - Strip standalone parenthetical stage-direction lines `(...)` and orphaned play-script `—`/`–` dialogue dashes in `StageDirections`, and expand Ukrainian/Russian/English physical-action detection while preserving inline spoken asides.

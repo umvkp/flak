@@ -220,6 +220,8 @@ val LocalToolWorkShown = staticCompositionLocalOf { true }
  * its bubble (in the palettes that have one).
  */
 val LocalReplyBubble = staticCompositionLocalOf { true }
+/** Character name shown above replies in a Character chat instead of the raw LLM model id. */
+val LocalCharacterBubbleName = staticCompositionLocalOf<String?> { null }
 
 /** In a character chat: the user keeps a reply FlaK held to be the model's own addition as the character's development. */
 val LocalModelOwnMark = staticCompositionLocalOf<((Message) -> Unit)?> { null }
@@ -615,9 +617,11 @@ fun AssistantMessage(
         // One model label for the whole assistant turn, before its text or generated media.
         // Keep the actions below the result free of a second copy of the name.
         if (identity.title.isNotBlank() && (shown.isNotBlank() || meta.mode in setOf("image", "video") || active || message.audio.isNotBlank())) {
+            val bubbleLabel = LocalCharacterBubbleName.current?.takeIf { meta.roomSpeaker.isBlank() && meta.asAgent.isBlank() }
+                ?: ((if (meta.roomSpeaker.isNotBlank()) "${meta.roomSpeaker} · " else "") +
+                    (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/'))
             Text(
-                (if (meta.roomSpeaker.isNotBlank()) "${meta.roomSpeaker} · " else "") +
-                (if (meta.asAgent.isNotBlank()) "@${meta.asAgent} · " else "") + identity.title.substringAfterLast('/'),
+                bubbleLabel,
                 // The name only (the user, 2026-10-30: «міркування секунду оці слова» прибери): how long the model reasoned stays in its sheet.
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

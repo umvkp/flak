@@ -47,6 +47,7 @@
     <string name="chat_placeholder_image">Опишіть зображення</string>
     <string name="chat_placeholder_research">Що дослідити?</string>
     <string name="chat_placeholder_ask">Запитайте %1$s</string>
+    <string name="chat_placeholder_message">Повідомлення…</string>
     <string name="chat_message_field">Повідомлення</string>
     <string name="chat_attach_description">Додати файл, фото або вміст буфера</string>
     <string name="chat_tools_and_modes">Інструменти і режими</string>
