@@ -1278,7 +1278,7 @@ data class Relationship(
             val startTrust = if (couple) COUPLE_TRUST else BASE_TRUST
             val startCloseness = if (couple) COUPLE_CLOSENESS else BASE_CLOSENESS
             if (label.isNotBlank()) add("relationship: ${RelationshipLabels.forModel(label)}")
-            if (couple || familiarity >= 0.55) add("familiar with each other's ways; let shared context stay implicit without inventing memories")
+            if (familiarity >= 0.55) add("familiar with each other's ways; let shared context stay implicit without inventing memories")
             if (abs(now.trust - startTrust) > MOVED) add("trust: ${StateSnapshot.level(now.trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
             if (abs(now.closeness - startCloseness) > MOVED) add("closeness: ${StateSnapshot.level(now.closeness)}")

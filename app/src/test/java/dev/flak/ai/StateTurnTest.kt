@@ -137,6 +137,6 @@ class StateTurnTest {
         assertTrue(StateTurn.PROMPT.contains("factual feedback about a generated photo"))
         val awake = StateTurn.engine.start(java.time.LocalDateTime.of(2026, 12, 10, 14, 0).atZone(StateTurn.engine.config.zone).toInstant().toEpochMilli())
         assertTrue(StateTurn.voice(awake, "", "teasing").contains("cheeky banter"))
-        assertTrue(StateTurn.voice(awake, "", "").contains("playful spark"))
+        assertEquals("", StateTurn.voice(awake, "", ""))
     }
 }

@@ -166,7 +166,7 @@ object StateTurn {
             "warm" -> "When amused, you share the joke with the other person."
             "teasing" -> "Playful teasing, cheeky banter and warm humor come naturally to you when the mood is good."
             "earnest" -> "You tend to say what you mean without a punchline."
-            else -> "Keep a light, engaging playful spark when the moment is warm."
+            else -> ""
         }
     }
 }
