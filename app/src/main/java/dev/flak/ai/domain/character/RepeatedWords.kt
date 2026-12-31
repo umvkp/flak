@@ -188,6 +188,7 @@ object RepeatedWords {
         val ownStems = word.findAll(ownManner).map { stem(it.value) }.toSet()
         val topicUserLines = userLines.filterNot { negatedUserLine.containsMatchIn(it) }
         val userStems = topicUserLines.flatMap { line -> word.findAll(line).map { stem(it.value) }.toList() }.toSet()
+        val recentUserStems = topicUserLines.takeLast(2).flatMap { line -> word.findAll(line).map { stem(it.value) }.toList() }.toSet()
         // A name is capitalised inside a sentence: «Марина», «Олег» are who they talk about, never a habit. So is a word she never
         // writes in lower case: «Мась» opening her replies is how she calls him.
         val names = recent.flatMap { reply ->
@@ -210,7 +211,10 @@ object RepeatedWords {
             n >= MIN_REPLIES && when (k[0]) {
                 'e' -> k.substring(2) !in own
                 'o' -> k.substring(2).let { o -> stem(o) !in ownStems && stem(o) !in userStems && word.findAll(ownManner).none { interjection(it.value) == o } }
-                else -> k.substring(2).let { s -> s !in ownStems && s !in userStems && s !in names && s !in inTemplates }
+                else -> k.substring(2).let { s ->
+                    s !in ownStems && s !in names && s !in inTemplates &&
+                        (s !in userStems || (n >= 4 && s !in recentUserStems))
+                }
             }
         }.map { shown.getValue(it.key) to it.value }
         // REP-07: a reason that keeps coming back is read over a longer window than single words.

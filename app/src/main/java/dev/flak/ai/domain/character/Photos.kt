@@ -2160,8 +2160,8 @@ private val PHONE = Regex("(?iu)\\b(phone|smartphone|cellphone)s?\\b|\\bholding 
 
 /** Stale phone-in-hand claims from an earlier mirror/selfie when the shot is now taken by a timer or external camera. */
 private val HELD_PHONE = Regex(
-    "(?iu)\\b(?:holding|raising|lifts?|lifting)\\s+(?:the\\s+|a\\s+|her\\s+)?(?:phone|smartphone|cellphone|camera)\\b" +
-        "|\\b(?:phone|smartphone|cellphone)\\s+(?:in\\s+(?:one|her|his|their)\\s+hand|held|raised)\\b" +
+    "(?iu)\\b(?:holding|raising|lifts?|lifting)\\s+(?:the\\s+|a\\s+|her\\s+|his\\s+|their\\s+)?(?:phone|smartphone|cellphone|camera)\\b" +
+        "|\\b(?:phone|smartphone|cellphone)\\s+(?:in\\s+(?:one|her|his|their)\\s+(?:left\\s+|right\\s+)?hand|held|raised)\\b" +
         "|\\bholding\\s+(?:the\\s+|a\\s+)?camera\\b|\\bcamera[- ]holding\\b|\\bselfie\\s+arm\\b"
 )
 

@@ -358,4 +358,24 @@ class PhonePhotoCaptionTest {
         val undressedPrompt = PhotoPromptAssembler.render(undressed)
         assertFalse(undressedPrompt, undressedPrompt.contains("lived-in fabric with natural folds"))
     }
+
+    @Test fun unrequestedPhoneInHeldObjectsIsStrippedAndPoseFillerIsDeduplicated() {
+        val photo = spec(
+            "PORTRAIT",
+            VisualScene(
+                location = "living room by the window",
+                clothing = "oversized cream knit sweater",
+                lighting = "soft daylight",
+                action = "standing by the window",
+                posture = "standing, weight on her right leg, relaxed posture, natural stance",
+                heldObjects = "her smartphone in her right hand",
+            ),
+            PhotoCast(others = "", takenBy = "USER", person = "a 22-year-old woman"),
+            refs = listOf("IDENTITY_PRIMARY_FACE"),
+        ).copy(currentRequest = "Покажи себе вдома")
+        val prompt = PhotoPromptAssembler.render(photo)
+        assertFalse("unrequested smartphone must be stripped: $prompt", prompt.contains("smartphone in her right hand"))
+        assertFalse("duplicate standing verb must be dropped: $prompt", prompt.contains("standing by the window, standing,"))
+        assertFalse("hollow filler must be dropped: $prompt", prompt.contains("relaxed posture") || prompt.contains("natural stance"))
+    }
 }

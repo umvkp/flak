@@ -131,4 +131,12 @@ class StateTurnTest {
         val after = StateTurn.engine.facts(base.copy(phase = Phase.AFTERGLOW, intimateSince = now - 25 * 60_000L), "Ukrainian")
         assertTrue(after, after.contains("Новий оргазм одразу неможливий"))
     }
+
+    @Test fun promptTreatsPlayfulBanterAndPhotoCritiqueAsNoConflictAndVoiceAddsPlayfulSpark() {
+        assertTrue(StateTurn.PROMPT.contains("playful teasing"))
+        assertTrue(StateTurn.PROMPT.contains("factual feedback about a generated photo"))
+        val awake = StateTurn.engine.start(java.time.LocalDateTime.of(2026, 12, 10, 14, 0).atZone(StateTurn.engine.config.zone).toInstant().toEpochMilli())
+        assertTrue(StateTurn.voice(awake, "", "teasing").contains("cheeky banter"))
+        assertTrue(StateTurn.voice(awake, "", "").contains("playful spark"))
+    }
 }

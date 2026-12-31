@@ -389,4 +389,18 @@ class RepeatedWordsTest {
         val userAsked = RepeatedWords.note(mixed, "", listOf("Яку каву любиш?")) ?: ""
         assertFalse("when user brings up coffee, do not suppress it: $userAsked", userAsked.contains("domestic filler props"))
     }
+
+    @Test fun flagsHobbyWordLoopingFourTimesEvenIfUserMentionedItEarlier() {
+        val replies = listOf(
+            "Пішла до макетів, поки є час.",
+            "Та я тут, доробила трохи макетів.",
+            "А зараз знову до макетів.",
+            "Добре, сиджу над макетами.",
+            "Все, вертаюсь до макетів.",
+        )
+        val userLines = listOf("Професійні макети!", "Добре)", "Ок", "Як ти?")
+        val found = RepeatedWords.find(replies, "", userLines)
+        assertTrue("hobby loop repeating 4+ times after stale user echo must be caught: $found",
+            found.any { it.startsWith("макет", ignoreCase = true) })
+    }
 }

@@ -129,4 +129,21 @@ class PhotoAnatomyConsistencyTest {
         val clippingPhysics = PhotoCheck.parse("""{"same_person": 9, "limbs": "ok", "physics": ["Her forearm clips through the mattress surface"]}""")!!
         assertTrue("clipping physics reported as hardDefect", clippingPhysics.hardDefect)
     }
+
+    @Test
+    fun singleArmInHeldObjectsStillAnchorsSecondArmInPosture() {
+        val result = AnatomyConsistency.normalize(
+            AnatomyConsistency.SceneAnatomyInput(
+                capture = PhotoCapture.PHOTO_OF_CHARACTER,
+                mirror = false,
+                requested = "",
+                composition = "waist-up portrait",
+                action = "standing by the window",
+                posture = "weight on her right leg",
+                heldObjects = "a mug in her right hand",
+            )
+        )
+        assertTrue("second arm must be anchored even when first arm is in heldObjects: ${result.posture}",
+            result.posture.contains("her other arm resting naturally"))
+    }
 }

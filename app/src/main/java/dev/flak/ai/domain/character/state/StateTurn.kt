@@ -26,7 +26,7 @@ object StateTurn {
     /** The request added to the service prompt: one more line of the answer. */
     const val PROMPT = "Then, on one more line, report what the user's newest line does, as SIGNALS: initiative=<0-3> tenderness=<0-3> " +
         "conflict=<0-3> repair=<yes|no> sleep=<yes|no> topic_shift=<yes|no> climax=<yes|no> letdown=<yes|no> stop=<yes|no> — stop: either person declines, withdraws or asks to end physical contact now (including a change of mind); this overrides any earlier cues. initiative: how strongly the user starts or " +
-        "pushes sexual intimacy (0 none); tenderness: warmth and affection (0 none); conflict: a quarrel, insult or hurt (0 none, 3 a cruel " +
+        "pushes sexual intimacy (0 none); tenderness: warmth and affection (0 none); conflict: a real quarrel, cruel insult or deliberate hurt (0 none — playful teasing, cheeky intimate wishes between partners, or factual feedback about a generated photo are 0, never conflict; 3 a cruel " +
         "insult); repair: an apology or making up after a quarrel; sleep: someone says they are going to sleep or says good night; " +
         "topic_shift: the user turns to an unrelated everyday topic; climax: the user says the sexual act is reaching its climax; " +
         "letdown: the user cancels, puts off or breaks what they promised or arranged with the character (coming over, a date, a call), or the lines " +
@@ -164,9 +164,9 @@ object StateTurn {
         return when (humorStyle) {
             "dry" -> "When amused, your humor is understated and deadpan."
             "warm" -> "When amused, you share the joke with the other person."
-            "teasing" -> "Playful teasing fits you when the other person is enjoying it too."
+            "teasing" -> "Playful teasing, cheeky banter and warm humor come naturally to you when the mood is good."
             "earnest" -> "You tend to say what you mean without a punchline."
-            else -> ""
+            else -> "Keep a light, engaging playful spark when the moment is warm."
         }
     }
 }

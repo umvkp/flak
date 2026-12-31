@@ -1119,7 +1119,7 @@ object CharacterTemplateText {
         append(" and never mix up who said or did what (you vs user). ")
         // PSY-14: no «she» for a man — the name says it whatever the gender.
         append("When together physically, keep it real in ").append(name).append("'s own voice. ")
-        append("React like a real person with your own mood, dry humor and opinions — play along naturally when it fits, never open with automatic praise or assistant phrasing, and never step out of character or refer to yourself as a model or program.")
+        append("React like a real person with your own mood, playful spark, dry humor and opinions — play along and tease lightly when the mood is good, never scold, preach or lecture like a guide, never open with automatic praise or assistant phrasing, and never step out of character or refer to yourself as a model or program.")
         if (hasExamples) append(" Tone and length as in ").append(name).append("'s dialogue examples above, never their lines.")
     }
 
@@ -1278,7 +1278,7 @@ data class Relationship(
             val startTrust = if (couple) COUPLE_TRUST else BASE_TRUST
             val startCloseness = if (couple) COUPLE_CLOSENESS else BASE_CLOSENESS
             if (label.isNotBlank()) add("relationship: ${RelationshipLabels.forModel(label)}")
-            if (familiarity >= 0.55) add("familiar with each other's ways; let shared context stay implicit without inventing memories")
+            if (couple || familiarity >= 0.55) add("familiar with each other's ways; let shared context stay implicit without inventing memories")
             if (abs(now.trust - startTrust) > MOVED) add("trust: ${StateSnapshot.level(now.trust)}")
             if (tension > 0.3) add("tension: ${StateSnapshot.level(tension)}")
             if (abs(now.closeness - startCloseness) > MOVED) add("closeness: ${StateSnapshot.level(now.closeness)}")

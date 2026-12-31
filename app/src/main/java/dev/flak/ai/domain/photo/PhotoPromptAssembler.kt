@@ -88,7 +88,11 @@ object PhotoPromptAssembler {
         val rearShot = !environment && seenFromBehind(spec.cast?.composition.orEmpty(), spec.scene.posture, spec.change)
         val rawAction = shown(spec.scene.action)
         val rawPosture = shown(spec.scene.posture)
-        val rawHeld = if (holdsSomething(spec.scene.heldObjects)) shown(spec.scene.heldObjects) else ""
+        val phoneAsked = Regex("(?iu)\\b(телефон|смартфон|phone|smartphone)\\b").containsMatchIn(spec.currentRequest)
+        val rawHeld = if (holdsSomething(spec.scene.heldObjects)) {
+            if (phoneOutOfFrame && !phoneAsked) withoutThePhone(spec.scene.heldObjects)
+            else shown(spec.scene.heldObjects)
+        } else ""
         val rawPhysical = shown(spec.scene.physical)
         val freeHandFiltered = if (frontCamera) oneFreeHand(listOf(rawAction, rawPosture, rawHeld, rawPhysical)) else listOf(rawAction, rawPosture, rawHeld, rawPhysical)
 
@@ -442,12 +446,22 @@ object PhotoPromptAssembler {
             val who = if (bound) person.replace(WITH_TRAITS, "").replace(HAIR_COLOUR, "").trim().trimEnd(',') else person
             if (who.isNotBlank()) add(cap(who, 6))
             val action = cap(cleanBriefText(scene.action), 16)
-            val posture = cap(
+            val poseFiller = Regex("(?iu)\\b(?:(?:natural|relaxed)\\s+)+(?:posture|stance)\\b")
+            fun dropPoseFiller(text: String): String = text.split(Regex("\\s*,\\s*"))
+                .map { it.trim() }
+                .filterNot { it.isBlank() || poseFiller.matches(it) }
+                .joinToString(", ")
+            val leadVerb = Regex("(?iu)^(standing|sitting|lying)\\b")
+            val rawPosture = dropPoseFiller(
                 cleanBriefText(scene.posture)
                     .replace(Regex("(?iu)\\s+(?:with|holding)\\s+none\\b.*$"), "")
-                    .trim(),
-                30,
+                    .trim()
             )
+            val actionLead = leadVerb.find(action)?.value?.lowercase()
+            val dedupedPosture = if (actionLead != null && leadVerb.find(rawPosture)?.value?.lowercase() == actionLead) {
+                rawPosture.replace(Regex("(?iu)^$actionLead\\s*,\\s*"), "").trim()
+            } else rawPosture
+            val posture = cap(dedupedPosture, 30)
             val alreadyRearInPose = Regex("(?iu)\\b(?:seen from behind|from behind|back to the camera|back turned)\\b")
                 .containsMatchIn("$action $posture")
             if (rearShot && !alreadyRearInPose) add("seen from behind")
@@ -465,7 +479,7 @@ object PhotoPromptAssembler {
                         none { a -> a.contains(it, ignoreCase = true) }
                 }
                 ?.let { add("holding $it") }
-            cap(scene.physical, 10)
+            cap(dropPoseFiller(scene.physical), 10)
                 .takeIf { it.isNotBlank() && !Regex("(?iu)\\b(skin\\s+texture|skin\\s+tone|visible\\s+pores|freckle)").containsMatchIn(it) }
                 ?.let { add(it) }
             cap(cleanBriefText(scene.clothing), 30).takeIf { it.isNotBlank() }?.let {

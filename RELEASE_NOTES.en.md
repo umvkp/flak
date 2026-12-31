@@ -7,6 +7,11 @@
 - **Natural candid poses.** Expanded the pose library with over 30 anatomically grounded postures using real weight shifts, subtle shoulder asymmetry, and functional hand anchors matched to place, mood, and framing.
 - **Livelier expressions and skin.** Replaced glossy skin cues with unretouched natural tone variation, slightly off-center handheld framing, and live micro-expressions instead of frozen reference stares.
 - **Lived-in clothing and limb checks.** Added real fabric creases and folds at joints for clothed shots, tightened checks for missing or abruptly vanishing limbs, and enabled one auto-retry for plastic skin, soft detail, or low scene scores.
+- **Fixed arm, phone, and neck geometry.** Anchored the second arm even when the first holds an object, stripped unrequested phones from portrait frames, aligned the head on bent-forward rear shots, and preferred saved home outfits indoors.
+
+### Characters and behavior
+
+- **More playful spark, less lecturing.** Curbed preachy reactions and false conflict spirals on playful banter, caught repeated hobby loops, and answered pure photo critiques in words instead of sending unsolicited retakes.
 
 # FlaK 10.0.0
 

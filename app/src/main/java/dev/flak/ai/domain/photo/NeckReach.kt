@@ -25,9 +25,15 @@ internal object NeckReach {
             "(head|face|cheek)\\s+(down\\s+)?(on|against|into)\\s+the\\s+(pillow|mattress|bed|sheets?|floor))\\b",
     )
 
+    /** Standing bent forward at the waist/table seen from behind at hip level: a 180° look back twists the neck unnaturally. */
+    private val BENT_FORWARD = Regex(
+        "$P\\b(bent|bending|leaning|leans)\\s+(?:(?:slightly|a\\s+little|far)\\s+)?forward\\s+(?:at\\s+the\\s+waist|over)\\b",
+    )
+
     /** A look back over the shoulder to the camera. */
     private val LOOK_BACK = Regex(
         "$P\\b(over\\s+(her|his|their|the|one)\\s+shoulders?|(looking|looks|look|glanc\\w*|peek\\w*|peering|turn\\w*)\\s+back|" +
+            "turns?\\s+(her|his|their|the)\\s+head\\s+back|turning\\s+(her|his|their|the)\\s+head\\s+back|" +
             "back\\s+(at|toward|towards)\\s+the\\s+(lens|camera|viewer)|face\\s+turned\\s+(back|toward|towards)\\s+the\\s+(lens|camera))",
     )
 
@@ -73,10 +79,17 @@ internal object NeckReach {
 
     private const val FACE_RESTING = "her face resting sideways on her folded arms"
     private const val EXPRESSION_RESTING = "a relaxed, contented look in profile, eyes half-closed"
+    private const val BENT_HEAD_ALIGNED = "head aligned naturally with her shoulders, gaze angled down"
+    private const val BENT_EXPRESSION = "a relaxed, unguarded expression, gaze angled down"
 
     /** Whether [composition] or [posture] put her face down with the camera behind her. */
     fun faceDownFromBehind(composition: String, posture: String, change: String = ""): Boolean =
         (FACE_DOWN.containsMatchIn(posture) || FACE_DOWN.containsMatchIn(composition) || FACE_DOWN.containsMatchIn(change)) &&
+            seenFromBehind(composition, posture, change)
+
+    /** Whether [composition] or [posture] put her standing bent forward at the waist/over a surface with the camera behind her. */
+    fun bentForwardFromBehind(composition: String, posture: String, change: String = ""): Boolean =
+        (BENT_FORWARD.containsMatchIn(posture) || BENT_FORWARD.containsMatchIn(composition) || BENT_FORWARD.containsMatchIn(change)) &&
             seenFromBehind(composition, posture, change)
 
     /** [text] without the clauses that turn her face back; [replacement] stands where one was cut, once. */
@@ -87,20 +100,24 @@ internal object NeckReach {
         return (kept + replacement).joinToString(", ").trim()
     }
 
-    /** The spec whose face-down pose seen from behind keeps her head within a real neck's reach; any other spec as it is. */
+    /** The spec whose face-down or bent-forward pose seen from behind keeps her head within a real neck's reach; any other spec as it is. */
     fun apply(spec: PhotoShotSpec): PhotoShotSpec {
         val cast = spec.cast
         val composition = cast?.composition.orEmpty()
-        if (!faceDownFromBehind(composition, spec.scene.posture, spec.change)) return spec
+        val faceDown = faceDownFromBehind(composition, spec.scene.posture, spec.change)
+        val bentForward = !faceDown && bentForwardFromBehind(composition, spec.scene.posture, spec.change)
+        if (!faceDown && !bentForward) return spec
         val touched = LOOK_BACK.containsMatchIn(composition) || LOOK_BACK.containsMatchIn(spec.scene.posture) || LOOK_BACK.containsMatchIn(spec.expression)
         if (!touched) return spec
         val postureHasIt = LOOK_BACK.containsMatchIn(spec.scene.posture)
+        val headReplacement = if (faceDown) FACE_RESTING else BENT_HEAD_ALIGNED
+        val exprFallback = if (faceDown) EXPRESSION_RESTING else BENT_EXPRESSION
         return spec.copy(
-            cast = cast?.copy(composition = if (LOOK_BACK.containsMatchIn(composition)) withoutLookBack(composition, if (postureHasIt) "her face to one side" else FACE_RESTING) else composition),
-            scene = if (postureHasIt) spec.scene.copy(posture = withoutLookBack(spec.scene.posture, FACE_RESTING)) else spec.scene,
+            cast = cast?.copy(composition = if (LOOK_BACK.containsMatchIn(composition)) withoutLookBack(composition, if (postureHasIt) "her face to one side" else headReplacement) else composition),
+            scene = if (postureHasIt) spec.scene.copy(posture = withoutLookBack(spec.scene.posture, headReplacement)) else spec.scene,
             expression = if (LOOK_BACK.containsMatchIn(spec.expression)) {
                 spec.expression.split(Regex("\\s*[,;]\\s*")).filterNot { LOOK_BACK.containsMatchIn(it) || LENS.containsMatchIn(it) }
-                    .joinToString(", ").ifBlank { EXPRESSION_RESTING }
+                    .joinToString(", ").ifBlank { exprFallback }
             } else spec.expression,
         )
     }

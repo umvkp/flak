@@ -120,4 +120,14 @@ class NeckReachTest {
         assertFalse(prompt, Regex("(?i)over her shoulder|peeking back|back at the lens").containsMatchIn(prompt))
         assertTrue(prompt, prompt.contains("face resting sideways"))
     }
+
+    @Test fun aStandingBentForwardRearPoseDropsImpossibleLookBack() {
+        val prompt = PhotoPromptAssembler.render(spec(
+            posture = "standing, bent slightly forward at the waist toward the work table, turning her head back",
+            composition = "shot from behind, camera low at hip height, looking back over her shoulder toward the camera",
+            expression = "a teasing half-smile as she looks back over her shoulder",
+        ))
+        assertFalse(prompt, Regex("(?i)over her shoulder|turning her head back").containsMatchIn(prompt))
+        assertTrue(prompt, prompt.contains("head aligned naturally with her shoulders"))
+    }
 }

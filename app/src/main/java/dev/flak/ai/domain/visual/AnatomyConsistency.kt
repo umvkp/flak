@@ -281,6 +281,9 @@ object AnatomyConsistency {
                 } else if (actOut.isNotBlank() && isArmClause(actOut)) {
                     actOut = anchorClause(actOut)
                     adjustments += "Action: anchored unspecified second arm to her side"
+                } else {
+                    postOut = if (postOut.isNotBlank()) anchorClause(postOut) else restAnchor.removePrefix(", ")
+                    adjustments += "Posture: anchored unspecified second arm from held/composition clause"
                 }
             }
         }
