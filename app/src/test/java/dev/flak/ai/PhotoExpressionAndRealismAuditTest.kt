@@ -102,8 +102,8 @@ class PhotoExpressionAndRealismAuditTest {
         assertTrue(style.contains("natural 28mm camera lens perspective"))
         assertTrue(style.contains("mild ISO sensor noise"))
         assertTrue(skin.contains("real fine pores"))
-        assertTrue(skin.contains("slight ambient nose/cheek sheen"))
-        assertTrue(skin.contains("subtle under-eye creases"))
+        assertTrue(skin.contains("lifelike skin micro-texture"))
+        assertTrue(skin.contains("natural tonal depth across face, neck and body"))
         listOf("visible pores", "fine vellus hair", "matte where dry", "crisp micro-contrast", "subtle fine texture", "gentle natural depth falloff", "soft highlight rolloff").forEach { old ->
             assertFalse("Must not contain old trigger «$old»", style.contains(old, ignoreCase = true) || skin.contains(old, ignoreCase = true))
         }

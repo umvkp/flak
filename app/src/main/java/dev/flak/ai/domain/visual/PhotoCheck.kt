@@ -33,7 +33,8 @@ object PhotoCheck {
     )
     private val CONCRETE_LIMB_DEFECT = Regex(
         "(?iu)\\b(extra|third|fourth|six|sixth|seven|seventh|eight|eighth|more\\s+than|floating|detached|disconnected|stretched|elongated|" +
-            "impossible|backward|backwards|twisted|deformed|merged|fused|mismatched|disproportion\\p{L}*|broken|110)\\b|>\\s*[25]\\b"
+            "impossible|backward|backwards|twisted|deformed|merged|fused|mismatched|disproportion\\p{L}*|broken|110|" +
+            "missing\\s+(?:an?\\s+)?(?:arm|hand|leg|foot|limb)|amputat\\p{L}*|stump|only\\s+one\\s+(?:arm|hand|leg)|vanish\\p{L}*\\s+(?:arm|hand|leg))\\b|>\\s*[25]\\b"
     )
 
     /** [face]: her face reference is image 1 and the photo image 2; without one the photo is the only image and her face is not judged. */
@@ -44,7 +45,7 @@ object PhotoCheck {
         append(if (face) "Check image 2 as a photo editor would, and answer JSON only:\n" else "Check the photo as a photo editor would, and answer JSON only:\n")
         append(if (face) "{\"same_person\": 0-10 (10 = clearly the same face as image 1: face shape, features, eyes, nose, mouth, age; judge only where her face is visible, null if it is not),\n"
             else "{\"same_person\": null,\n")
-        append(" \"limbs\": \"ok\" or a list of clear anatomical defects (more than 2 arms or 2 legs, more than 5 fingers on a hand, a floating or detached hand/limb, an unnaturally stretched/elongated selfie arm, impossible joint bends or neck twist >110 deg, impossible opposite torso-to-hips twist or mixed front+rear intimate anatomy, malformed/duplicated breasts or genitals, mismatched head/body proportions; natural framing crops or limbs hidden behind torso, hair, blanket or objects are NOT missing — never report occluded, cropped or uncertain limbs as defects, and answer \"ok\" when unsure),\n")
+        append(" \"limbs\": \"ok\" or a list of clear anatomical defects (more than 2 arms or 2 legs, more than 5 fingers on a hand, a floating or detached hand/limb, a missing, amputated or abruptly vanishing arm, hand or leg that should be visible inside the frame, an unnaturally stretched/elongated selfie arm, impossible joint bends or neck twist >110 deg, impossible opposite torso-to-hips twist or mixed front+rear intimate anatomy, malformed/duplicated breasts or genitals, mismatched head/body proportions; natural framing crops or limbs hidden behind torso, hair, blanket or objects are NOT missing — never report occluded, cropped or uncertain limbs as defects, and answer \"ok\" when unsure),\n")
         append(" \"physics\": \"ok\" or a list of what is physically impossible in the photo (water coming out of a lamp, objects floating or drifting without support/grip, limbs clipping into furniture/bed/chair, mismatched shadows, or a mirror reflection that cannot physically match the scene),\n")
         append(" \"out_of_frame\": [] or a list of requested visible body parts or elements (e.g. \"chest\", \"breasts\", \"lower body\", \"legs\", \"hips\") that are cut off by the image frame edge or not visible in the actual image,\n")
         append(" \"scene\": 0-10 (how well the photo shows the request: place, pose, clothing, framing, who takes it),\n")

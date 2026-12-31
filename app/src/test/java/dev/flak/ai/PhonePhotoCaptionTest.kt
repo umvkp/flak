@@ -189,7 +189,7 @@ class PhonePhotoCaptionTest {
         assertTrue(prompt, prompt.startsWith(PhotoPromptAssembler.REFERENCE_BINDING))
         assertFalse(prompt, prompt.contains("skin tone, age"))
         assertFalse(prompt, Regex("(?i)\\b(blonde?|brunette|green eyes|grey-green)\\b").containsMatchIn(prompt))
-        assertTrue(prompt, prompt.contains("clean healthy") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("skin tone across face, neck, and body") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("phone sensor noise") && prompt.contains("subtle iPhone JPEG grain"))
+        assertTrue(prompt, prompt.contains("natural unretouched") && prompt.contains("subtle peach fuzz") && prompt.contains("individual eyebrow and hair strands") && prompt.contains("fine natural pores") && prompt.contains("skin tone across face, neck, and body") && prompt.contains("26mm smartphone wide lens, everyday background in focus") && prompt.contains("only the scene's own existing light") && prompt.contains("phone sensor noise") && prompt.contains("subtle iPhone JPEG grain"))
         // A face lit evenly in a dark room and beauty sheen read as AI (backup 2026-12-04): none of it.
         assertFalse(prompt, Regex("(?i)seamlessly lighting|sheen on cheekbones|high-resolution|phone HDR|Exact same person").containsMatchIn(prompt))
         // Any other generator keeps the labelled layout.
@@ -342,5 +342,20 @@ class PhonePhotoCaptionTest {
 
         val mixedDate = cafe.copy(scene = cafe.scene.copy(time = "early morning light, 23 December 2026"))
         assertFalse(PhotoPromptAssembler.render(mixedDate).contains("early morning light"))
+    }
+
+    @Test fun clothedCaptionAddsLivedInFabricAndLiveExpressionWithoutNegatives() {
+        val clothed = cafe.copy(expression = "slight asymmetric half-smile with warm crinkles by the eyes")
+        val clothedPrompt = PhotoPromptAssembler.render(clothed)
+        assertTrue(clothedPrompt, clothedPrompt.contains("lived-in fabric with natural folds at bends"))
+        assertTrue(clothedPrompt, clothedPrompt.contains("slight asymmetric half-smile"))
+        assertFalse(clothedPrompt, Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b").containsMatchIn(clothedPrompt))
+
+        val undressed = cafe.copy(
+            scene = cafe.scene.copy(clothing = "undressed under the running shower"),
+            expression = "calm sideways glance",
+        )
+        val undressedPrompt = PhotoPromptAssembler.render(undressed)
+        assertFalse(undressedPrompt, undressedPrompt.contains("lived-in fabric with natural folds"))
     }
 }

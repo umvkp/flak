@@ -1850,10 +1850,20 @@ constructor(
                 .map { s -> runCatching { JSONObject(s.context).optString("posture") }.getOrDefault("") }
             val recent = PoseEngine.recent(earlier)
             val mirror = (type ?: "").contains("MIRROR", ignoreCase = true)
-            PoseEngine.vary(scene.posture, scene.action, scene.location.ifBlank { stored.location }, mirror, recent,
-                selfie = (type ?: "").equals("SELFIE", ignoreCase = true), composition = cast?.composition.orEmpty(), physical = scene.physical)?.let { family ->
+            PoseEngine.varyPhrase(
+                posture = scene.posture,
+                action = scene.action,
+                place = scene.location.ifBlank { stored.location },
+                mirror = mirror,
+                recent = recent,
+                selfie = (type ?: "").equals("SELFIE", ignoreCase = true),
+                composition = cast?.composition.orEmpty(),
+                physical = scene.physical,
+                moodHint = "${scene.emotional} ${scene.action} $userText",
+                recentPostures = earlier,
+            )?.let { (family, words) ->
                 dev.flak.ai.domain.background.JobLog.event("POSE_VARIED", detail = "from=${PoseEngine.familyOf(scene.posture)} to=$family recent=$recent")
-                update = scene.copy(posture = family.words)
+                update = scene.copy(posture = words)
             }
         }
         if (userAction && replay == null && type != "MIRROR") {
@@ -2595,6 +2605,7 @@ constructor(
                 // in front of her chest», a towel «she has just reached for» and the other hand on the wall — the photo came with three hands.
                 append("each arm does one thing across all the fields together (composition, activity, posture, held_objects): an arm raised to her hair does not also cross her chest or hold the towel; say each arm's action once, at most two arms and two hands in all; do not invent an unrequested hand-to-hair or raised-arm pose; when a non-selfie pose moves an arm, state both arms naturally as connected from her shoulders (which arm bends and where her other arm rests), never leaving an unspecified floating arm in a tight crop; each visible hand rests naturally on a real surface, her lap, clothing or a held object rather than hovering in mid-air beside her face or hair; ")
                 append("Body & intimate anatomy: keep her spine, torso, pelvis, hips, buttocks, thighs and legs in one physically coherent orientation matching the single camera viewpoint — never twist torso and hips oppositely or mix front and rear views; keep natural adult female pelvic/hip/thigh proportions, smooth anatomical transitions, realistic breast/soft-tissue placement and grounded limb weight, surface contact and finger grip (no floating props, clipped limbs, mismatched shadows or impossible mirror reflections), and describe any visible skin, curves or anatomy in natural observational words matching the camera angle. ")
+                append("Living human naturalness: capture unposed in-between moments with gravity-led posture (weight shifted onto one leg or hip, slight natural slouch, uneven shoulders, soft compression against cushions/bed/chair) and give each visible hand a real everyday anchor (pocket, hair strand, sleeve cuff, strap, table, cushion, knee, doorframe) — never stiff symmetrical catalog posing, never dead hanging arms, and never omit, amputate or merge an arm into clothing or the background (both arms must connect visibly and naturally from her shoulders in medium/three-quarter/full shots; in a front selfie the camera-holding shoulder angles naturally toward the frame edge while the free hand has one natural resting point). Describe everyday garments with lived-in matte fabric texture, real creases and soft folds where elbows, waist and knees bend, and give her a whole-face candid micro-expression where her eyes engage with her mouth (subtle eye crinkles on a genuine smile, slight asymmetric half-smile, mid-thought or glancing slightly off-camera) rather than a dead-eyed neutral stare. ")
                 // The user, 2026-10-19 («якщо я прошу селфі то має бути селфі а не 3 руки»): the phone of a selfie is never listed in
                 // held_objects (below), so the brief gave both her hands to the hair, the chest and the towel, and the generator drew the
                 // phone in a third. In a selfie or a mirror shot one hand is the phone's.

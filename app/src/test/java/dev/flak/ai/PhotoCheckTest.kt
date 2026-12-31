@@ -95,6 +95,17 @@ class PhotoCheckTest {
         )!!
         assertTrue(real.hardDefect)
         assertEquals(listOf("neck twist >110 degrees"), real.limbs)
+
+        val missingArm = PhotoCheck.parse(
+            """{"same_person": 8, "limbs": ["missing left arm"], "physics": "ok", "scene": 7, "skin": "natural"}"""
+        )!!
+        assertTrue("missing arm must trigger retry", missingArm.hardDefect)
+        assertEquals(listOf("missing left arm"), missingArm.limbs)
+
+        val amputated = PhotoCheck.parse(
+            """{"same_person": 8, "limbs": ["amputated arm merging into sweater"], "physics": "ok", "scene": 6, "skin": "natural"}"""
+        )!!
+        assertTrue("amputated arm must trigger retry", amputated.hardDefect)
     }
 
     @Test fun outOfFramePartsAreParsedIntoCroppedFramingStatus() {

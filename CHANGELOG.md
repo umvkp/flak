@@ -1,5 +1,12 @@
 # Changelog
 
+## [10.1.0] - 2026-12-31
+
+- Upgrade `PoseEngine` with 30+ anatomically grounded, context-aware candid pose variants (`PoseMood`, `PoseOption`, `inferMood`, `varyPhrase`) using gravity-led posture and functional hand anchors, wired into `Visual.kt`.
+- Refine `PhotoPromptAssembler` and `PhotoRealismProfile`: replace glossy skin wording with organic unretouched tone variation (keeping `ORIGINAL_SKIN` pinned to the Dec 12 baseline), add slightly off-center handheld framing to `SEEDREAM_CAMERA`, inject live positive expression into Seedream's subject clause, add lived-in fabric creases/folds for clothed shots, and raise the posture cap from 24 to 30 words.
+- Tighten `CHARACTER_SCENE_BRIEF` (`Visual.kt`) with candid lifestyle naturalness guidance (weight shift, hand anchors, connected visible arms, lived-in matte fabrics, whole-face micro-expressions).
+- Extend `PhotoCheck` to detect concrete missing/amputated/vanishing limbs (preserving occluded/cropped exceptions) and trigger at most one auto-retry in `Photos.kt` for `plastic` skin, `soft` detail, or `scene <= 4`.
+
 ## [10.0.0] - 2026-12-30
 
 - Improve character naturalness: catch 3-letter drink words (`чай`, `tea`, `mug`, `cup`) and rotating domestic filler props (drinks/mugs/cozy clichés) in `RepeatedWords` without pink-elephant echoes, add associative topic clusters in `MemoryRanker`, detect sycophantic openers in `ConversationRhythm`, preserve first-person emotional parentheticals in `StageDirections`, strengthen anti-AI-reveal wording in `Context`, remove HR/boilerplate tail from `CharacterModel.textingVoice`, and apply gentle `0.15` frequency/presence penalty defaults on character chats.

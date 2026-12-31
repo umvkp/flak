@@ -37,8 +37,9 @@ class PhotoExperimentTest {
         assertEquals(PhotoExperiment.Variant.CURRENT, PhotoExperiment.variant)
         val prompt = PhotoPromptAssembler.render(spec(false))
         assertTrue(prompt, prompt.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
-        assertTrue(prompt, prompt.contains("clean healthy freckle-free skin"))
-        assertTrue(prompt, prompt.contains("even skin tone"))
+        assertTrue(prompt, prompt.contains("natural unretouched freckle-free skin"))
+        assertTrue(prompt, prompt.contains("slight natural tone variation"))
+        assertTrue(prompt, prompt.contains("natural skin tone across face, neck, and body"))
         assertTrue(prompt, prompt.contains("subtle iPhone JPEG grain"))
         assertFalse(prompt, prompt.contains("natural sheen on nose and cheeks"))
         for (freckles in listOf(false, true)) {
@@ -57,7 +58,7 @@ class PhotoExperimentTest {
     @Test fun originalRetainsWinningSkinAndPhoneCamera() {
         PhotoExperiment.variant = PhotoExperiment.Variant.ORIGINAL
         val text = PhotoPromptAssembler.render(spec(false))
-        assertTrue(text.contains(PhotoPromptAssembler.SEEDREAM_SKIN))
+        assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_SKIN))
         assertTrue(text.contains(PhotoPromptAssembler.ORIGINAL_CAMERA))
         assertTrue(text.contains("subtle iPhone JPEG grain"))
         assertFalse(text.contains("crisp subject detail"))

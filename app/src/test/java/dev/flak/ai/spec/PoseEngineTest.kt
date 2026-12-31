@@ -125,4 +125,82 @@ class PoseEngineTest {
             ),
         )
     }
+
+    @Test fun allPoseVariantsReadBackCleanlyAndObeySafetyRules() {
+        val bannedTwist = Regex("(?i)sideways|crossed over|hips slightly angled|propped up on an elbow|legs tucked under|armrest")
+        val negatives = Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b")
+        val twoHands = Regex("(?i)\\b(both\\s+(?:arms|hands|forearms|palms)|two\\s+(?:arms|hands)|folded\\s+hands)\\b")
+        val total = PoseEngine.variants.values.sumOf { it.size }
+        assertTrue("Expected 30+ grounded variants, got $total", total >= 30)
+        for ((family, options) in PoseEngine.variants) {
+            assertTrue("family $family needs variants", options.isNotEmpty())
+            for (opt in options) {
+                assertEquals("variant reads back to $family: ${opt.text}", family, PoseEngine.familyOf(opt.text))
+                assertFalse("banned twist in $family: ${opt.text}", bannedTwist.containsMatchIn(opt.text))
+                assertFalse("negative word in $family: ${opt.text}", negatives.containsMatchIn(opt.text))
+                if (opt.selfieSafe) {
+                    assertFalse("selfie variant seen from behind: ${opt.text}", dev.flak.ai.domain.character.seenFromBehind(opt.text))
+                    assertFalse("selfie variant uses two hands: ${opt.text}", twoHands.containsMatchIn(opt.text))
+                }
+            }
+        }
+    }
+
+    @Test fun varyPhraseMatchesPlaceMoodAndAvoidsRecentPostures() {
+        val random = Random(42)
+        val first = PoseEngine.varyPhrase(
+            posture = "standing relaxed",
+            action = "glancing up",
+            place = "her bedroom",
+            mirror = false,
+            recent = listOf(Family.STANDING),
+            random = random,
+            moodHint = "cozy sleepy evening",
+        )
+        assertNotNull(first)
+        assertTrue(first!!.first != Family.STANDING)
+        assertEquals(first.first, PoseEngine.familyOf(first.second))
+
+        val cafeSelfie = PoseEngine.varyPhrase(
+            posture = "standing by the window",
+            action = "smiling",
+            place = "cafe",
+            mirror = false,
+            recent = listOf(Family.STANDING),
+            random = random,
+            selfie = true,
+            composition = "close-up chest-up frame",
+            moodHint = "warm playful teasing",
+        )
+        assertNotNull(cafeSelfie)
+        assertFalse(dev.flak.ai.domain.character.seenFromBehind(cafeSelfie!!.second))
+
+        val outdoor = PoseEngine.varyPhrase(
+            posture = "standing on the sidewalk",
+            action = "glancing aside",
+            place = "city street outside",
+            mirror = false,
+            recent = listOf(Family.STANDING),
+            random = random,
+            moodHint = "casual walk",
+        )
+        assertNotNull(outdoor)
+        assertTrue(outdoor!!.first != Family.STANDING)
+
+        val avoided = mutableListOf<String>()
+        repeat(3) {
+            val pick = PoseEngine.varyPhrase(
+                posture = "standing",
+                action = "resting",
+                place = "her living room",
+                mirror = false,
+                recent = listOf(Family.STANDING),
+                random = random,
+                recentPostures = avoided,
+            )
+            assertNotNull(pick)
+            avoided += pick!!.second
+        }
+        assertTrue("consecutive phrases should vary", avoided.toSet().size >= 2)
+    }
 }

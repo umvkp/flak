@@ -28,6 +28,16 @@ object PoseEngine {
         STANDING("standing relaxed with the weight on one leg", null),
     }
 
+    enum class PoseMood { ANY, CASUAL, WARM, COZY, OUTDOOR }
+
+    data class PoseOption(
+        val text: String,
+        val placeNeeds: Regex? = null,
+        val selfieSafe: Boolean = true,
+        val tightCropSafe: Boolean = false,
+        val mood: PoseMood = PoseMood.ANY,
+    )
+
     private const val P = "(?iu)"
     private val BED = Regex("$P\\bbed(room)?\\b")
     private val SOFT = Regex("$P\\b(bed(room)?|sofa|couch|armchair|living room)\\b")
@@ -35,6 +45,81 @@ object PoseEngine {
     private val PERCH = Regex("$P\\b(kitchen|counter|windowsill|window sill|balcony)\\b")
     private val SEAT = Regex("$P\\b(bed(room)?|sofa|couch|armchair|chair|stool|bench|cafe|café|restaurant|bar|table|desk|kitchen|living room|office|car|balcony|park)\\b")
     private val WALK = Regex("$P\\b(street|park|road|sidewalk|pavement|square|beach|hallway|corridor|outside|outdoors|city|town|alley|promenade|embankment)\\b")
+    private val MOOD_WARM = Regex("$P\\b(warm\\w*|playful\\w*|flirt\\w*|teas\\w*|affection\\w*|intimat\\w*|smiling\\s+warmly|tender\\w*|cheeky|soft\\s+laugh|grin\\w*|kiss\\w*|усм[іи]х|грайлив|флірт|ніжн|тепл|цілу)\\b")
+    private val MOOD_COZY = Regex("$P\\b(tired|sleepy|evening|night|cozy|cosy|loung\\w*|lazy|morning|rest\\w*|unhurried|sofa|couch|bed|blanket|втом\\w*|сонн\\w*|веч[іе]р|ніч|ліжк|диван|затиш)\\b")
+    private val MOOD_OUTDOOR = Regex("$P\\b(street|park|road|sidewalk|pavement|square|beach|cafe|café|balcony|outside|outdoors|city|town|alley|promenade|embankment|вулиц|парк|кав.?ярн|балкон)\\b")
+
+    /**
+     * Anatomically grounded pose variants per family (32+ natural human options).
+     * Every variant specifies realistic weight distribution, shoulder asymmetry, and connected arm/hand placement:
+     * non-selfie full/medium options place both arms naturally; `selfieSafe` options leave at most one free hand.
+     */
+    val variants: Map<Family, List<PoseOption>> by lazy {
+        mapOf(
+            Family.LYING_FRONT to listOf(
+                PoseOption("lying on the stomach on the bed, weight propped up on both forearms, shoulders uneven, lower legs bent upward loosely behind", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("lying on the stomach across the pillows, propped on both forearms with fingers resting lightly on the sheet, ankles crossed softly behind", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("lying on the stomach diagonally on the mattress, one forearm supporting the chin and the other arm bent flat beside the chest", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+            ),
+            Family.LYING to listOf(
+                PoseOption("lying on one side on the pillows, head resting on one hand, upper shoulder dropping forward slightly while the other arm rests on the sheet", SOFT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("lying on one side with knees loosely bent, top arm resting gently along the waist and lower arm tucked beneath the pillow", SOFT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("lying back comfortably into the pillows, shoulders asymmetric and one arm bent loosely near the collarbone while the other rests along the hip", SOFT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("lying comfortably on one side, head slightly tilted into the pillow, free hand resting lightly near the collarbone", SOFT, selfieSafe = true, tightCropSafe = true, mood = PoseMood.WARM),
+            ),
+            Family.CURLED_UP to listOf(
+                PoseOption("sitting with one leg loosely bent to the side on the cushion, torso leaning gently into the backrest, one hand resting on the knee and the other on the seat", SOFT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("sitting curled slightly into the corner of the sofa, weight settled on one hip, one forearm resting on the thigh and the other hand tucked near the cushion edge", SOFT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("sitting with one leg loosely bent to the side, shoulders dipped unevenly, one hand resting lightly on the thigh", SOFT, selfieSafe = true, tightCropSafe = false, mood = PoseMood.WARM),
+            ),
+            Family.KNEELING to listOf(
+                PoseOption("kneeling on the bed, weight settled back on the heels, spine tall and slightly asymmetric, hands resting lightly on the thighs", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("kneeling upright on the mattress, one hip shifted gently aside, fingers resting naturally on the knees and shoulders relaxed unevenly", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("kneeling on the bed with hips resting near the heels, one hand placed down on the duvet for balance and the other resting along the thigh", BED, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+            ),
+            Family.SITTING_FLOOR to listOf(
+                PoseOption("sitting on the floor with knees drawn up comfortably, back leaning against the bed frame, one arm resting across the shins and the other palm flat on the rug", HOME, selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("sitting on the floor against the sofa base, one knee up and the other leg extended casually, one hand resting on the knee and the other beside the hip", HOME, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("sitting on the floor beside the wall, shoulders slightly uneven, one arm bent across the raised knee and the other arm resting loosely along the floor", HOME, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+            ),
+            Family.PERCHED to listOf(
+                PoseOption("perched casually on the edge of the kitchen counter, one palm braced down beside the hip and the other hand resting lightly on the thigh, shoulders slightly uneven", Regex("$P\\b(kitchen|counter)\\b"), selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("sitting casually on the edge of the windowsill, weight leaning slightly forward, one hand resting on the frame and the other resting along the knee", Regex("$P\\b(windowsill|window sill|balcony)\\b"), selfieSafe = false, tightCropSafe = false, mood = PoseMood.COZY),
+                PoseOption("sitting casually on the edge of the windowsill, one shoulder angled gently toward the light, free hand resting on the sill beside the hip", Regex("$P\\b(windowsill|window sill|balcony)\\b"), selfieSafe = true, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("sitting casually on the edge of the counter, heels resting lightly off the floor, one hand braced beside the thigh and the other hanging naturally at the side", Regex("$P\\b(kitchen|counter)\\b"), selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+            ),
+            Family.SITTING to listOf(
+                PoseOption("sitting back into the seat with a slight natural slouch, weight shifted to one hip, one hand resting loosely on the lap and the other resting along the edge of the seat", SEAT, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("sitting forward slightly at the table, one elbow resting lightly on the surface and the other arm draped casually beside the torso", SEAT, selfieSafe = false, tightCropSafe = true, mood = PoseMood.WARM),
+                PoseOption("sitting with one shoulder gently dipped toward the frame, free hand lightly tucked near the jawline or collarbone", SEAT, selfieSafe = true, tightCropSafe = true, mood = PoseMood.WARM),
+                PoseOption("sitting upright yet unhurried, weight settled evenly into the chair, free hand resting naturally against the shoulder strap or sleeve", SEAT, selfieSafe = true, tightCropSafe = true, mood = PoseMood.CASUAL),
+            ),
+            Family.WALKING to listOf(
+                PoseOption("caught mid-step along the pavement, weight rolling onto the front foot, one hand tucking stray hair behind the ear and the other hand lightly holding a bag strap or pocket edge", WALK, selfieSafe = false, tightCropSafe = false, mood = PoseMood.OUTDOOR),
+                PoseOption("walking at an unhurried pace with natural shoulder motion, one hand resting loosely in a jacket pocket and the other hand swinging naturally beside the thigh", WALK, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("walking casually mid-step, shoulders subtly asymmetric, free hand brushing a stray lock near the temple", WALK, selfieSafe = true, tightCropSafe = true, mood = PoseMood.OUTDOOR),
+            ),
+            Family.LEANING to listOf(
+                PoseOption("leaning one shoulder into the doorway or wall with weight settled onto the closer hip, one palm braced lightly against the wall and the other thumb hooked in a pocket", null, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("leaning gently against the doorway or window frame, head slightly tilted, free hand resting near the collarbone or sleeve edge", null, selfieSafe = true, tightCropSafe = true, mood = PoseMood.WARM),
+                PoseOption("leaning forward slightly with one forearm resting on the nearby counter or table, shoulders uneven and the other hand loosely holding a sleeve edge", null, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("leaning one shoulder gently against the wall, weight relaxed into the hip, free hand resting lightly along the waist", null, selfieSafe = true, tightCropSafe = false, mood = PoseMood.COZY),
+            ),
+            Family.STANDING to listOf(
+                PoseOption("standing with weight shifted onto the back leg and front knee slightly soft, one thumb hooked loosely in a pocket while the other hand adjusts a sleeve cuff", null, selfieSafe = false, tightCropSafe = false, mood = PoseMood.CASUAL),
+                PoseOption("standing with subtle natural slouch and weight on one hip, one hand tucking a loose hair strand behind the ear and the other hand resting lightly at the waistband", null, selfieSafe = false, tightCropSafe = false, mood = PoseMood.WARM),
+                PoseOption("standing with shoulders slightly uneven and head tilted gently, free hand tucking a stray strand of hair near the ear", null, selfieSafe = true, tightCropSafe = true, mood = PoseMood.WARM),
+                PoseOption("standing upright yet unhurried, weight shifted to one side, free hand resting softly near the neckline", null, selfieSafe = true, tightCropSafe = true, mood = PoseMood.CASUAL),
+            ),
+        )
+    }
+
+    fun inferMood(hint: String, place: String): PoseMood = when {
+        MOOD_WARM.containsMatchIn(hint) -> PoseMood.WARM
+        MOOD_COZY.containsMatchIn(hint) || MOOD_COZY.containsMatchIn(place) -> PoseMood.COZY
+        MOOD_OUTDOOR.containsMatchIn(place) -> PoseMood.OUTDOOR
+        else -> PoseMood.CASUAL
+    }
 
     /** The families, the most specific first: «lying on the stomach» is not plain lying, «sitting on the floor» not plain sitting. */
     // Lazy: [Family]'s own constructor reads this object, so an eager list could be built while Family is still being made (null entries).
@@ -120,5 +205,37 @@ object PoseEngine {
                 !(selfie && needsBothArms(f)) && !(tightCrop && needsWideFrame(f))
         }
         return fits.randomOrNull(random)
+    }
+
+    /**
+     * Picks a non-repeating [Family] and a context-matched, anatomically grounded pose wording for the current
+     * place, camera framing (`selfie`, `composition`), mood hint and recent posture phrases.
+     */
+    fun varyPhrase(
+        posture: String,
+        action: String,
+        place: String,
+        mirror: Boolean,
+        recent: List<Family>,
+        random: Random = Random.Default,
+        selfie: Boolean = false,
+        composition: String = "",
+        physical: String = "",
+        moodHint: String = "",
+        recentPostures: List<String> = emptyList(),
+    ): Pair<Family, String>? {
+        val family = vary(posture, action, place, mirror, recent, random, selfie, composition, physical) ?: return null
+        val tightCrop = TIGHT_CROP.containsMatchIn(composition)
+        val pool = variants[family].orEmpty().filter { opt ->
+            (opt.placeNeeds == null || opt.placeNeeds.containsMatchIn(place)) &&
+                (!selfie || opt.selfieSafe) &&
+                (!tightCrop || opt.tightCropSafe)
+        }
+        if (pool.isEmpty()) return family to family.words
+        val recentSet = recentPostures.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+        val fresh = pool.filterNot { it.text.trim().lowercase() in recentSet }.ifEmpty { pool }
+        val mood = inferMood(moodHint, place)
+        val moodMatched = fresh.filter { it.mood == mood }.ifEmpty { fresh.filter { it.mood == PoseMood.ANY } }.ifEmpty { fresh }
+        return family to (moodMatched.randomOrNull(random)?.text ?: family.words)
     }
 }

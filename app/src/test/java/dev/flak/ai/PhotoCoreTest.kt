@@ -48,13 +48,13 @@ class PhotoCoreTest {
     fun realismProfileUsesMattePoresAndPhysicalLightWithoutPlasticOrNegationTriggers() {
         val skin = PhotoRealismProfile.NATURAL_SKIN
         assertTrue("Expected natural unretouched skin micro-texture: $skin",
-            skin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases"))
+            skin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, lifelike skin micro-texture and natural tonal depth across face, neck and body"))
         listOf("gentle natural sheen", "clear", "even tone", "even-toned", "soft", "freckles", "visible pores", "fine vellus hair", "matte where dry").forEach { bad ->
             assertFalse("NATURAL_SKIN must not contain «$bad»: $skin", skin.contains(bad, ignoreCase = true))
         }
 
         val freckledSkin = PhotoRealismProfile.skinFor(freckles = true, materials = PhotoRealismProfile.MATERIALS, photographic = true)
-        assertTrue(freckledSkin, freckledSkin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles"))
+        assertTrue(freckledSkin, freckledSkin.contains("authentic unretouched skin for her age with real fine pores, faint tonal variation, lifelike skin micro-texture, natural tonal depth across face, neck and body and her own freckles"))
 
         val style = PhotoRealismProfile.NATURAL_STYLE
         assertTrue(style, style.contains("unposed candid everyday snapshot"))

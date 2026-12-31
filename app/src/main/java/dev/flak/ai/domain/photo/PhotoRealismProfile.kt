@@ -30,10 +30,10 @@ object PhotoRealismProfile {
         "Water comes only from its real source, a shower head or a tap; on her skin a thin wet film, streams and drops, wet hair darker and clinging. "
 
     const val NATURAL_SKIN =
-        "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen and subtle under-eye creases; "
+        "authentic unretouched skin for her age with real fine pores, faint tonal variation, lifelike skin micro-texture and natural tonal depth across face, neck and body; "
 
     private const val FRECKLED_SKIN =
-        "authentic unretouched skin for her age with real fine pores, faint tonal variation, slight ambient nose/cheek sheen, subtle under-eye creases and her own freckles; "
+        "authentic unretouched skin for her age with real fine pores, faint tonal variation, lifelike skin micro-texture, natural tonal depth across face, neck and body and her own freckles; "
 
     const val NATURAL_STYLE =
         "unposed candid everyday snapshot, natural 28mm camera lens perspective, natural moderate depth of field; raw existing ambient light, uneven shadows, mild ISO sensor noise, ungraded white balance."

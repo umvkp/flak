@@ -215,7 +215,7 @@ object PhotoPromptAssembler {
                 // win; her face, eyes and hair colour from the saved look never compete with it.
                 if (bound) {
                     val binding = if (face == 0) REFERENCE_BINDING
-                    else "The same person as in reference image ${face + 1}: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
+                    else "The same person as in reference image ${face + 1}: their face, features, hair colour, proportions and skin tone; fresh unposed expression, natural gaze, mouth and light belong to this moment."
                     append(binding).append(' ')
                     val extra = spec.referenceLabels.indices.filter { it != face && spec.referenceLabels[it] == "IDENTITY_FACE" }
                     if (!rearShot && extra.isNotEmpty()) append("Other views in images ${extra.joinToString { (it + 1).toString() }} belong to this same person. Preserve facial geometry and distinctive features from image ${face + 1}. ")
@@ -353,19 +353,19 @@ object PhotoPromptAssembler {
      * kept short. Nothing negative: the generator draws the words it reads.
      */
     /** Seedream's first words when the face reference travels: the reference decides who they are. */
-    internal const val REFERENCE_BINDING = "The same person as in the reference photo: their face, features, hair colour, proportions and skin tone; expression, gaze, makeup and light belong to this moment."
+    internal const val REFERENCE_BINDING = "The same person as in the reference photo: their face, features, hair colour, proportions and skin tone; fresh unposed expression, natural gaze, mouth and light belong to this moment."
 
     /** Seedream's reference binding for rear shots where the face is turned away so Image 1 is never orphaned. */
     internal const val REFERENCE_BINDING_BODY_ONLY =
         "The same person as in the reference photo: their hair colour, skin tone and natural build; seen from behind with their face turned away."
 
-    /** Winning blind-vote 9-to-4 Seedream skin text (83df79de, FlaK-фото-AB-2026-12-12): no synthetic sheen or under-eye creases. */
-    internal const val SEEDREAM_SKIN = "clean healthy freckle-free skin, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
-        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+    /** Natural unretouched Seedream skin text: real fine pores and organic tone variation without beauty-retouch gloss or oily sheen. */
+    internal const val SEEDREAM_SKIN = "natural unretouched freckle-free skin, fine natural pores, slight natural tone variation, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "natural skin tone across face, neck, and body, natural human anatomy and proportions"
 
-    /** Winning blind-vote Seedream skin text for a character whose saved look has freckles (PHO-03, RR-02). */
-    internal const val SEEDREAM_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
-        "even skin tone across face, neck, and body, natural human anatomy and proportions"
+    /** [SEEDREAM_SKIN] for a character whose saved look has freckles (PHO-03, RR-02). */
+    internal const val SEEDREAM_SKIN_FRECKLED = "natural unretouched skin with her natural freckles, fine natural pores, slight natural tone variation, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "natural skin tone across face, neck, and body, natural human anatomy and proportions"
 
     /** Alternate unretouched skin standard kept for [PhotoExperiment.Variant.CORE] A/B evaluation only. */
     internal const val CORE_SKIN = "authentic unretouched skin true to the person's age, real fine pores, faint tonal variation, a slight natural sheen on nose and cheeks, " +
@@ -375,14 +375,16 @@ object PhotoPromptAssembler {
     internal const val CORE_SKIN_FRECKLED = "authentic unretouched skin true to the person's age with the person's own natural freckles, real fine pores, faint tonal variation, " +
         "a slight natural sheen on nose and cheeks, subtle under-eye creases, subtle peach fuzz, individual eyebrow and hair strands, natural human anatomy and proportions"
 
-    /** Legacy alias kept for [PhotoExperiment.Variant.ORIGINAL] and [QualityCore] compatibility. */
-    internal const val ORIGINAL_SKIN = SEEDREAM_SKIN
+    /** December 12 blind-vote baseline kept for [PhotoExperiment.Variant.ORIGINAL] A/B evaluation. */
+    internal const val ORIGINAL_SKIN = "clean healthy freckle-free skin, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "even skin tone across face, neck, and body, natural human anatomy and proportions"
 
-    /** Legacy alias kept for [PhotoExperiment.Variant.ORIGINAL] and [QualityCore] compatibility. */
-    internal const val ORIGINAL_SKIN_FRECKLED = SEEDREAM_SKIN_FRECKLED
+    /** [ORIGINAL_SKIN] for a character whose saved look has freckles. */
+    internal const val ORIGINAL_SKIN_FRECKLED = "clean healthy skin with her natural freckles, fine natural pores, subtle peach fuzz, individual eyebrow and hair strands, " +
+        "even skin tone across face, neck, and body, natural human anatomy and proportions"
 
     /** A phone's honest light and optics: one light over the subject and the room, the background sharp, real sensor noise and grain. */
-    internal const val SEEDREAM_CAMERA = "only the scene's own existing light with uneven real shadows, casual framing, " +
+    internal const val SEEDREAM_CAMERA = "only the scene's own existing light with uneven real shadows, casual off-center handheld framing, " +
         "26mm smartphone wide lens, everyday background in focus, honest auto-exposure, phone sensor noise, subtle iPhone JPEG grain"
 
     /** Close-up phone portrait optics: natural close-focus on the eyes without studio bokeh or duplicate hair tokens. */
@@ -444,7 +446,7 @@ object PhotoPromptAssembler {
                 cleanBriefText(scene.posture)
                     .replace(Regex("(?iu)\\s+(?:with|holding)\\s+none\\b.*$"), "")
                     .trim(),
-                24,
+                30,
             )
             val alreadyRearInPose = Regex("(?iu)\\b(?:seen from behind|from behind|back to the camera|back turned)\\b")
                 .containsMatchIn("$action $posture")
@@ -466,7 +468,19 @@ object PhotoPromptAssembler {
             cap(scene.physical, 10)
                 .takeIf { it.isNotBlank() && !Regex("(?iu)\\b(skin\\s+texture|skin\\s+tone|visible\\s+pores|freckle)").containsMatchIn(it) }
                 ?.let { add(it) }
-            cap(cleanBriefText(scene.clothing), 30).takeIf { it.isNotBlank() }?.let { add(if (UNDRESSED.containsMatchIn(it)) it else "wearing $it") }
+            cap(cleanBriefText(scene.clothing), 30).takeIf { it.isNotBlank() }?.let {
+                if (UNDRESSED.containsMatchIn(it)) add(it)
+                else add("wearing $it, lived-in fabric with natural folds at bends")
+            }
+            if (spec.cast?.faceInFrame != false) {
+                val liveExpr = cap(cleanBriefText(spec.expression), 12)
+                val negative = Regex("(?i)\\b(no|not|never|without|avoid|don't)\\b")
+                if (liveExpr.isNotBlank() && !negative.containsMatchIn(liveExpr) &&
+                    none { a -> a.contains(liveExpr, ignoreCase = true) }
+                ) {
+                    add(liveExpr)
+                }
+            }
         }
         append(shot).append(" of ").append(spec.name.trim().ifBlank { "the character" })
         if (subject.isNotEmpty()) append(", ").append(subject.joinToString(", "))

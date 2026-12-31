@@ -1783,9 +1783,10 @@ constructor(
                     .put("qualityConfirmed", first?.confirmed(faceExpected) == true)
                     .put("framingStatus", firstFraming.framingStatus)
                     .put("outOfFrame", JSONArray(firstFraming.outOfFrame))
-                if (first == null || (!first.hardDefect && !firstFraming.shouldOfferWiderFraming)) return@let
+                val qualityDefect = first != null && (first.skin == "plastic" || first.detail == "soft" || (first.scene != null && first.scene <= 4))
+                if (first == null || (!first.hardDefect && !firstFraming.shouldOfferWiderFraming && !qualityDefect)) return@let
                 dev.flak.ai.domain.background.JobLog.event("PHOTO_CHECK_REGENERATE", context.trace?.requestId.orEmpty(),
-                    "limbs=${first.limbs.size} physics=${first.physics.size} anotherFace=${first.anotherFace} outOfFrame=${first.outOfFrame.size}")
+                    "limbs=${first.limbs.size} physics=${first.physics.size} anotherFace=${first.anotherFace} outOfFrame=${first.outOfFrame.size} skin=${first.skin} detail=${first.detail} scene=${first.scene}")
                 val retryPrompt = if (firstFraming.shouldOfferWiderFraming) {
                     dev.flak.ai.domain.visual.AnatomyConsistency.widerFramingPromptAdjustment(
                         result.finalPrompt.ifBlank { autonomousPrompt },
